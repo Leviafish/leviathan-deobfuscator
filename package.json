@@ -1,0 +1,21 @@
+{
+  "name": "leviathan-deobfuscator",
+  "version": "2.0.0",
+  "description": "Unified deobfuscator: Discord bot + web studio. Luraph, Prometheus, MoonSec, 77fuscator, LuaObfuscator, Moonveil + generic loaders.",
+  "main": "core/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start:web": "node web/server.js",
+    "start:bot": "node bot/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "multer": "^2.0.2"
+  },
+  "license": "MIT"
+}

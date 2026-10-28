@@ -1,0 +1,189 @@
+'use strict';
+
+const PREC = {
+  or: 1,
+  and: 2,
+  '<': 3, '>': 3, '<=': 3, '>=': 3, '~=': 3, '==': 3,
+  '|': 4,
+  '~': 5,
+  '&': 6,
+  '<<': 7, '>>': 7,
+  '..': 9,
+  '+': 10, '-': 10,
+  '*': 11, '/': 11, '//': 11, '%': 11,
+  unary: 12,
+  '^': 14,
+};
+
+function escapeString(value) {
+  let out = '"';
+  for (const ch of value) {
+    const c = ch.codePointAt(0);
+    if (ch === '"') out += '\\"';
+    else if (ch === '\\') out += '\\\\';
+    else if (ch === '\n') out += '\\n';
+    else if (ch === '\t') out += '\\t';
+    else if (ch === '\r') out += '\\r';
+    else if (c < 32) out += '\\' + c;
+    else out += ch;
+  }
+  return out + '"';
+}
+
+function isNumLike(node) {
+  return node && node.type === 'NumericLiteral';
+}
+
+function joinStmts(arr) {
+  const out = [];
+  for (const s of arr) {
+    if (!s) continue;
+    const trimmed = s.trimStart();
+    if (trimmed.startsWith('(') && out.length) {
+      out[out.length - 1] = out[out.length - 1].replace(/\s+$/, '') + ';';
+    }
+    out.push(s);
+  }
+  return out.join('\n');
+}
+
+function generate(node, indentLevel = 0, indentUnit = '    ') {
+  const pad = indentUnit.repeat(indentLevel);
+  switch (node.type) {
+    case 'Chunk':
+      return joinStmts(node.body.map((st) => generate(st, indentLevel, indentUnit))) + '\n';
+    case 'Block':
+      return joinStmts(node.body.map((st) => generate(st, indentLevel, indentUnit)));
+    case 'LocalStatement': {
+      const names = node.names.join(', ');
+      if (!node.init.length) return pad + 'local ' + names;
+      return pad + 'local ' + names + ' = ' + node.init.map((e) => generateExpr(e, 0)).join(', ');
+    }
+    case 'AssignmentStatement': {
+      const targets = node.targets.map((e) => generateExpr(e, 0, indentLevel)).join(', ');
+      if (node.compound) return pad + targets + ' ' + node.compound + '= ' + node.init.map((e) => generateExpr(e, 0, indentLevel)).join(', ');
+      return pad + targets + ' = ' + node.init.map((e) => generateExpr(e, 0, indentLevel)).join(', ');
+    }
+    case 'ExpressionStatement':
+      return pad + generateExpr(node.expression, 0);
+    case 'FunctionDeclaration':
+    case 'LocalFunctionDeclaration': {
+      const isLocal = node.type === 'LocalFunctionDeclaration';
+      const name = isLocal ? node.identifier : (node.identifier || []).join(node.isMethod && node.identifier && node.identifier.length > 1 ? ':' : '.');
+      const head = (isLocal ? 'local function ' : 'function ') + name;
+      return pad + head + genParams(node) + '\n' + genBody(node.body, indentLevel + 1, indentUnit) + '\n' + pad + 'end';
+    }
+    case 'FunctionExpression':
+      return 'function' + genParams(node) + '\n' + genBody(node.body, indentLevel + 1, indentUnit) + '\n' + pad + 'end';
+    case 'IfStatement': {
+      let out = '';
+      node.clauses.forEach((cl, idx) => {
+        const head = idx === 0 ? 'if' : 'elseif';
+        out += (idx === 0 ? pad : pad) + head + ' ' + generateExpr(cl.condition, 0) + ' then\n';
+        out += genBody(cl.body, indentLevel + 1, indentUnit) + '\n';
+      });
+      if (node.elseBody) {
+        out += pad + 'else\n';
+        out += genBody(node.elseBody, indentLevel + 1, indentUnit) + '\n';
+      }
+      out += pad + 'end';
+      return out;
+    }
+    case 'WhileStatement':
+      return pad + 'while ' + generateExpr(node.condition, 0) + ' do\n' + genBody(node.body, indentLevel + 1, indentUnit) + '\n' + pad + 'end';
+    case 'RepeatStatement':
+      return pad + 'repeat\n' + genBody(node.body, indentLevel + 1, indentUnit) + '\n' + pad + 'until ' + generateExpr(node.condition, 0);
+    case 'DoStatement':
+      return pad + 'do\n' + genBody(node.body, indentLevel + 1, indentUnit) + '\n' + pad + 'end';
+    case 'ForNumericStatement':
+      return (
+        pad + 'for ' + node.variable + ' = ' + generateExpr(node.start, 0) + ', ' + generateExpr(node.end, 0) +
+        (node.step ? ', ' + generateExpr(node.step, 0) : '') + ' do\n' + genBody(node.body, indentLevel + 1, indentUnit) + '\n' + pad + 'end'
+      );
+    case 'ForGenericStatement':
+      return (
+        pad + 'for ' + node.variables.join(', ') + ' in ' + node.iterators.map((e) => generateExpr(e, 0)).join(', ') +
+        ' do\n' + genBody(node.body, indentLevel + 1, indentUnit) + '\n' + pad + 'end'
+      );
+    case 'ReturnStatement':
+      return pad + 'return' + (node.arguments.length ? ' ' + node.arguments.map((e) => generateExpr(e, 0)).join(', ') : '');
+    case 'BreakStatement':
+      return pad + 'break';
+    case 'ContinueStatement':
+      return pad + 'continue';
+    case 'LabelStatement':
+      return pad + '::' + node.label + '::';
+    case 'GotoStatement':
+      return pad + 'goto ' + node.label;
+    default:
+      return pad + generateExpr(node, 0);
+  }
+}
+
+function genParams(node) {
+  return '(' + node.params.join(', ') + (node.isVararg ? (node.params.length ? ', ' : '') + '...' : '') + ')';
+}
+
+function genBody(body, level, unit) {
+  return joinStmts(body.map((st) => generate(st, level, unit)));
+}
+
+function generateExpr(node, parentPrec, ind) {
+  const level = ind || 0;
+  switch (node.type) {
+    case 'Identifier':
+      return node.name;
+    case 'NumericLiteral':
+      if (node.raw && !node.raw.startsWith('-')) return node.raw;
+      return node.value < 0 ? '(' + node.value + ')' : String(node.value);
+    case 'StringLiteral':
+      return node.raw && node.raw.length < 400 ? node.raw : escapeString(node.value);
+    case 'BooleanLiteral':
+      return node.value ? 'true' : 'false';
+    case 'NilLiteral':
+      return 'nil';
+    case 'VarargLiteral':
+      return '...';
+    case 'ParenExpression':
+      return '(' + generateExpr(node.expression, 0, level) + ')';
+    case 'FunctionExpression':
+      return 'function' + genParams(node) + '\n' + genBody(node.body, level + 1) + '\n' + '    '.repeat(level) + 'end';
+    case 'CallExpression':
+      return generateExpr(node.base, 0, level) + '(' + node.arguments.map((a) => generateExpr(a, 0, level)).join(', ') + ')';
+    case 'TableCallExpression':
+      return generateExpr(node.base, 0, level) + generateExpr(node.arguments[0], 0, level);
+    case 'StringCallExpression':
+      return generateExpr(node.base, 0, level) + ' ' + generateExpr(node.argument, 0, level);
+    case 'MemberExpression':
+      return generateExpr(node.base, 999, level) + node.indexer + node.identifier;
+    case 'IndexExpression':
+      return generateExpr(node.base, 999, level) + '[' + generateExpr(node.index, 0, level) + ']';
+    case 'TableConstructorExpression': {
+      if (!node.fields.length) return '{}';
+      const parts = node.fields.map((f) => {
+        if (f.type === 'KeyValue') return '[' + generateExpr(f.key, 0, level + 1) + '] = ' + generateExpr(f.value, 0, level + 1);
+        return generateExpr(f.value, 0, level + 1);
+      });
+      const single = node.fields.length === 1 && !parts[0].includes('\n');
+      if (single) return '{' + parts[0] + '}';
+      return '{\n' + parts.map((p) => '    '.repeat(level + 1) + p + (p.endsWith(';') || p.endsWith(',') ? '' : ';')).join('\n') + '\n' + '    '.repeat(level) + '}';
+    }
+    case 'LogicalExpression':
+    case 'BinaryExpression': {
+      const prec = PREC[node.operator] || 0;
+      const left = generateExpr(node.left, prec, level);
+      const right = generateExpr(node.right, prec, level);
+      const str = left + ' ' + node.operator + ' ' + right;
+      return parentPrec > prec ? '(' + str + ')' : str;
+    }
+    case 'UnaryExpression': {
+      const operand = generateExpr(node.operand, PREC.unary, level);
+      const str = node.operator === '-' || node.operator === '#' || node.operator === '~' ? node.operator + operand : node.operator + ' ' + operand;
+      return parentPrec > PREC.unary ? '(' + str + ')' : str;
+    }
+    default:
+      return 'nil';
+  }
+}
+
+module.exports = { generate, generateExpr, escapeString };

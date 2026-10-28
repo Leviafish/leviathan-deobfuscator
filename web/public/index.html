@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Leviathan Deobfuscator — 7 engines, one pipeline</title>
+<meta name="description" content="Deobfuscate Luraph, Prometheus, MoonSec, 77fuscator, LuaObfuscator, Moonveil and more. Discord bot + web studio.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238b5cf6'/%3E%3Cstop offset='1' stop-color='%2322d3ee'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='%230b0b12'/%3E%3Cpath d='M8 22 L14 8 L18 18 L21 12 L24 22' stroke='url(%23g)' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style.css">
+<script>
+window.PERF = (() => {
+  const qs = new URLSearchParams(location.search);
+  const touch = matchMedia('(pointer:coarse)').matches;
+  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (touch && matchMedia('(max-width:900px)').matches);
+  const lite = mobile || (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+  const force = qs.get('fx');
+  const maxPixels = mobile ? 340000 : lite ? 1100000 : 1900000;
+  const dpr = (w, h, cap) => Math.max(mobile ? 0.6 : 0.75, Math.min(devicePixelRatio || 1, cap, Math.sqrt(maxPixels / Math.max(1, w * h))));
+  return { lite: force === 'lite' ? true : force === 'full' ? false : lite, mobile, dpr, fps: lite ? 28 : 45 };
+})();
+document.documentElement.classList.toggle('lite', PERF.lite);
+document.documentElement.classList.toggle('mobile', PERF.mobile);
+</script>
+</head>
+<body>
+<canvas id="bg" aria-hidden="true"></canvas>
+<div class="orb orb-a" aria-hidden="true"></div>
+<div class="orb orb-b" aria-hidden="true"></div>
+<div class="noise" aria-hidden="true"></div>
+
+<nav class="nav" id="nav">
+  <a class="brand" href="#top">
+    <svg class="brand-mark" viewBox="0 0 32 32" width="26" height="26"><path d="M8 22 L14 8 L18 18 L21 12 L24 22" stroke="url(#bg1)" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs></svg>
+    <span>Leviathan<b>DEOBF</b></span>
+  </a>
+  <div class="nav-links">
+    <a href="#studio">Studio</a>
+    <a href="#engines">Engines</a>
+    <a href="#faq">FAQ</a>
+    <a href="/admin" class="nav-admin">Admin</a>
+  </div>
+  <button class="btn btn-sm btn-primary" id="navCta">Open Studio</button>
+</nav>
+
+<header class="hero" id="top">
+  <div class="hero-inner">
+    <div class="hero-badge reveal">⚡ 7 engines · auto-detect · discord + web</div>
+    <h1 class="reveal">Every obfuscator.<br><span class="grad">One pipeline.</span></h1>
+    <p class="hero-sub reveal">Drop a protected script — Leviathan detects the protection (Luraph v15, Prometheus, MoonSec, 77fuscator, LuaObfuscator, Moonveil, PSU/gsub loaders) and routes it to the right deobfuscation engine automatically.</p>
+    <div class="hero-cta reveal">
+      <button class="btn btn-primary btn-lg" id="heroCta">Deobfuscate now <span class="arrow">→</span></button>
+      <a class="btn btn-ghost btn-lg" href="#engines">See engines</a>
+    </div>
+    <div class="hero-stats reveal" id="heroStats">
+      <div class="hstat"><b data-count="7">0</b><span>engines</span></div>
+      <div class="hstat"><b data-count="0" id="statJobs">0</b><span>jobs run</span></div>
+      <div class="hstat"><b data-count="8">0</b><span>MB max</span></div>
+      <div class="hstat"><b>auto</b><span>detection</span></div>
+    </div>
+  </div>
+  <div class="scroll-hint" aria-hidden="true"><span></span></div>
+</header>
+
+<main>
+<section class="studio section" id="studio">
+  <div class="section-head reveal"><h2>Deobfuscation <span class="grad">Studio</span></h2><p>Paste, drop or fetch a script. Detection is automatic — or force an engine below.</p></div>
+
+  <div class="studio-grid">
+    <div class="card input-card reveal">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="file">📎 File</button>
+        <button class="tab" data-tab="paste">⌨️ Paste</button>
+        <button class="tab" data-tab="url">🔗 URL</button>
+      </div>
+
+      <div class="tabpane" data-pane="file">
+        <div class="dropzone" id="dropzone" tabindex="0">
+          <input type="file" id="fileInput" accept=".lua,.luau,.txt" hidden>
+          <div class="dz-icon">📂</div>
+          <div class="dz-title">Drop your <b>.lua / .luau / .txt</b></div>
+          <div class="dz-sub">or click to browse · max <span id="maxSize">8</span> MB</div>
+        </div>
+      </div>
+
+      <div class="tabpane hidden" data-pane="paste">
+        <textarea id="pasteArea" spellcheck="false" placeholder="-- paste the obfuscated Lua here…"></textarea>
+      </div>
+
+      <div class="tabpane hidden" data-pane="url">
+        <input type="url" id="urlInput" placeholder="https://example.com/protected.lua" spellcheck="false">
+        <div class="hint">Fetched server-side · private/internal addresses are refused</div>
+      </div>
+
+      <div class="engine-picker" id="enginePicker">
+        <div class="ep-label">Engine</div>
+        <div class="ep-chips" id="epChips"></div>
+      </div>
+
+      <div class="options-row">
+        <label class="switch"><input type="checkbox" id="optFast"><span class="track"></span><span class="lbl">Fast mode <small>(trace only)</small></span></label>
+      </div>
+
+      <button class="btn btn-primary btn-run" id="runBtn" disabled><span class="run-label">Run pipeline</span><span class="run-dots" hidden><i></i><i></i><i></i></span></button>
+    </div>
+
+    <div class="card progress-card reveal" id="progressCard">
+      <div class="pc-head"><span class="pc-title">Pipeline</span><span class="pc-badge" id="pcBadge">idle</span></div>
+      <ol class="stepper" id="stepper">
+        <li data-step="detect"><span class="dot"></span>Detect</li>
+        <li data-step="route"><span class="dot"></span>Route</li>
+        <li data-step="engine"><span class="dot"></span>Engine</li>
+        <li data-step="polish"><span class="dot"></span>Polish</li>
+        <li data-step="done"><span class="dot"></span>Result</li>
+      </ol>
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-note" id="progressNote">waiting for input…</div>
+      <div class="progress-meta" id="progressMeta"></div>
+    </div>
+  </div>
+
+  <div class="card result-card hidden" id="resultCard">
+    <div class="res-head">
+      <div class="res-title" id="resTitle">Result</div>
+      <div class="res-actions">
+        <button class="btn btn-sm btn-ghost" id="btnCopy">⧉ Copy</button>
+        <a class="btn btn-sm btn-primary" id="btnDownload" href="#" download>⬇ Download .lua</a>
+      </div>
+    </div>
+    <div class="res-tabs" id="resTabs"></div>
+    <pre class="codeview" id="codeView"><code></code></pre>
+    <div class="res-foot" id="resFoot"></div>
+  </div>
+</section>
+
+<section class="section" id="engines">
+  <div class="section-head reveal"><h2>Engine <span class="grad">matrix</span></h2><p>Every engine was crafted from its own battle-tested source and is bundled in — nothing external needed.</p></div>
+  <div class="engine-grid" id="engineGrid"></div>
+</section>
+
+<section class="section faq-section" id="faq">
+  <div class="section-head reveal"><h2>FAQ</h2></div>
+  <div class="faq">
+    <details class="reveal"><summary>How does auto-detection work?</summary><p>Leviathan scans structural fingerprints — VM dispatch loops, watermark strings, blob markers (<code>77FUS|</code>, <code>LPH_*</code>), bootstrap shapes — scores every engine and routes to the best match. Wrong engines simply refuse the input and the pipeline falls through to the next candidate.</p></details>
+    <details class="reveal"><summary>What is fast mode?</summary><p>Luraph's full devirtualization can take minutes on huge scripts. Fast mode runs the sandboxed trace only (~2–5s) — perfect for seeing URLs, remotes and webhooks without the full lift.</p></details>
+    <details class="reveal"><summary>Why is MoonSec V3 "extraction level"?</summary><p>MoonSec V3 remaps its VM opcodes per build, so generic static devirtualization is unreliable without the per-build map. Leviathan's MoonSec engine recovers strings, endpoints, services, remote calls and embedded bytecode blobs — and decompiles bytecode blobs when a Lua 5.1 header is found.</p></details>
+    <details class="reveal"><summary>Moonveil needs a trace?</summary><p>Moonveil is environment-locked (decrypts only inside Roblox). The Discord bot supports the two-phase trace flow: it builds a harness you run in your executor, then devirtualizes from the trace. On the web, the static pipeline (strings + disasm + structured) runs without a trace.</p></details>
+    <details class="reveal"><summary>Is anything uploaded or stored?</summary><p>Scripts live in memory + a temp workspace for the duration of the job and are wiped afterwards. The admin panel keeps only job metadata (size, engine, duration), never your source.</p></details>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="foot-brand">Leviathan<b>DEOBF</b></div>
+  <div class="foot-note">crafted from 7 open deobfuscator sources · discord bot + web studio · dark-side tools, good intentions</div>
+</footer>
+
+<script src="/assets/bg.js"></script>
+<script src="/assets/app.js"></script>
+</body>
+</html>

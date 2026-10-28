@@ -1,0 +1,13 @@
+*.exe binary
+*.dll binary
+*.luac binary
+*.zip binary
+*.png binary
+*.jpg binary
+vendor/luraph/bin/luau binary
+vendor/luraph/bin/luau-ast binary
+vendor/luraph_v150/bin/luau binary
+vendor/luraph_v150/bin/luau-ast binary
+vendor/moonsec/bin/* binary
+vendor/moonsec/moon.exe binary
+vendor/f77/deobfuscator.exe binary

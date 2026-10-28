@@ -1,0 +1,14 @@
+node_modules/
+vendor/
+.env
+data/
+output/
+samples/
+dev_*
+tmp_*
+refdiag_*
+refrun_*
+devrun_*
+*.log
+deploy/github-payload/
+deploy/freehost/leviathan-deploy.zip

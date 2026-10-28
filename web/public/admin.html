@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Leviathan Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+.admin-wrap { max-width: 1100px; margin: 0 auto; padding: 110px 20px 60px; position: relative; z-index: 2; }
+.login-card { max-width: 420px; margin: 12vh auto 0; padding: 34px; text-align: center; }
+.login-card h1 { font-size: 22px; margin-bottom: 6px; }
+.login-card p { color: var(--muted); font-size: 13.5px; margin-bottom: 22px; }
+.login-card input { min-height: 48px; }
+.dash { display: none; }
+.dash.on { display: block; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin-bottom: 26px; }
+.tile { padding: 18px; }
+.tile b { font-size: 26px; display: block; font-variant-numeric: tabular-nums; background: linear-gradient(180deg, #fff, #a89fd6); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.tile span { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1.4px; }
+.panel { padding: 20px; margin-bottom: 22px; }
+.panel h2 { font-size: 16px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--muted); font-weight: 500; text-transform: uppercase; font-size: 11px; letter-spacing: 1px; padding: 8px 10px; border-bottom: 1px solid var(--card-border); }
+td { padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,0.04); font-family: var(--mono); font-size: 12px; }
+tr:hover td { background: rgba(255,255,255,0.02); }
+.st { padding: 2px 9px; border-radius: 999px; font-size: 10.5px; }
+.st.done { color: var(--ok); background: rgba(52,211,153,0.1); }
+.st.failed { color: var(--bad); background: rgba(239,68,68,0.1); }
+.st.queued, .st.running { color: var(--cyan); background: rgba(34,211,238,0.1); }
+.keyrow { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,0.04); font-family: var(--mono); font-size: 12px; flex-wrap: wrap; }
+.keyrow .note { color: var(--muted); font-family: var(--font); }
+.keyrow button { margin-left: auto; }
+.form-row { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.form-row input { flex: 1; min-width: 160px; min-height: 44px; }
+.logout { color: var(--muted); background: none; border: 1px solid var(--card-border); }
+</style>
+</head>
+<body>
+<div class="orb orb-a"></div>
+<div class="orb orb-b"></div>
+
+<div class="admin-wrap">
+  <div class="card login-card" id="loginCard">
+    <h1>🔐 Leviathan <span class="grad">Admin</span></h1>
+    <p>Enter the admin key to manage jobs and API keys</p>
+    <input type="password" id="adminKey" placeholder="admin key" spellcheck="false">
+    <button class="btn btn-primary" id="loginBtn" style="width:100%;margin-top:14px">Unlock</button>
+    <div class="hint" id="loginErr" style="color:var(--bad);margin-top:10px"></div>
+    <a href="/" class="hint" style="display:block;margin-top:18px">← back to studio</a>
+  </div>
+
+  <div class="dash" id="dash">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;flex-wrap:wrap;gap:12px">
+      <h1 style="font-size:24px">Leviathan <span class="grad">Control</span></h1>
+      <button class="btn btn-sm logout" id="logoutBtn">log out</button>
+    </div>
+
+    <div class="tiles" id="tiles"></div>
+
+    <div class="card panel">
+      <h2>API keys <button class="btn btn-sm btn-ghost" id="newKeyBtn">+ new key</button></h2>
+      <div class="form-row" id="newKeyForm" style="display:none">
+        <input type="text" id="keyNote" placeholder="note (who is it for?)">
+        <input type="number" id="keyMb" placeholder="extra MB limit (e.g. 25)" style="max-width:220px">
+        <button class="btn btn-sm btn-primary" id="createKeyBtn">create</button>
+      </div>
+      <div id="keyList"></div>
+    </div>
+
+    <div class="card panel">
+      <h2>Recent jobs <button class="btn btn-sm btn-ghost" id="refreshBtn">↻ refresh</button></h2>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>time</th><th>engine</th><th>size</th><th>fast</th><th>status</th><th>detected</th><th>duration</th></tr></thead>
+          <tbody id="jobRows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let token = sessionStorage.getItem("leviathan_admin") || "";
+
+  $("loginBtn").onclick = async () => {
+    const res = await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: $("adminKey").value }) }).then((r) => r.json()).catch(() => null);
+    if (res && res.token) {
+      token = res.token;
+      sessionStorage.setItem("leviathan_admin", token);
+      showDash();
+    } else {
+      $("loginErr").textContent = "invalid admin key";
+    }
+  };
+  $("adminKey").addEventListener("keydown", (e) => e.key === "Enter" && $("loginBtn").click());
+  $("logoutBtn").onclick = () => { sessionStorage.removeItem("leviathan_admin"); location.reload(); };
+  $("refreshBtn").onclick = loadOverview;
+  $("newKeyBtn").onclick = () => { const f = $("newKeyForm"); f.style.display = f.style.display === "none" ? "flex" : "none"; };
+  $("createKeyBtn").onclick = async () => {
+    await fetch("/api/admin/keys", { method: "POST", headers: { "Content-Type": "application/json", "x-admin-token": token }, body: JSON.stringify({ note: $("keyNote").value, extraMb: $("keyMb").value }) });
+    $("keyNote").value = ""; $("keyMb").value = "";
+    loadOverview();
+  };
+
+  function fmtBytes(n) { return n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(2) + " MB"; }
+  function fmtDur(ms) { return ms < 1000 ? ms + "ms" : (ms / 1000).toFixed(1) + "s"; }
+  function fmtAgo(ts) { const d = Date.now() - ts; if (d < 60000) return Math.round(d / 1000) + "s ago"; if (d < 3600000) return Math.round(d / 60000) + "m ago"; return Math.round(d / 3600000) + "h ago"; }
+
+  async function loadOverview() {
+    if (!token) return;
+    const data = await fetch("/api/admin/overview", { headers: { "x-admin-token": token } }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (!data) { sessionStorage.removeItem("leviathan_admin"); location.reload(); return; }
+    const s = data.stats;
+    $("tiles").innerHTML =
+      tile(s.total, "total jobs") + tile(s.active, "running now") +
+      tile(s.heavy.done, "heavy done") + tile(s.fast.done, "fast done") +
+      tile(s.heavy.failed + s.fast.failed, "failures") + tile(Math.floor(s.uptimeSec / 60), "uptime (min)");
+    $("keyList").innerHTML = data.keys.length === 0 ? '<div class="hint">no keys yet</div>' : data.keys.map((k) =>
+      '<div class="keyrow"><span>' + k.key.slice(0, 12) + "…" + (k.revoked ? ' <span class="st failed">revoked</span>' : "") + '</span><span class="note">' + (k.note || "") + (k.maxBytes ? " · +" + Math.round(k.maxBytes / 1048576) + "MB" : "") + '</span><button class="btn btn-sm btn-ghost" data-key="' + k.key + '"' + (k.revoked ? " disabled" : "") + ">revoke</button></div>"
+    ).join("");
+    $("keyList").querySelectorAll("button[data-key]").forEach((b) => {
+      b.onclick = async () => { await fetch("/api/admin/keys/" + b.dataset.key, { method: "DELETE", headers: { "x-admin-token": token } }); loadOverview(); };
+    });
+    $("jobRows").innerHTML = data.jobs.length === 0 ? '<tr><td colspan="7" class="hint">no jobs yet</td></tr>' : data.jobs.map((j) =>
+      "<tr><td>" + fmtAgo(j.createdAt) + "</td><td>" + (j.usedEngine || j.engine) + "</td><td>" + fmtBytes(j.size || 0) + "</td><td>" + (j.fast ? "yes" : "—") + '</td><td><span class="st ' + j.status + '">' + j.status + "</span></td><td>" + (j.detected || "—") + "</td><td>" + (j.durationMs ? fmtDur(j.durationMs) : "—") + "</td></tr>"
+    ).join("");
+  }
+
+  function tile(v, label) { return '<div class="card tile"><b>' + v + "</b><span>" + label + "</span></div>"; }
+
+  function showDash() {
+    $("loginCard").style.display = "none";
+    $("dash").classList.add("on");
+    loadOverview();
+    setInterval(() => { if (token) loadOverview(); }, 8000);
+  }
+
+  if (token) showDash();
+})();
+</script>
+</body>
+</html>
