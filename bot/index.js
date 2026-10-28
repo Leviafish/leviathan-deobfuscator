@@ -1100,13 +1100,14 @@ process.on('uncaughtException', (e) => console.error('[bot] uncaught exception:'
 
 let wsStep = 'not started';
 client.on('debug', (info) => {
-  const m = /(Connecting to|Connected to gateway|identify|READY|resume|close sequence|destroy)/i.exec(info);
+  const m = /(Connecting to|Connected to gateway|identify|READY|resume|close sequence|destroy|authenticat|remaining|session)/i.exec(info);
   if (m) {
     wsStep = m[0];
-    console.log('[bot] gateway: ' + info.slice(0, 120));
+    console.log('[bot] gateway: ' + info.slice(0, 140));
   }
 });
-client.on('shardDisconnect', (ev, id) => console.error('[bot] shard ' + id + ' disconnected:', String(ev && ev.message || ev).slice(0, 120)));
+client.on('shardDisconnect', (ev, id) => console.error('[bot] shard ' + id + ' disconnected (code ' + (ev && ev.code) + '):', String(ev && ev.message || ev).slice(0, 140)));
+client.on('shardReconnecting', (id) => console.log('[bot] shard ' + id + ' reconnecting...'));
 client.on('error', (e) => console.error('[bot] client error:', String(e && e.message || e).slice(0, 200)));
 client.on('invalidated', () => console.error('[bot] session invalidated by Discord'));
 
@@ -1169,11 +1170,35 @@ startKeepAlive();
 
 console.log('[bot] connecting to the Discord gateway...');
 let loginAttempts = 0;
+function tokenFingerprint(t) {
+  if (!t) return 'ABSENT';
+  const s = String(t);
+  return 'present (len ' + s.length + ', starts "' + s.slice(0, 4) + '", ends "' + s.slice(-3) + '")';
+}
 function doLogin() {
   loginAttempts++;
+  console.log('[bot] login attempt ' + loginAttempts + ' — token ' + tokenFingerprint(TOKEN));
+  const warned = { v: false };
+  const watchdog = setInterval(() => {
+    if (client.isReady()) {
+      clearInterval(watchdog);
+      return;
+    }
+    const waited = loginAttempts > 1 ? 20 : 0;
+    if (!warned.v) {
+      warned.v = true;
+      console.error('[bot] ⚠ no gateway READY 20s after login — ws.status=' + client.ws.status + ' (0=ready 1=connecting 2=reconnecting 3=idle 5=disconnected), shards=' + client.ws.shards.size + ', last gateway step: ' + wsStep);
+      console.error('[bot] if this repeats: token invalid/expired, or Dev Portal → Bot → MESSAGE CONTENT INTENT not enabled');
+      return;
+    }
+    clearInterval(watchdog);
+    fail('login hung 60s with no gateway activity (ws.status=' + client.ws.status + ', last step: ' + wsStep + ') — restarting for a fresh connection');
+  }, 20000);
   client.login(TOKEN).then(() => {
+    clearInterval(watchdog);
     console.log('[bot] login accepted, joining the gateway...');
   }).catch((err) => {
+    clearInterval(watchdog);
     console.error('[bot] login failed:', err.message);
     if (/disallowed intents/i.test(err.message)) {
       console.error('[bot] FIX: Discord Developer Portal > your app > Bot > Privileged Gateway Intents > enable MESSAGE CONTENT INTENT > Save Changes');
