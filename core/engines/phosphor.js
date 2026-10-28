@@ -5,7 +5,7 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const { makeWorkspace, writeIn, cleanup } = require('../workspace');
 
-const LUAU = path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', 'luau.exe');
+const LUAU = [path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', 'luau.exe'), path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', 'luau')].find((p) => fs.existsSync(p)) || path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', 'luau.exe');
 const BUDGET_SECONDS = parseInt(process.env.PHOS_BUDGET || '', 10) || 240;
 const MAX_TRACE_LINES = 3000000;
 

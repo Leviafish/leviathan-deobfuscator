@@ -5,7 +5,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { makeWorkspace, writeIn, cleanup } = require('./workspace');
 
-const LUAU = path.join(__dirname, '..', 'vendor', 'luraph', 'bin', 'luau.exe');
+const LUAU = [path.join(__dirname, '..', 'vendor', 'luraph', 'bin', 'luau.exe'), path.join(__dirname, '..', 'vendor', 'luraph', 'bin', 'luau')].find((p) => fs.existsSync(p)) || path.join(__dirname, '..', 'vendor', 'luraph', 'bin', 'luau.exe');
 const MAX_PASSES = 16;
 const CHECK_TIMEOUT_MS = 30000;
 
