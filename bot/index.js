@@ -39,6 +39,8 @@ const fun = require('./fun');
 const store = require('./store');
 
 function fail(message, hint) {
+  bootState.phase = 'crashed';
+  bootState.error = message;
   console.error('[bot] ' + message);
   if (hint) console.error('[bot] ' + hint);
   if (EMBEDDED) throw new Error('bot start failed: ' + message);
@@ -49,6 +51,8 @@ const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN || TOKEN.startsWith('paste-your')) {
   fail('DISCORD_TOKEN missing. Run:  node setup.js  (or edit .env)');
 }
+
+const bootState = { phase: 'booting', error: null, attempts: 0, token: null, startedAt: new Date().toISOString() };
 
 const OWNER_IDS = new Set(
   String(process.env.OWNER_IDS || '')
@@ -1162,6 +1166,11 @@ function startStatusServer() {
           total: s.total,
           active: s.active,
           uptimeSec: Math.floor(process.uptime()),
+          phase: bootState.phase,
+          loginAttempts: bootState.attempts,
+          token: bootState.token,
+          lastError: bootState.error,
+          since: bootState.startedAt,
         })
       );
       return;
@@ -1210,6 +1219,7 @@ function tokenFingerprint(t) {
   return 'present (len ' + s.length + ', starts "' + s.slice(0, 4) + '", ends "' + s.slice(-3) + '")';
 }
 async function networkProbe() {
+  bootState.phase = 'network-probe';
   const dns = require('node:dns');
   const net = require('node:net');
   const https = require('node:https');
@@ -1239,6 +1249,7 @@ async function networkProbe() {
     console.log('[bot] tcp ' + a.address + ' (v' + a.family + ') -> ' + r + note);
   }
   dns.setDefaultResultOrder('ipv4first');
+  bootState.phase = 'discord-reachability-check';
   const restProbe = await new Promise((res) => {
     const req = https.request({ hostname: 'discord.com', path: '/api/v10/gateway/bot', method: 'GET', headers: { Authorization: 'Bot ' + TOKEN }, timeout: 10000 }, (r) => {
       let b = '';
@@ -1255,6 +1266,9 @@ async function networkProbe() {
 }
 function doLogin() {
   loginAttempts++;
+  bootState.attempts = loginAttempts;
+  bootState.token = tokenFingerprint(TOKEN);
+  bootState.phase = 'logging-in';
   console.log('[bot] login attempt ' + loginAttempts + ' — token ' + tokenFingerprint(TOKEN));
   const loginStart = Date.now();
   let warned = false;
@@ -1277,9 +1291,13 @@ function doLogin() {
   }, 5000);
   client.login(TOKEN).then(() => {
     clearInterval(watchdog);
+    bootState.phase = 'online';
+    bootState.error = null;
     console.log('[bot] login accepted, joining the gateway...');
   }).catch((err) => {
     clearInterval(watchdog);
+    bootState.phase = 'login-failed';
+    bootState.error = err.message;
     console.error('[bot] login failed:', err.message);
     if (/disallowed intents/i.test(err.message)) {
       console.error('[bot] FIX: Discord Developer Portal > your app > Bot > Privileged Gateway Intents > enable MESSAGE CONTENT INTENT > Save Changes');
@@ -1289,6 +1307,7 @@ function doLogin() {
       console.error('[bot] check DISCORD_TOKEN in .env and your outbound network');
     }
     if (loginAttempts < 3) {
+      bootState.phase = 'login-retry-wait';
       console.error('[bot] retrying in 30s (attempt ' + (loginAttempts + 1) + '/3)...');
       setTimeout(doLogin, 30000);
       return;
