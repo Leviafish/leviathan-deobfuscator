@@ -58,7 +58,7 @@ const OWNER_IDS = new Set(
 );
 
 const MAX_BYTES = core.LIMITS.maxBytes;
-const COOLDOWN_MS = parseInt(process.env.COOLDOWN_MS || '', 10) || 500;
+const COOLDOWN_MS = Math.max(0, parseInt(process.env.COOLDOWN_MS || '', 10) || 0);
 const cooldowns = new Map();
 
 const ENGINE_CHOICES = [
@@ -112,10 +112,31 @@ function stageIcon(stage) {
   return STAGE_ICON[stage] || '⚙️';
 }
 
+function fetchRestStrategy(url, init) {
+  return fetch(url, init).then((res) => ({
+    body: res.body,
+    async arrayBuffer() { return res.arrayBuffer(); },
+    async json() { return res.json(); },
+    async text() { return res.text(); },
+    get bodyUsed() { return res.bodyUsed; },
+    headers: res.headers,
+    status: res.status,
+    statusText: res.statusText,
+    ok: res.ok,
+  }));
+}
+
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+  rest: { makeRequest: fetchRestStrategy },
 });
 client.__leviathanCore = core;
+
+client.rest.on('response', (meta, res) => {
+  if (res && res.status >= 400) console.error('[bot] REST ' + res.status + ' ' + String(meta.method || 'get').toUpperCase() + ' ' + String(meta.path || '').slice(0, 90) + (res.status >= 500 ? ' (retrying)' : ''));
+});
+client.rest.on('rateLimited', (info) => console.error('[bot] REST rate-limited: ' + info.timeToReset + 'ms remaining, limit ' + info.limit + ' on ' + String(info.route || info.method + ' ' + info.path || '').slice(0, 70)));
+client.rest.on('invalidRequestWarning', (c) => console.error('[bot] REST invalid-request warning: ' + c + ' invalid requests in window'));
 
 function canUse(userId) {
   if (OWNER_IDS.has(userId)) return { ok: true };
@@ -1032,25 +1053,38 @@ client.on(Events.GuildCreate, async (guild) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
+  const label = interaction.isChatInputCommand() ? '/' + interaction.commandName : interaction.isButton() ? 'button ' + interaction.customId : interaction.isModalSubmit() ? 'modal ' + interaction.customId : 'interaction';
+  const t0 = Date.now();
   try {
     if (interaction.isModalSubmit()) {
       await handlePanelModal(interaction);
+      console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
       return;
     }
     if (interaction.isButton()) {
       const handled = await mod.handleButton(interaction);
-      if (handled) return;
+      if (handled) {
+        console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
+        return;
+      }
       await handlePanelButton(interaction);
+      console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
       return;
     }
     if (!interaction.isChatInputCommand()) return;
     const cmd = ALL_COMMANDS.find((c) => c.name === interaction.commandName);
-    if (!cmd) return;
+    if (!cmd) {
+      console.error('[cmd] /' + interaction.commandName + ' — command not found in registry (Discord accepted it but the bot does not have a handler)');
+      return;
+    }
+    console.log('[cmd] /' + interaction.commandName + ' by ' + interaction.user.tag + (interaction.guild ? ' @ ' + interaction.guild.name : ' (DM)'));
     await cmd.run(interaction);
+    console.log('[cmd] /' + interaction.commandName + ' finished in ' + (Date.now() - t0) + 'ms');
   } catch (err) {
-    console.error('[bot] interaction error:', err);
-    if (interaction.isChatInputCommand() && !interaction.replied && !interaction.deferred) {
-      await interaction.reply({ content: '⚠️ internal error: `' + String(err.message).slice(0, 200) + '`', flags: MessageFlags.Ephemeral }).catch(() => {});
+    console.error('[cmd] ' + label + ' FAILED after ' + (Date.now() - t0) + 'ms: ' + String(err && err.message || err).slice(0, 220));
+    const repliable = interaction.isChatInputCommand() || interaction.isButton() || interaction.isModalSubmit();
+    if (repliable && !interaction.replied && !interaction.deferred) {
+      await interaction.reply({ content: '⚠️ `' + label + '` failed: `' + String(err.message).slice(0, 150) + '`', flags: MessageFlags.Ephemeral }).catch(() => console.error('[cmd] ' + label + ' — could not even send the error reply (interaction expired)'));
     }
   }
 });
@@ -1175,25 +1209,72 @@ function tokenFingerprint(t) {
   const s = String(t);
   return 'present (len ' + s.length + ', starts "' + s.slice(0, 4) + '", ends "' + s.slice(-3) + '")';
 }
+async function networkProbe() {
+  const dns = require('node:dns');
+  const net = require('node:net');
+  const https = require('node:https');
+  console.log('[bot] env: node ' + process.version + ' | dns order: ' + dns.getDefaultResultOrder() + ' | autoSelectFamily: ' + net.getDefaultAutoSelectFamily());
+  const addrs = await Promise.race([
+    new Promise((res) => dns.lookup('discord.com', { all: true }, (e, a) => res(e ? [] : a))),
+    new Promise((res) => setTimeout(() => res([]), 6000)),
+  ]);
+  console.log('[bot] dns discord.com -> ' + (addrs.length ? addrs.map((a) => 'v' + a.family + ' ' + a.address).join(', ') : 'no addresses (resolver problem)'));
+  const seenFamilies = new Set();
+  const picked = [];
+  for (const a of addrs) {
+    if (!seenFamilies.has(a.family)) {
+      seenFamilies.add(a.family);
+      picked.push(a);
+    }
+  }
+  for (const a of picked) {
+    const r = await new Promise((res) => {
+      const s = net.connect({ host: a.address, family: a.family, port: 443 });
+      const done = (v) => { s.destroy(); res(v); };
+      const t = setTimeout(() => done('TIMEOUT 5s'), 5000);
+      s.once('connect', () => { clearTimeout(t); done('connect ok'); });
+      s.once('error', (e) => { clearTimeout(t); done('error ' + e.code); });
+    });
+    const note = (r !== 'connect ok' && a.family === 6) ? ' — normal on IPv4-only hosts, IPv4 is used instead' : '';
+    console.log('[bot] tcp ' + a.address + ' (v' + a.family + ') -> ' + r + note);
+  }
+  dns.setDefaultResultOrder('ipv4first');
+  const restProbe = await new Promise((res) => {
+    const req = https.request({ hostname: 'discord.com', path: '/api/v10/gateway/bot', method: 'GET', headers: { Authorization: 'Bot ' + TOKEN }, timeout: 10000 }, (r) => {
+      let b = '';
+      r.on('data', (c) => { if (b.length < 200) b += c; });
+      r.on('end', () => res(r.statusCode + ' ' + b.replace(/\s+/g, ' ').slice(0, 150)));
+    });
+    req.on('timeout', () => { req.destroy(); res('TIMEOUT after 10s'); });
+    req.on('error', (e) => res('error ' + e.code + ' ' + e.message));
+    req.end();
+  });
+  if (/^200/.test(restProbe)) console.log('[bot] REST probe /gateway/bot -> ' + restProbe.slice(0, 60) + ' (token VALID, network to Discord OK)');
+  else if (/^401/.test(restProbe)) console.log('[bot] REST probe /gateway/bot -> 401 (token REJECTED by Discord — reset it in the Dev Portal)');
+  else console.log('[bot] REST probe /gateway/bot -> ' + restProbe);
+}
 function doLogin() {
   loginAttempts++;
   console.log('[bot] login attempt ' + loginAttempts + ' — token ' + tokenFingerprint(TOKEN));
-  const warned = { v: false };
+  const loginStart = Date.now();
+  let warned = false;
   const watchdog = setInterval(() => {
     if (client.isReady()) {
       clearInterval(watchdog);
       return;
     }
-    const waited = loginAttempts > 1 ? 20 : 0;
-    if (!warned.v) {
-      warned.v = true;
-      console.error('[bot] ⚠ no gateway READY 20s after login — ws.status=' + client.ws.status + ' (0=ready 1=connecting 2=reconnecting 3=idle 5=disconnected), shards=' + client.ws.shards.size + ', last gateway step: ' + wsStep);
-      console.error('[bot] if this repeats: token invalid/expired, or Dev Portal → Bot → MESSAGE CONTENT INTENT not enabled');
+    const secs = Math.round((Date.now() - loginStart) / 1000);
+    if (secs >= 60) {
+      clearInterval(watchdog);
+      fail('login hung ' + secs + 's with no gateway activity (ws.status=' + client.ws.status + ', shards=' + client.ws.shards.size + ', last step: ' + wsStep + ') — restarting for a fresh connection');
       return;
     }
-    clearInterval(watchdog);
-    fail('login hung 60s with no gateway activity (ws.status=' + client.ws.status + ', last step: ' + wsStep + ') — restarting for a fresh connection');
-  }, 20000);
+    if (secs >= 20 && !warned) {
+      warned = true;
+      console.error('[bot] ⚠ no gateway READY ' + secs + 's after login — ws.status=' + client.ws.status + ' (0=ready 1=connecting 2=reconnecting 3=idle 5=disconnected), shards=' + client.ws.shards.size + ', last gateway step: ' + wsStep);
+      console.error('[bot] if this repeats: token invalid/expired, or Dev Portal → Bot → MESSAGE CONTENT INTENT not enabled');
+    }
+  }, 5000);
   client.login(TOKEN).then(() => {
     clearInterval(watchdog);
     console.log('[bot] login accepted, joining the gateway...');
@@ -1215,4 +1296,4 @@ function doLogin() {
     fail('giving up after 3 login attempts — fix DISCORD_TOKEN and restart/redeploy');
   });
 }
-doLogin();
+networkProbe().catch((e) => console.error('[bot] probe error: ' + String(e && e.message || e))).then(() => doLogin());
