@@ -5,14 +5,27 @@ const path = require('path');
 const http = require('http');
 
 const EMBEDDED = process.env.Leviathan_BOT_EMBEDDED === '1';
+const BUNDLED = globalThis.__LEVIATHAN_BUNDLED__ === true;
 
-if (!fs.existsSync(path.join(__dirname, '..', 'node_modules', 'discord.js'))) {
+const bootState = { phase: 'booting', error: null, attempts: 0, token: null, startedAt: new Date().toISOString() };
+
+try {
+  require('discord.js');
+} catch (e) {
   console.error('[setup] discord.js is missing. Run:  node setup.js  (or npm install)');
   if (EMBEDDED) throw new Error('bot start failed: discord.js is missing');
   process.exit(1);
 }
 
-require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+const envCandidates = BUNDLED
+  ? [path.join(process.cwd(), '.env')]
+  : [path.join(__dirname, '..', '.env'), path.join(process.cwd(), '.env')];
+for (const envPath of envCandidates) {
+  if (fs.existsSync(envPath)) {
+    require('dotenv').config({ path: envPath });
+    break;
+  }
+}
 
 const {
   Client,
@@ -51,8 +64,6 @@ const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN || TOKEN.startsWith('paste-your')) {
   fail('DISCORD_TOKEN missing. Run:  node setup.js  (or edit .env)');
 }
-
-const bootState = { phase: 'booting', error: null, attempts: 0, token: null, startedAt: new Date().toISOString() };
 
 const OWNER_IDS = new Set(
   String(process.env.OWNER_IDS || '')
@@ -117,17 +128,22 @@ function stageIcon(stage) {
 }
 
 function fetchRestStrategy(url, init) {
-  return fetch(url, init).then((res) => ({
-    body: res.body,
-    async arrayBuffer() { return res.arrayBuffer(); },
-    async json() { return res.json(); },
-    async text() { return res.text(); },
-    get bodyUsed() { return res.bodyUsed; },
-    headers: res.headers,
-    status: res.status,
-    statusText: res.statusText,
-    ok: res.ok,
-  }));
+  return fetch(url, init).then(async (res) => {
+    const buf = await res.arrayBuffer();
+    let textCache = null;
+    const toText = () => (textCache ??= new TextDecoder('utf-8').decode(buf));
+    return {
+      body: null,
+      async arrayBuffer() { return buf; },
+      async json() { return JSON.parse(toText()); },
+      async text() { return toText(); },
+      get bodyUsed() { return true; },
+      headers: res.headers,
+      status: res.status,
+      statusText: res.statusText,
+      ok: res.ok,
+    };
+  });
 }
 
 const client = new Client({
@@ -167,20 +183,25 @@ async function fetchInput(file, url) {
 
 function resolveJob(id, timeoutMs) {
   return new Promise((resolve) => {
-    const started = Date.now();
-    const timer = setInterval(() => {
-      const job = core.getJobFull(id);
-      if (!job) {
-        clearInterval(timer);
-        resolve(null);
-      } else if (job.status === 'done' || job.status === 'failed') {
-        clearInterval(timer);
-        resolve(job);
-      } else if (Date.now() - started > timeoutMs) {
-        clearInterval(timer);
-        resolve(null);
+    let settled = false;
+    const finish = (v) => {
+      if (settled) return;
+      settled = true;
+      off();
+      clearTimeout(deadline);
+      resolve(v);
+    };
+    const off = core.onEvent((evt) => {
+      if (evt && evt.id === id && (evt.type === 'done' || evt.type === 'failed')) {
+        finish(core.getJobFull(id));
       }
-    }, 900);
+    });
+    const deadline = setTimeout(() => {
+      const j = core.getJobFull(id);
+      finish(j && (j.status === 'done' || j.status === 'failed') ? j : null);
+    }, timeoutMs);
+    const jobNow = core.getJobFull(id);
+    if (jobNow && (jobNow.status === 'done' || jobNow.status === 'failed')) finish(jobNow);
   });
 }
 
@@ -675,7 +696,9 @@ const DEOBF_COMMANDS = [
       const wantDeobf = interaction.options.getBoolean('then_deobfuscate');
       const files = [new AttachmentBuilder(Buffer.from(r.source, 'utf8'), { name: name.endsWith('.lua') ? name : name + '.lua' })];
       if (wantDeobf) {
-        await interaction.editReply({ embeds: [em], files });
+        await interaction.editReply({ embeds: [em], files }).catch(async (e) => {
+          await interaction.editReply('⚠️ fetched ' + fmtBytes(r.source.length) + ' but the upload failed (' + String(e.message).slice(0, 90) + ') — file too big for Discord?').catch(() => {});
+        });
         const gate = canUse(interaction.user.id);
         if (gate.ok) {
           cooldowns.set(interaction.user.id, Date.now());
@@ -684,7 +707,9 @@ const DEOBF_COMMANDS = [
           await interaction.followUp({ content: '⏳ deobfuscation skipped — cooldown ' + Math.ceil(gate.left / 1000) + 's', flags: MessageFlags.Ephemeral });
         }
       } else {
-        await interaction.editReply({ embeds: [em], files });
+        await interaction.editReply({ embeds: [em], files }).catch(async (e) => {
+          await interaction.editReply('⚠️ fetched ' + fmtBytes(r.source.length) + ' but the upload failed (' + String(e.message).slice(0, 90) + ') — file too big for Discord?').catch(() => {});
+        });
       }
     },
   },
@@ -1166,6 +1191,9 @@ function startStatusServer() {
           total: s.total,
           active: s.active,
           uptimeSec: Math.floor(process.uptime()),
+          memMB: Math.round(process.memoryUsage().rss / 1048576),
+          containerMB: Math.round((core.MEM_TOTAL || 0) / 1048576),
+          lowMem: !!core.LOW_MEM,
           phase: bootState.phase,
           loginAttempts: bootState.attempts,
           token: bootState.token,

@@ -65,6 +65,24 @@ function structuralVmScore(src) {
 
 const SIGNATURES = [
   {
+    engine: 'luraph15',
+    label: 'Luraph v15/v14 (trace devirtualizer)',
+    weight: 0.98,
+    test(src, st) {
+      const header = /protected using Luraph Obfuscator v(\d+)(?:\.(\d+))?/i.exec(src.slice(0, 500));
+      if (header) {
+        const major = header[1];
+        if (major === '15' || major === '14') {
+          return { confidence: 0.98, hits: ['luraph v' + major + ' header -> trace devirtualizer'] };
+        }
+      }
+      if (/LPH_(CRASH|ENCSTR|ENCFUNC)\b/.test(src) && /return\s*setmetatable\s*\(\s*\{/.test(src)) {
+        return { confidence: 0.85, hits: ['LPH markers + VM chunk shape'] };
+      }
+      return null;
+    },
+  },
+  {
     engine: 'luraph',
     label: 'Luraph v15/v14',
     weight: 0.95,
@@ -227,6 +245,17 @@ const SIGNATURES = [
     label: 'Generic / PSU / gsub / Luarmor loaders',
     weight: 0.7,
     test(src, st) {
+      const luarmorHits = [
+        /luarmor\.net|Luarmor/i,
+        /\bluraph_runtime1\s*\(/,
+        /GetTutorialState\(\s*"nil\s+nil\s+/,
+        /getfenv\(\)\s*\[\s*tbl\w+\s*\]\s*=/,
+        /writefile\(\s*"luarmor-error-log\.txt"/,
+        /[a-z]{1,3}\d-roblox-auth\.luarmor\.net/,
+        /ce_like_loadstring_fn/,
+        /Kick\(\s*"\[Luarmor\]/,
+      ].filter((r) => r.test(src)).length;
+      if (luarmorHits >= 2) return { confidence: 0.92, hits: ['luarmor auth-gated loader (' + luarmorHits + ' signatures)'] };
       const h = [
         ...hits(/gsub\.?Obfuscator|Federal#\d+/g, src, 2),
         ...hits(/_PSU_|Text_PSU|execute:game|PSU_\d/g, src, 2),

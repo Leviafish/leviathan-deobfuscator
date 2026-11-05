@@ -19,9 +19,11 @@ RUN set -ex \
  && install -m 755 /tmp/luau_rel/luau vendor/luraph_v150/bin/luau \
  && install -m 755 /tmp/luau_rel/luau-ast vendor/luraph/bin/luau-ast \
  && install -m 755 /tmp/luau_rel/luau-ast vendor/luraph_v150/bin/luau-ast \
+ && chmod 755 vendor/luraph15/bin/luau vendor/luraph15/bin/luau-ast \
  && echo "print('canary ok primary')" > /tmp/canary.lua \
  && vendor/luraph/bin/luau /tmp/canary.lua \
- && vendor/luraph_v150/bin/luau /tmp/canary.lua
+ && vendor/luraph_v150/bin/luau /tmp/canary.lua \
+ && vendor/luraph15/bin/luau /tmp/canary.lua
 
 ENV NODE_ENV=production
 ENV PORT=10000

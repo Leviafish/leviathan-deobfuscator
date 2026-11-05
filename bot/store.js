@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const DATA = path.join(__dirname, '..', 'data', 'moderation.json');
+const DATA = (globalThis.__LEVIATHAN_BUNDLED__ === true) ? path.join(process.cwd(), 'data', 'moderation.json') : path.join(__dirname, '..', 'data', 'moderation.json');
 let store = { guilds: {} };
 let saveTimer = null;
 

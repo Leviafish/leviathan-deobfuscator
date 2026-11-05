@@ -1,5 +1,5 @@
 node_modules/
-vendor/
+vendor/*
 .env
 data/
 output/
@@ -12,3 +12,4 @@ devrun_*
 *.log
 deploy/github-payload/
 deploy/freehost/leviathan-deploy.zip
+!vendor/luraph15

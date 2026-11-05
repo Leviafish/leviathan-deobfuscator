@@ -7,7 +7,7 @@ const { makeWorkspace, writeIn, cleanup } = require('../workspace');
 
 const LUAU = [path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', 'luau.exe'), path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', 'luau')].find((p) => fs.existsSync(p)) || path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', 'luau.exe');
 const BUDGET_SECONDS = parseInt(process.env.PHOS_BUDGET || '', 10) || 240;
-const MAX_TRACE_LINES = 3000000;
+const MAX_TRACE_LINES = Math.max(100000, parseInt(process.env.PHOS_MAX_TRACE_LINES || '', 10) || 500000);
 
 function pickBracket(src) {
   for (let n = 3; n < 64; n++) {

@@ -277,7 +277,7 @@ function parseCaptures(stdout) {
   const prints = [];
   let err = null;
   let calls = 0;
-  for (const line of stdout.split('\n')) {
+  for (const line of stdout.split(/\r?\n/)) {
     if (line.startsWith('@CAPBEGIN@')) {
       const parts = line.split('@');
       cur = { tag: parts[2] || 'cap', size: parseInt(parts[3], 10) || 0 };

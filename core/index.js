@@ -2,13 +2,33 @@
 
 const fs = require('fs');
 const crypto = require('crypto');
+const os = require('os');
 const { detect, extractLoaderUrls, isLoader } = require('./detect');
 const { fmtBytes } = require('./fmt');
 const engineLocks = require('./locks');
 const { JobQueue } = require('./queue');
 const { makeWorkspace, writeIn, cleanup } = require('./workspace');
+const { syntaxCheck } = require('./syntaxcheck');
+
+function containerMemoryBytes() {
+  try {
+    const v2 = fs.readFileSync('/sys/fs/cgroup/memory.max', 'utf8').trim();
+    if (v2 !== 'max' && /^\d+$/.test(v2)) return parseInt(v2, 10);
+  } catch {}
+  try {
+    const v1 = fs.readFileSync('/sys/fs/cgroup/memory/memory.limit_in_bytes', 'utf8').trim();
+    const n = parseInt(v1, 10);
+    if (n > 0 && n < 1e15) return n;
+  } catch {}
+  return os.totalmem() || 1024 * 1024 * 1024;
+}
+
+const MEM_TOTAL = containerMemoryBytes();
+const LOW_MEM = process.env.LOW_MEM === '1' || MEM_TOTAL < 1.2 * 1024 * 1024 * 1024;
+const MEM_GUARD_BYTES = LOW_MEM ? Math.max(380 * 1024 * 1024, Math.floor(MEM_TOTAL * 0.6)) : Math.floor(MEM_TOTAL * 0.85);
 
 const engines = {
+  luraph15: require('./engines/luraph15'),
   luraph: require('./engines/luraph'),
   prometheus: require('./engines/prometheus'),
   luaobfuscator: require('./engines/luaobf'),
@@ -30,8 +50,8 @@ const engines = {
 
 const HEAVY = new Set(['luraph', 'moonveil', 'phosphor']);
 const JOB_DEADLINE_MS = parseInt(process.env.JOB_TIMEOUT_MS || '', 10) || 12 * 60 * 1000;
-const HEAVY_QUEUE = new JobQueue('heavy', parseInt(process.env.HEAVY_CONCURRENCY || '', 10) || 4, 500);
-const FAST_QUEUE = new JobQueue('fast', Math.max(2, Math.min(4, (require('os').cpus() || [{ length: 4 }]).length)), 0);
+const HEAVY_QUEUE = new JobQueue('heavy', parseInt(process.env.HEAVY_CONCURRENCY || '', 10) || (LOW_MEM ? 1 : 4), 0);
+const FAST_QUEUE = new JobQueue('fast', LOW_MEM ? 1 : Math.max(2, Math.min(4, (require('os').cpus() || [{ length: 4 }]).length)), 0);
 
 const JOBS = new Map();
 const HISTORY = [];
@@ -79,7 +99,7 @@ function onEvent(fn) {
 }
 
 const LIMITS = {
-  maxBytes: parseInt(process.env.MAX_INPUT_BYTES || '', 10) || 8 * 1024 * 1024,
+  maxBytes: parseInt(process.env.MAX_INPUT_BYTES || '', 10) || (LOW_MEM ? 1.5 * 1024 * 1024 : 8 * 1024 * 1024),
   jobTimeoutMs: JOB_DEADLINE_MS,
 };
 
@@ -208,7 +228,7 @@ function looksUnchanged(source, output) {
 function attemptBudget(engineId, fast, deadline) {
   const left = deadline - Date.now() - 2000;
   if (left <= 0) return 0;
-  const cap = fast ? 75000 : engineId === 'luraph' || engineId === 'moonveil' ? 480000 : engineId === 'phosphor' ? 300000 : engineId === 'emulator' ? 60000 : 240000;
+  const cap = fast ? 75000 : engineId === 'luraph' || engineId === 'luraph15' || engineId === 'moonveil' ? 480000 : engineId === 'phosphor' ? 300000 : engineId === 'emulator' ? 60000 : 240000;
   return Math.max(15000, Math.min(cap, left));
 }
 
@@ -265,6 +285,17 @@ async function processJob(job, originalSource, opts) {
         emit({ type: 'progress', id: job.id, stage: engineId, note: 'job deadline reached — skipping remaining engines', pct: 95 });
         break;
       }
+      const rssNow = process.memoryUsage().rss;
+      if (rssNow > MEM_GUARD_BYTES) {
+        job.status = 'failed';
+        job.durationMs = Date.now() - started;
+        job.error = 'server memory guard: ' + fmtBytes(rssNow) + ' used of ' + fmtBytes(MEM_TOTAL) + ' container — job aborted to keep the bot alive, try fast mode or a smaller script';
+        const hg = HISTORY.find((x) => x.id === job.id);
+        if (hg) hg.status = 'failed';
+        console.error('[core] memory guard hit on job ' + job.id + ' before engine ' + engineId);
+        emit({ type: 'failed', id: job.id, error: job.error, job: publicJob(job) });
+        return;
+      }
       const eng = engines[engineId];
       if (engineLocks.isLocked(engineId)) {
         const lk = engineLocks.getLock(engineId);
@@ -307,6 +338,15 @@ async function processJob(job, originalSource, opts) {
         try {
           const { cleanSource } = require('./cleanpass');
           res.output = cleanSource(res.output);
+        } catch {}
+        try {
+          if (typeof res.output === 'string' && res.output.length <= 8 * 1024 * 1024) {
+            const sc = await syntaxCheck(res.output, 20000);
+            if (sc && !sc.ok) {
+              res.syntaxWarning = sc.error;
+              console.log('[core] job ' + job.id + ' syntax warning (' + engineId + '): ' + sc.error);
+            }
+          }
         } catch {}
         job.result = res;
         cachePut(cacheOriginalKey, { result: res, stage: engineId, detected: det });
@@ -353,6 +393,7 @@ async function processJob(job, originalSource, opts) {
     console.error('[core] job ' + job.id + ' threw:\n' + ((err && err.stack) || String(err)).slice(0, 1200));
     emit({ type: 'failed', id: job.id, error: job.error, job: publicJob(job) });
   } finally {
+    console.log('[core] job ' + job.id + ' ended: ' + job.status + ' in ' + ((Date.now() - started) / 1000).toFixed(1) + 's, rss ' + Math.round(process.memoryUsage().rss / 1048576) + 'MB / ' + Math.round(MEM_TOTAL / 1048576) + 'MB container');
     cleanup(ws);
   }
 }
@@ -371,7 +412,7 @@ function buildOrder(det, requested, fast) {
 }
 
 function fallbackOrder(det) {
-  const base = ['prometheus', 'luaobfuscator', 'f77', 'tsb', 'sourcelua', 'kryptic', 'phosphor', 'moonsec', 'clyde', 'ironveil', 'goofyscator', 'luast', 'luraph', 'moonveil', 'emulator', 'refine', 'generic'];
+  const base = ['prometheus', 'luaobfuscator', 'luraph15', 'f77', 'tsb', 'sourcelua', 'kryptic', 'phosphor', 'moonsec', 'clyde', 'ironveil', 'goofyscator', 'luast', 'luraph', 'moonveil', 'emulator', 'refine', 'generic'];
   if (det.engine) {
     const idx = base.indexOf(det.engine);
     if (idx > 0) return [...base.slice(idx), ...base.slice(0, idx)];
@@ -421,4 +462,4 @@ function stats() {
   };
 }
 
-module.exports = { detect, deobfuscate, createJob, getJob, getJobFull, listHistory, stats, onEvent, engines, LIMITS };
+module.exports = { detect, deobfuscate, createJob, getJob, getJobFull, listHistory, stats, onEvent, engines, LIMITS, MEM_TOTAL, LOW_MEM };

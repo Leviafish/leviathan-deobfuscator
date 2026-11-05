@@ -5,6 +5,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { makeWorkspace, writeIn, cleanup } = require('../workspace');
+const { killTree, spawnDetachedGroup } = require('../killtree');
 
 const LUAU = path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', 'luau.exe');
 
@@ -280,7 +281,7 @@ function parseEmulation(stdout) {
   let err = null;
   let calls = 0;
   let srcChunks = new Map();
-  for (const line of stdout.split('\n')) {
+  for (const line of stdout.split(/\r?\n/)) {
     if (!line.startsWith('\x01OMNI\x01')) continue;
     const parts = line.split('\x01');
     const kind = parts[2];
@@ -299,6 +300,9 @@ function parseEmulation(stdout) {
       srcChunks.set('len', parseInt(parts[3], 10) || 0);
     } else if (kind === 'ERR') {
       err = data;
+      if (data.startsWith('runtime:')) {
+        try { err = 'runtime: ' + Buffer.from(data.slice(8), 'hex').toString('latin1'); } catch {}
+      }
     } else if (kind === 'END') {
       const m = /calls=(\d+)/.exec(data);
       if (m) calls = parseInt(m[1], 10);
@@ -313,9 +317,9 @@ function parseEmulation(stdout) {
 
 function runLuau(harnessPath, timeoutMs) {
   return new Promise((resolve) => {
-    const proc = spawn(LUAU, [harnessPath], { windowsHide: true });
+    const proc = spawnDetachedGroup(LUAU, [harnessPath], { windowsHide: true });
     let out = '';
-    const timer = setTimeout(() => proc.kill('SIGKILL'), timeoutMs);
+    const timer = setTimeout(() => killTree(proc), timeoutMs);
     proc.stdout.on('data', (d) => {
       out = (out + d).slice(-48 * 1024 * 1024);
     });
@@ -348,9 +352,33 @@ async function run(source, opts, onProgress) {
     onProgress && onProgress({ stage: 'emulator', note: `running VM analysis (budget ${budgetSeconds}s)`, pct: 45 });
     const r = await runLuau(hp, timeoutMs);
     const parsed = parseEmulation(r.out);
+    const allParsed = [parsed];
+    const executedChunks = [];
+    const seenChunks = new Set();
+    const chunkBudgetMs = Math.max(4000, Math.floor(timeoutMs * 0.25));
+    for (const chunk of parsed.captured) {
+      if (executedChunks.length >= 2) break;
+      if (!chunk || chunk.length < 20 || chunk.length > 400000) continue;
+      const key = chunk.slice(0, 256);
+      if (seenChunks.has(key)) continue;
+      seenChunks.add(key);
+      const subHarness = buildHarness(chunk, Math.max(3, Math.floor(chunkBudgetMs / 1000)));
+      if (!subHarness) continue;
+      const subPath = writeIn(ws, `chunk_${executedChunks.length}.luau`, subHarness);
+      const sub = parseEmulation((await runLuau(subPath, chunkBudgetMs)).out);
+      allParsed.push(sub);
+      executedChunks.push({ index: executedChunks.length + 1, size: chunk.length, strings: sub.strings.length, nested: sub.captured.length });
+    }
+    const merged = {
+      calls: allParsed.reduce((a, p) => a + p.calls, 0),
+      strings: allParsed.flatMap((p) => p.strings),
+      captured: allParsed.flatMap((p) => p.captured),
+      err: parsed.err,
+    };
+    const parsed2 = merged;
     const uniq = [];
     const seen = new Set();
-    for (const s of parsed.strings) {
+    for (const s of parsed2.strings) {
       if (s.value.length < 3) continue;
       const k = s.via + ':' + s.value;
       if (seen.has(k)) continue;
@@ -361,11 +389,12 @@ async function run(source, opts, onProgress) {
     const urls = [...new Set(uniq.map((s) => s.value).join('\n').match(URL_RE) || [])].slice(0, 80);
     const lines = [];
     lines.push(`OMNI VM analysis (emulation) report`);
-    lines.push(`hooked calls       : ${parsed.calls}`);
+    lines.push(`hooked calls       : ${parsed2.calls}`);
     lines.push(`strings observed   : ${uniq.length} (unique, via wrapped stdlib)`);
-    if (parsed.captured.length) lines.push(`loadstring captures: ${parsed.captured.length} — the VM tried to compile code, input captured!`);
+    if (executedChunks.length) lines.push(`nested stages run  : ${executedChunks.length} — loadstring'd payload(s) executed and analyzed`);
+    if (parsed2.captured.length) lines.push(`loadstring captures: ${parsed2.captured.length} — the VM tried to compile code, input captured!`);
     if (urls.length) lines.push(`endpoints seen     : ${urls.length}`);
-    if (parsed.err) lines.push(`note               : ${parsed.err}`);
+    if (parsed2.err) lines.push(`note               : ${parsed2.err}`);
     onProgress && onProgress({ stage: 'emulator', note: 'collecting results', pct: 85 });
 
     let output = null;
@@ -377,15 +406,21 @@ async function run(source, opts, onProgress) {
       });
     }
     if (urls.length) artifacts.push({ name: 'endpoints.txt', content: urls.join('\n') });
-    if (parsed.captured.length) {
-      const best = parsed.captured.reduce((a, b) => (b.length > a.length ? b : a), '');
+    if (parsed2.captured.length) {
+      const best = parsed2.captured.reduce((a, b) => (b.length > a.length ? b : a), '');
       if (best.length > 40) {
         output = best;
         artifacts.push({ name: 'captured_source.lua', content: best });
       }
     }
-    if (!output && parsed.strings.length === 0 && parsed.err) {
-      return { ok: false, error: 'emulation produced nothing (' + parsed.err + ')', log: lines };
+    if (executedChunks.length) {
+      artifacts.push({
+        name: 'nested_stages.txt',
+        content: executedChunks.map((c) => `stage ${c.index}: ${c.size} bytes -> ${c.strings} strings, ${c.nested} nested captures`).join('\n'),
+      });
+    }
+    if (!output && parsed2.strings.length === 0 && parsed2.err) {
+      return { ok: false, error: 'emulation produced nothing (' + parsed2.err + ')', log: lines };
     }
     onProgress && onProgress({ stage: 'emulator', note: 'done', pct: 95 });
     return {
@@ -393,7 +428,7 @@ async function run(source, opts, onProgress) {
       partial: !output,
       output: output || lines.join('\n') + '\n\n' + (uniq.slice(0, 200).map((s) => s.value.slice(0, 200)).join('\n') || ''),
       log: lines,
-      stats: { calls: parsed.calls, strings: uniq.length, captured: parsed.captured.length, note: 'dynamic VM analysis — works on unseen builds without engine updates' },
+      stats: { calls: parsed2.calls, strings: uniq.length, captured: parsed2.captured.length, nestedStages: executedChunks.length, note: 'dynamic VM analysis — works on unseen builds without engine updates' },
       artifacts,
     };
   } finally {
