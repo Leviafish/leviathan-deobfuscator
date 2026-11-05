@@ -2,7 +2,10 @@
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 python3-minimal ca-certificates curl \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
+ && bash /tmp/dotnet-install.sh --channel 9.0 --runtime dotnet --install-dir /usr/share/dotnet --no-path \
+ && ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet
 
 WORKDIR /app
 
@@ -20,6 +23,7 @@ RUN set -ex \
  && install -m 755 /tmp/luau_rel/luau-ast vendor/luraph/bin/luau-ast \
  && install -m 755 /tmp/luau_rel/luau-ast vendor/luraph_v150/bin/luau-ast \
  && chmod 755 vendor/luraph15/bin/luau vendor/luraph15/bin/luau-ast \
+ && chmod 755 vendor/moonsec/bin/lua5.1 vendor/moonsec/dotnet/runtimes/linux-x64/native/liblua54.so \
  && echo "print('canary ok primary')" > /tmp/canary.lua \
  && vendor/luraph/bin/luau /tmp/canary.lua \
  && vendor/luraph_v150/bin/luau /tmp/canary.lua \

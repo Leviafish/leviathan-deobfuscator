@@ -44,6 +44,7 @@ const engines = {
   ironveil: require('./engines/ironveil'),
   goofyscator: require('./engines/goofyscator'),
   luast: require('./engines/luast'),
+  hercules: require('./engines/hercules'),
   emulator: require('./engines/emulator'),
   generic: require('./engines/generic'),
 };

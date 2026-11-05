@@ -241,6 +241,19 @@ const SIGNATURES = [
     },
   },
   {
+    engine: 'hercules',
+    label: 'Hercules VM/bytecode',
+    weight: 0.95,
+    test(src) {
+      const h = hits(/Obfuscated by Hercules|WrapState\s*\(\s*BcToState\s*\(/gi, src, 3);
+      if (h.length > 0) return { confidence: 0.92, hits: h };
+      if (/local\s+\w+\s*,\s*\w+\s*,\s*\w+\s*=\s*"[0-9a-fA-F]{200,}"\s*,\s*\d+\s*,\s*\{\}[\s\S]{0,400}\(\s*b\s*-\s*\w+\s*\+\s*256\s*\)\s*%\s*256/.test(src)) {
+        return { confidence: 0.88, hits: ['hex-shift Lua5.4 bytecode payload'] };
+      }
+      return null;
+    },
+  },
+  {
     engine: 'generic',
     label: 'Generic / PSU / gsub / Luarmor loaders',
     weight: 0.7,

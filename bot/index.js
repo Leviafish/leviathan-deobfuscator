@@ -95,6 +95,7 @@ const ENGINE_CHOICES = [
   { name: '🛡️ Ironveil v1', value: 'ironveil' },
   { name: '🤪 Goofyfuscator v10', value: 'goofyscator' },
   { name: '⭐ LUAST v1.0.1', value: 'luast' },
+  { name: '🧗 Hercules (VM/bytecode)', value: 'hercules' },
   { name: '🧹 Generic / PSU / gsub / Luarmor', value: 'generic' },
 ];
 

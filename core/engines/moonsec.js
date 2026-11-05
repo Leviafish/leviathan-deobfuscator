@@ -6,9 +6,10 @@ const { spawn } = require('child_process');
 const { makeWorkspace, writeIn, cleanup } = require('../workspace');
 const { beautify } = require('../beautify');
 
-const LUA = path.join(__dirname, '..', '..', 'vendor', 'moonsec', 'bin', 'lua5.1.exe');
+const LUA = path.join(__dirname, '..', '..', 'vendor', 'moonsec', 'bin', process.platform === 'win32' ? 'lua5.1.exe' : 'lua5.1');
 const MOON = path.join(__dirname, '..', '..', 'vendor', 'moonsec', 'moon.exe');
 const DECOM = path.join(__dirname, '..', '..', 'vendor', 'moonsec', 'decom.lua');
+const DOTNET_DLL = path.join(__dirname, '..', '..', 'vendor', 'moonsec', 'dotnet', 'MoonsecDeobfuscator.dll');
 
 const URL_RE = /(?:https?:\/\/|discord\.gg\/|discord\.com\/api\/webhooks\/|webhook)[^\s"')\]]{4,200}/gi;
 
@@ -111,16 +112,22 @@ function isMoonsecSource(src) {
 }
 
 async function devirtualize(source, timeoutMs, onProgress) {
-  if (process.platform !== 'win32') return { skipped: true, why: 'moon.exe requires windows' };
-  if (!fs.existsSync(MOON)) return { skipped: true, why: 'moon.exe missing' };
   const ws = makeWorkspace('msdv_');
   try {
     const inp = writeIn(ws, 'input.lua', source);
     const luac = path.join(ws, 'out.luac');
-    onProgress && onProgress({ stage: 'moonsec', note: 'devirtualizing V3 bytecode (moon)', pct: 45 });
-    const r = await exec(MOON, ['-dev', '-i', inp, '-o', luac], timeoutMs);
+    let r;
+    if (process.platform === 'win32' && fs.existsSync(MOON)) {
+      onProgress && onProgress({ stage: 'moonsec', note: 'devirtualizing V3 bytecode (moon)', pct: 45 });
+      r = await exec(MOON, ['-dev', '-i', inp, '-o', luac], timeoutMs);
+    } else if (fs.existsSync(DOTNET_DLL)) {
+      onProgress && onProgress({ stage: 'moonsec', note: 'devirtualizing V3 bytecode (dotnet)', pct: 45 });
+      r = await exec('dotnet', [DOTNET_DLL, '-dev', '-i', inp, '-o', luac], timeoutMs);
+    } else {
+      return { skipped: true, why: process.platform === 'win32' ? 'moon.exe missing' : 'dotnet runtime or MoonsecDeobfuscator.dll missing' };
+    }
     if (r.code !== 0 || !fs.existsSync(luac)) {
-      return { skipped: true, why: (r.err || r.out || 'moon failed').split(/\r?\n/).filter(Boolean).slice(-2).join(' | ').slice(0, 200) };
+      return { skipped: true, why: (r.err || r.out || 'devirt failed').split(/\r?\n/).filter(Boolean).slice(-2).join(' | ').slice(0, 200) };
     }
     onProgress && onProgress({ stage: 'moonsec', note: 'decompiling bytecode', pct: 70 });
     const dec = path.join(ws, 'decompiled.lua');
@@ -148,7 +155,7 @@ async function run(source, opts, onProgress) {
       return {
         ok: true,
         output: dv.output,
-        log: ['MoonSec V3 devirtualized via moon.exe → Lua5.1 bytecode → decompiled'],
+        log: ['MoonSec V3 devirtualized → Lua5.1 bytecode → decompiled'],
         stats: { mode: 'devirt', note: 'full V3 devirtualization' },
       };
     }
@@ -179,7 +186,7 @@ async function run(source, opts, onProgress) {
     partial: true,
     output,
     log: lines,
-    stats: { strings: uniq.length, note: 'extraction level (devirt unavailable on this host — needs windows + moon.exe)' },
+    stats: { strings: uniq.length, note: 'extraction level (devirt unavailable on this host — needs moon.exe on windows or dotnet + MoonsecDeobfuscator.dll)' },
     artifacts: [{ name: 'strings.txt', content: uniq.join('\n') }],
   };
 }

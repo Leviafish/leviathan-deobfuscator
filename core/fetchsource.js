@@ -121,6 +121,50 @@ function isStub(text) {
   return STUB_RE.test(text.slice(0, 2000));
 }
 
+function luarmorStubInfo(text) {
+  const bs = /_bsdata0\s*=\s*\{.*?\}\s*;?/.exec(text);
+  if (!bs) return null;
+  let moduleId = null;
+  const m1 = /["']([0-9a-f]{8,}-sephal)["']/.exec(text);
+  if (m1) moduleId = m1[1];
+  if (!moduleId) {
+    const m2 = /local\s+\w+\s*,\s*\w+\s*,?\s*\w*\s*=\s*"[^"]*"\s*,\s*"([^"]+)"/.exec(text);
+    if (m2) moduleId = m2[1];
+  }
+  const m3 = /game\s*:\s*HttpGet\s*\(\s*"([^"]+)"/.exec(text);
+  return {
+    bsLine: bs[0].replace(/^\s+/, ''),
+    moduleId,
+    initUrl: m3 ? m3[1] : null,
+  };
+}
+
+function luarmorParseInit(text) {
+  const bm = /superflow_bytecode\s*=\s*\{.*?\}/.exec(text);
+  if (!bm) return null;
+  const blob = bm[0];
+  const rest = text.slice(bm.index + blob.length);
+  const cm = /return\s+setmetatable\s*\(\s*\{/.exec(rest);
+  if (!cm) return null;
+  let chunk = rest.slice(cm.index);
+  chunk = chunk.replace(/:TK\(\)\s*\([^;]*\)\s*;?\s*$/, ':TK()(__MODULE_ID__);');
+  chunk = chunk.replace(/:TK\(\)\s*;?\s*$/, ':TK()(__MODULE_ID__);');
+  if (!/\s*;\s*$/.test(chunk)) chunk = chunk.replace(/\s+$/, '') + ';';
+  return { blob, chunk: chunk.replace(/\s+$/, '') };
+}
+
+function luarmorPrime(stubInfo, initText, scriptKey) {
+  const init = luarmorParseInit(initText);
+  if (!init || !stubInfo.moduleId) return null;
+  const key = scriptKey || 'A1B2C3D4E5F6A7B8C9D0E1F2A3B4C5D6';
+  const chunk = init.chunk.replace('__MODULE_ID__', '"' + stubInfo.moduleId + '"');
+  return 'script_key="' + key + '";\n'
+    + stubInfo.bsLine + '\n'
+    + init.blob + '\n'
+    + 'ldrupd8m=[========[' + initText + ']========];\n'
+    + chunk + '\n';
+}
+
 async function fetchOnce(url, redirectsLeft, ua) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -177,6 +221,26 @@ async function getSource(rawUrl) {
       continue;
     }
     let text = r.text;
+    if (/_bsdata0\s*=\s*\{/.test(text) && /luarmor/i.test(text)) {
+      const info = luarmorStubInfo(text);
+      if (info && info.initUrl) {
+        const nu = normalizeUrl(info.initUrl);
+        if (nu && (await hostAllowed(nu.hostname))) {
+          const ri = await fetchBest(nu, 5);
+          if (!ri.error && ri.text) {
+            const primed = luarmorPrime(info, ri.text);
+            if (primed) {
+              return {
+                source: primed,
+                url: v.href,
+                kind: 'luarmor',
+                note: 'Luarmor v4 loader primed into a Luraph v15 chunk — luraph15 can devirtualize it',
+              };
+            }
+          }
+        }
+      }
+    }
     const kind = /text\/html/i.test(r.contentType) || /^\s*<(!doctype|html)/i.test(text) ? 'html' : 'raw';
     if (kind === 'html') {
       const { scripts, urls } = extractFromHtml(text);
@@ -209,4 +273,4 @@ async function getSource(rawUrl) {
   return { error: lastError };
 }
 
-module.exports = { getSource, normalizeUrl, looksLikeLua, fmtBytes: null };
+module.exports = { getSource, normalizeUrl, looksLikeLua, luarmorStubInfo, luarmorParseInit, luarmorPrime, fmtBytes: null };
