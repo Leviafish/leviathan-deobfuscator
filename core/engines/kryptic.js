@@ -7,7 +7,7 @@ const { makeWorkspace, writeIn, cleanup } = require('../workspace');
 const { beautify } = require('../beautify');
 const { cleanSource } = require('../cleanpass');
 
-const LUAU = path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', 'luau.exe');
+const LUAU = path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', process.platform === 'win32' ? 'luau.exe' : 'luau');
 const MAX_CAPS = parseInt(process.env.KRYPTIC_MAX_CAPS || '', 10) || 40;
 const BUDGET = parseInt(process.env.KRYPTIC_BUDGET_SECONDS || '', 10) || 240;
 
@@ -314,7 +314,7 @@ const LUA_RE = /\b(local|function|then|end)\b/;
 
 async function run(source, opts, onProgress) {
   if (!fs.existsSync(LUAU)) {
-    return { ok: false, rejected: true, error: 'kryptic tracer needs the bundled luau binary (vendor/luraph/bin/luau.exe)' };
+    return { ok: false, rejected: true, error: 'kryptic tracer needs the bundled luau binary (vendor/luraph/bin/luau)' };
   }
   const budgetSeconds = Math.min(600, Math.max(10, (opts && opts.budgetSeconds) || BUDGET));
   const waitBreak = parseInt(process.env.KRYPTIC_WAIT_BREAK || '', 10) || 25000;

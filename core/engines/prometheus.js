@@ -3,7 +3,7 @@
 const { runInWorker } = require('../worker');
 
 const MAX_SEC = parseInt(process.env.PROMETHEUS_MAX_SEC || '', 10) || 360;
-const BUDGET_SEC = parseInt(process.env.PROMETHEUS_BUDGET_SEC || '', 10) || 50;
+const BUDGET_SEC = parseInt(process.env.PROMETHEUS_BUDGET_SEC || '', 10) || 60;
 
 async function run(source, opts, onProgress) {
   const hardMs = (opts && opts.timeoutMs) || MAX_SEC * 1000;

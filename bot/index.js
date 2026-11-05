@@ -79,8 +79,8 @@ const cooldowns = new Map();
 const ENGINE_CHOICES = [
   { name: '⚡ auto (detect for me)', value: 'auto' },
   { name: '🧬 Phosphor VM tracer (Kryptic dynamic)', value: 'phosphor' },
-  { name: '🔺 Luraph v15.1 kit (trace devirt)', value: 'luraph15' },
-  { name: '🔴 Luraph v15/v14', value: 'luraph' },
+  { name: '🔺 Luraph v15.1 kit (⚠️ practical)', value: 'luraph15' },
+  { name: '🔴 Luraph v15/v14 (⚠️ practical)', value: 'luraph' },
   { name: '🔵 Prometheus', value: 'prometheus' },
   { name: '🌙 MoonSec V3 (devirt)', value: 'moonsec' },
   { name: '7️⃣ 77fuscator', value: 'f77' },
@@ -221,26 +221,24 @@ function polishOutput(text) {
   return stripped;
 }
 
-async function sendResultFiles(ctx, fullJob, outName) {
+function resultPayload(fullJob, outName, client) {
   const result = fullJob.result;
   if (fullJob.status === 'failed' || !result || !result.ok) {
-    const embed = ui.brandEmbed(ctx.client, '❌ Could not deobfuscate', ui.COLORS.bad)
+    const embed = ui.brandEmbed(client, '❌ Could not deobfuscate', ui.COLORS.bad)
       .setDescription(String(fullJob.error || (result && result.error) || 'unknown error').slice(0, 1400))
       .addFields(
         { name: '⚙️ engine used', value: '`' + fullJob.stage + '`', inline: true },
         { name: '⏱️ elapsed', value: ui.fmtDur(fullJob.durationMs || 0), inline: true }
       );
-    await ctx.editReply({ embeds: [embed] }).catch(() => {});
-    return;
+    return { embeds: [embed] };
   }
   const det = fullJob.detected;
   const outText = polishOutput(result.output || '');
   if (!outText || !outText.trim()) {
-    const embed = ui.brandEmbed(ctx.client, '❌ Engine produced an empty output', ui.COLORS.bad)
+    const embed = ui.brandEmbed(client, '❌ Engine produced an empty output', ui.COLORS.bad)
       .setDescription('Engine `' + fullJob.stage + '` reported success but returned 0 bytes — treated as a failure, nothing was sent.')
       .addFields({ name: '📜 raw log', value: '```' + String((result.log || []).join('\n') || 'none').slice(0, 900) + '```' });
-    await ctx.editReply({ embeds: [embed] }).catch(() => {});
-    return;
+    return { embeds: [embed] };
   }
   const files = [];
   const safeName = (outName || 'deobfuscated').replace(/[^\w.-]/g, '_').slice(0, 64) || 'deobfuscated';
@@ -252,7 +250,7 @@ async function sendResultFiles(ctx, fullJob, outName) {
     const name = (art.name || 'artifact.txt').replace(/[^\w.-]/g, '_');
     files.push(new AttachmentBuilder(Buffer.from(content, 'utf8'), { name }));
   }
-  const embed = ui.brandEmbed(ctx.client, result.partial ? '🟡 Partial deobfuscation' : '✅ Deobfuscated', result.partial ? ui.COLORS.warn : ui.COLORS.ok)
+  const embed = ui.brandEmbed(client, result.partial ? '🟡 Partial deobfuscation' : '✅ Deobfuscated', result.partial ? ui.COLORS.warn : ui.COLORS.ok)
     .setDescription(
       [
         '📦 **input:** ' + fmtBytes(fullJob.sourceSize),
@@ -264,6 +262,9 @@ async function sendResultFiles(ctx, fullJob, outName) {
         .filter(Boolean)
         .join('\n')
     );
+  if (fullJob.stage === 'luraph15' || fullJob.stage === 'luraph') {
+    embed.addFields({ name: '⚠️ practical engine', value: 'Luraph v15 kits are practical-grade — devirtualization can fail or return partial output on some builds.' });
+  }
   if (result.stats && result.stats.note) embed.addFields({ name: '📝 note', value: String(result.stats.note).slice(0, 900) });
   if (result.syntaxWarning) embed.addFields({ name: '⚠️ syntax warning (output may need /correct)', value: '```' + String(result.syntaxWarning).slice(0, 500) + '```' });
   if (result.partial) {
@@ -272,54 +273,90 @@ async function sendResultFiles(ctx, fullJob, outName) {
       value: 'This protection is VM-based / environment-locked. Extraction-level output was returned — the artifacts (strings, blobs, report) are attached too.',
     });
   }
-  await ctx.editReply({ embeds: [embed], files }).catch(async (e) => {
+  return { embeds: [embed], files };
+}
+
+async function sendResultFiles(ctx, fullJob, outName) {
+  const payload = resultPayload(fullJob, outName, ctx.client);
+  await ctx.editReply(payload).catch(async (e) => {
     await ctx.editReply({ embeds: [ui.brandEmbed(ctx.client, '⚠️ done but upload failed (' + String(e.message).slice(0, 90) + ') — try a smaller script', ui.COLORS.bad)] }).catch(() => {});
   });
 }
 
+async function sendResultLate(channel, fullJob, outName, user) {
+  const payload = resultPayload(fullJob, outName, channel.client);
+  payload.content = '📬 <@' + user.id + '> your deobfuscation finished — the session had expired, so here is your file';
+  try {
+    await user.send(payload);
+    return;
+  } catch {}
+  await channel.send(payload).catch(() => {});
+}
+
+const INTERACTION_WINDOW_MS = 13 * 60 * 1000;
+
+async function deliverJob(ctx, id, fast, base, startedAt) {
+  const job = core.getJobFull(id);
+  if (!job) return;
+  const windowLeft = INTERACTION_WINDOW_MS - (Date.now() - startedAt);
+  if (ai.available() && job.result && job.result.ok && !fast && windowLeft > 150000) {
+    const outText = job.result.output || '';
+    if (outText.length > 64 && outText.length <= 30000 && /\bv\d+\b|\bf\d+\b|\bw\d+\b/.test(outText)) {
+      try {
+        await ctx.editReply({ embeds: [ui.brandEmbed(ctx.client, '🤖 AI polish pass (renaming obfuscated names)…', ui.COLORS.info)] }).catch(() => {});
+        const polished = await ai.aiCleanCodeChunked(outText, { heavy: false });
+        if (polished && polished.length > 16) {
+          job.result = { ...job.result, output: polished, aiPolished: true };
+          if (job.result.stats) job.result.stats = { ...job.result.stats, aiPolished: true };
+        }
+      } catch (e) {
+        console.error('[bot] AI polish failed:', e.message);
+      }
+    }
+  }
+  await sendResultFiles(ctx, job, base);
+}
+
 async function runDeobfuscate(ctx, source, filename, engine, fast, outName, timeoutMin) {
   const timeoutMs = Math.max(60000, Math.min(15 * 60000, (timeoutMin || 0) * 60000 || core.LIMITS.jobTimeoutMs));
+  const startedAt = Date.now();
+  const base = outName || filename.replace(/\.(lua|luau|txt)$/i, '') + '.deobfuscated';
   const embed = ui.brandEmbed(ctx.client, '🧬 Deobfuscating…', ui.COLORS.info).setDescription(
     '📁 **file:** `' + filename + '`\n⚙️ **engine:** `' + engine + '`' + (fast ? ' *(fast mode)*' : '') + '\n⏱️ **timeout:** ' + Math.round(timeoutMs / 60000) + ' min' +
-    '\n🕐 heavy VM scripts can legitimately take several minutes — the result file lands here the moment it is done'
+    '\n📬 runs in the background — only you can see this; the result arrives here, or as a DM/ping if it takes longer'
   );
   await ctx.editReply({ embeds: [embed] }).catch(() => {});
+  let created;
   try {
-    const created = core.createJob(source, {
+    created = core.createJob(source, {
       engine,
       fast,
       skipRename: ai.available() && !fast,
       jobTimeoutMs: timeoutMs,
       meta: { user: ctx.user ? ctx.user.tag : 'unknown' },
     });
-    const job = await resolveJob(created.id, timeoutMs + 30000);
-    if (!job) {
-      await ctx.editReply('⌛ timed out after ' + Math.round(timeoutMs / 60000) + ' min — raise `/deobfuscate timeout` or try fast mode.').catch(() => {});
+  } catch (err) {
+    await ctx.editReply('❌ could not queue the job: `' + String(err.message || err).slice(0, 200) + '`').catch(() => {});
+    return;
+  }
+  const waitMs = Math.max(5000, INTERACTION_WINDOW_MS - (Date.now() - startedAt));
+  const job = await resolveJob(created.id, waitMs);
+  if (job && (job.status === 'done' || job.status === 'failed')) {
+    await deliverJob(ctx, created.id, fast, base, startedAt);
+    return;
+  }
+  await ctx.editReply({
+    embeds: [ui.brandEmbed(ctx.client, '📬 Moved to background', ui.COLORS.info).setDescription(
+      'the job keeps running server-side — you will get the file **even if you go offline** (DM first, ping here as fallback)'
+    )],
+  }).catch(() => {});
+  resolveJob(created.id, timeoutMs + 60000).then(async (lateJob) => {
+    if (!lateJob) {
+      await ctx.channel.send('⌛ <@' + ctx.user.id + '> job `' + created.id + '` reached its ' + Math.round(timeoutMs / 60000) + ' min deadline — try fast mode or raise the timeout.').catch(() => {});
       return;
     }
-    if (ai.available() && job.result && job.result.ok && !fast) {
-      const outText = job.result.output || '';
-      if (outText.length > 64 && outText.length <= 30000 && /\bv\d+\b|\bf\d+\b|\bw\d+\b/.test(outText)) {
-        try {
-          await ctx.editReply({ embeds: [ui.brandEmbed(ctx.client, '🤖 AI polish pass (renaming obfuscated names)…', ui.COLORS.info)] }).catch(() => {});
-          const polished = await ai.aiCleanCodeChunked(outText, { heavy: false });
-          if (polished && polished.length > 16) {
-            job.result = { ...job.result, output: polished, aiPolished: true };
-            if (job.result.stats) job.result.stats = { ...job.result.stats, aiPolished: true };
-          }
-        } catch (e) {
-          console.error('[bot] AI polish failed:', e.message);
-        }
-      }
-    }
-    await sendResultFiles(ctx, job, outName || filename.replace(/\.(lua|luau|txt)$/i, '') + '.deobfuscated');
-  } catch (err) {
-    await ctx
-      .editReply({
-        embeds: [ui.brandEmbed(ctx.client, '❌ Failed', ui.COLORS.bad).setDescription('```' + String(err.message || err).slice(0, 1400) + '```')],
-      })
-      .catch(() => {});
-  }
+    await sendResultLate(ctx.channel, lateJob, base, ctx.user);
+  }).catch(() => {});
 }
 
 async function runCorrectFlow(ctx, input, outName) {
@@ -642,7 +679,7 @@ async function handlePanelButton(interaction) {
 async function handlePanelModal(interaction) {
   const action = String(interaction.customId || '').split(':')[1];
   if (action !== 'deobf' && action !== 'detect' && action !== 'beautify') return;
-  await interaction.deferReply();
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const url = String(interaction.fields.getTextInputValue('pm_url') || '').trim();
   const name = action === 'deobf' ? String(interaction.fields.getTextInputValue('pm_name') || '').trim() : '';
   const gate = canUse(interaction.user.id);
@@ -698,7 +735,7 @@ const DEOBF_COMMANDS = [
       { name: 'name', description: '🏷️ custom output file name (without .lua)', type: 3, required: false },
     ],
     run: async (interaction) => {
-      await interaction.deferReply();
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const engine = interaction.options.getString('engine') || 'auto';
       const fast = interaction.options.getBoolean('fast') || false;
       const outName = interaction.options.getString('name');
@@ -1156,10 +1193,10 @@ const DEOBF_COMMANDS = [
     name: 'duel',
     description: '⚔️ Race two engines head-to-head on the same script',
     options: [
-      { name: 'file', description: '📁 the .lua/.luau/.txt file', type: 11, required: false },
-      { name: 'url', description: '🔗 or a link to the script', type: 3, required: false },
       { name: 'engine_a', description: '🅰️ first fighter', type: 3, required: true, choices: ENGINE_CHOICES.map((e) => ({ name: e.name, value: e.value })) },
       { name: 'engine_b', description: '🅱️ second fighter', type: 3, required: true, choices: ENGINE_CHOICES.map((e) => ({ name: e.name, value: e.value })) },
+      { name: 'file', description: '📁 the .lua/.luau/.txt file', type: 11, required: false },
+      { name: 'url', description: '🔗 or a link to the script', type: 3, required: false },
       { name: 'timeout', description: '⏱️ per-engine timeout in minutes (1-10, default 6)', type: 4, required: false, min_value: 1, max_value: 10 },
     ],
     run: async (interaction) => {
@@ -1436,12 +1473,18 @@ function startKeepAlive() {
   if (!url) return;
   const target = url.replace(/\/$/, '') + '/api/stats';
   const min = parseInt(process.env.KEEP_ALIVE_MINUTES || '', 10) || 10;
+  let retrying = false;
   const ping = async () => {
     try {
       const r = await fetch(target, { signal: AbortSignal.timeout(20000) });
       console.log('[keepalive] ping ' + target + ' -> ' + r.status);
+      retrying = false;
     } catch (e) {
       console.error('[keepalive] ping failed: ' + String(e.message).slice(0, 120));
+      if (!retrying) {
+        retrying = true;
+        setTimeout(ping, 60000);
+      }
     }
   };
   setTimeout(ping, 15000);

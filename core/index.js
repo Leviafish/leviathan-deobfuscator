@@ -48,10 +48,10 @@ const engines = {
   generic: require('./engines/generic'),
 };
 
-const HEAVY = new Set(['luraph', 'moonveil', 'phosphor']);
+const HEAVY = new Set(['luraph', 'luraph15', 'moonveil', 'phosphor', 'moonsec']);
 const JOB_DEADLINE_MS = parseInt(process.env.JOB_TIMEOUT_MS || '', 10) || 12 * 60 * 1000;
 const HEAVY_QUEUE = new JobQueue('heavy', parseInt(process.env.HEAVY_CONCURRENCY || '', 10) || (LOW_MEM ? 1 : 4), 0);
-const FAST_QUEUE = new JobQueue('fast', LOW_MEM ? 1 : Math.max(2, Math.min(4, (require('os').cpus() || [{ length: 4 }]).length)), 0);
+const FAST_QUEUE = new JobQueue('fast', parseInt(process.env.FAST_CONCURRENCY || '', 10) || (LOW_MEM ? 2 : Math.max(2, Math.min(4, (require('os').cpus() || [{ length: 4 }]).length))), 0);
 
 const JOBS = new Map();
 const HISTORY = [];
@@ -348,6 +348,9 @@ async function processJob(job, originalSource, opts) {
             }
           }
         } catch {}
+        if (typeof res.output === 'string' && res.output.length && !res.output.startsWith('--Deobfuscated by Leviathan')) {
+          res.output = '--Deobfuscated by Leviathan\n' + res.output;
+        }
         job.result = res;
         cachePut(cacheOriginalKey, { result: res, stage: engineId, detected: det });
 

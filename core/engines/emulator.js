@@ -7,7 +7,7 @@ const { spawn } = require('child_process');
 const { makeWorkspace, writeIn, cleanup } = require('../workspace');
 const { killTree, spawnDetachedGroup } = require('../killtree');
 
-const LUAU = path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', 'luau.exe');
+const LUAU = path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', process.platform === 'win32' ? 'luau.exe' : 'luau');
 
 const MAX_ENTRIES = parseInt(process.env.EMU_MAX_ENTRIES || '', 10) || 20000;
 const MAX_STR = 4096;

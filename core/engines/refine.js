@@ -9,7 +9,7 @@ const analysis = require('../analysis');
 const { renameIdentifiers } = require('../renamer');
 const { cleanSource } = require('../cleanpass');
 
-const LUAU_AST = path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', 'luau-ast.exe');
+const LUAU_AST = path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', process.platform === 'win32' ? 'luau-ast.exe' : 'luau-ast');
 
 function validateWithLuauAst(source, timeoutMs = 30000) {
   return new Promise((resolve) => {
