@@ -32,7 +32,7 @@ const WORKER_TASKS = {
     try {
       const out = prometheusMod.deobfuscate(payload.source, payload.options || {});
       const code = out && typeof out === 'object' ? out.code : out;
-      return { output: typeof code === 'string' ? code : String(code || ''), family: 'prometheus', notes: out && out.notes };
+      return { output: typeof code === 'string' ? code : String(code || ''), family: 'prometheus', notes: out && out.notes, stats: out && out.stats };
     } catch (err) {
       if (err instanceof prometheusMod.NotPrometheusError || /not prometheus/i.test(err.message || '')) {
         return { rejected: true, reason: 'not_prometheus' };

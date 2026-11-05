@@ -14,6 +14,7 @@ const WITH_NODE_MODULES = process.argv.includes('--with-node-modules');
 const COPY_TREES = [
   { src: path.join(ROOT, 'bot'), dest: 'bot' },
   { src: path.join(ROOT, 'core'), dest: 'core' },
+  { src: path.join(ROOT, 'vendor', 'luraph15'), dest: 'vendor/luraph15' },
 ];
 
 const COPY_FILES = [

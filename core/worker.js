@@ -209,4 +209,13 @@ async function runInWorker(task, payload, timeoutMs, onLog) {
   }
 }
 
-module.exports = { runInWorker, WORKER_TASKS: consts.WORKER_TASKS, LOW_MEM_WORKER_MB: consts.LOW_MEM_WORKER_MB, POOL_MAX };
+function prewarm() {
+  if (!POOL_MAX) return;
+  acquireWarm()
+    .then((w) => {
+      if (w) releaseWarm(w);
+    })
+    .catch(() => {});
+}
+
+module.exports = { runInWorker, WORKER_TASKS: consts.WORKER_TASKS, LOW_MEM_WORKER_MB: consts.LOW_MEM_WORKER_MB, POOL_MAX, prewarm };

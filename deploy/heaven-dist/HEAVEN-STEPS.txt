@@ -1,0 +1,12 @@
+LEVIATHAN SINGLE-FILE DEPLOY (HeavenCloud / any flat-file host)
+
+1. Upload index.js to the server root (files only, no folders needed).
+2. Set the startup file to: index.js
+3. Create a .env file next to it with:
+   DISCORD_TOKEN=your-token
+   OWNER_IDS=your-discord-user-id
+4. Start. No npm install needed — every dependency is inside index.js.
+
+Check health: open your status URL /api/stats (phase/user/lastError tell all).
+Engines using external binaries (luraph, moonsec, f77, luast) auto-skip on this host;
+prometheus, luaobfuscator, clyde, ironveil, beautify + all spawn-free engines work fully.

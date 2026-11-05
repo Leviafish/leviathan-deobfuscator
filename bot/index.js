@@ -79,6 +79,7 @@ const cooldowns = new Map();
 const ENGINE_CHOICES = [
   { name: '⚡ auto (detect for me)', value: 'auto' },
   { name: '🧬 Phosphor VM tracer (Kryptic dynamic)', value: 'phosphor' },
+  { name: '🔺 Luraph v15.1 kit (trace devirt)', value: 'luraph15' },
   { name: '🔴 Luraph v15/v14', value: 'luraph' },
   { name: '🔵 Prometheus', value: 'prometheus' },
   { name: '🌙 MoonSec V3 (devirt)', value: 'moonsec' },
@@ -107,6 +108,7 @@ const STAGE_ICON = {
   phosphor: '🛰️',
   sourcelua: '📜',
   kryptic: '🛰️',
+  luraph15: '🔺',
   luraph: '🔴',
   prometheus: '🔵',
   moonsec: '🌙',
@@ -263,6 +265,7 @@ async function sendResultFiles(ctx, fullJob, outName) {
         .join('\n')
     );
   if (result.stats && result.stats.note) embed.addFields({ name: '📝 note', value: String(result.stats.note).slice(0, 900) });
+  if (result.syntaxWarning) embed.addFields({ name: '⚠️ syntax warning (output may need /correct)', value: '```' + String(result.syntaxWarning).slice(0, 500) + '```' });
   if (result.partial) {
     embed.addFields({
       name: '🟡 why partial?',
@@ -277,47 +280,10 @@ async function sendResultFiles(ctx, fullJob, outName) {
 async function runDeobfuscate(ctx, source, filename, engine, fast, outName, timeoutMin) {
   const timeoutMs = Math.max(60000, Math.min(15 * 60000, (timeoutMin || 0) * 60000 || core.LIMITS.jobTimeoutMs));
   const embed = ui.brandEmbed(ctx.client, '🧬 Deobfuscating…', ui.COLORS.info).setDescription(
-    '📁 **file:** `' + filename + '`\n⚙️ **engine:** `' + engine + '`' + (fast ? ' *(fast mode)*' : '') + '\n⏱️ **timeout:** ' + Math.round(timeoutMs / 60000) + ' min'
+    '📁 **file:** `' + filename + '`\n⚙️ **engine:** `' + engine + '`' + (fast ? ' *(fast mode)*' : '') + '\n⏱️ **timeout:** ' + Math.round(timeoutMs / 60000) + ' min' +
+    '\n🕐 heavy VM scripts can legitimately take several minutes — the result file lands here the moment it is done'
   );
   await ctx.editReply({ embeds: [embed] }).catch(() => {});
-  const started = Date.now();
-  let progressMsg = null;
-  let progressJob = null;
-  let lastProgress = 0;
-  const progressHandler = async (evt) => {
-    if (progressJob && evt.id !== progressJob) return;
-    const now = Date.now();
-    if (now - lastProgress < 4000) return;
-    lastProgress = now;
-    const stage = evt.stage || (evt.job && evt.job.stage) || 'working';
-    const note = evt.note || '';
-    const pct = evt.pct != null ? evt.pct : (evt.job && evt.job.progress) || 0;
-    const secs = Math.round((Date.now() - started) / 1000);
-    try {
-      if (typeof ctx.followUp !== 'function') return;
-      if (!progressMsg) {
-        progressMsg = await ctx
-          .followUp({
-            embeds: [
-              ui.brandEmbed(ctx.client, '⏳ Live progress', ui.COLORS.info).setDescription(
-                stageIcon(stage) + ' `' + stage + '` — ' + note + '\n' + ui.progressBar(pct) + ' ' + Math.round(pct) + '%\n⏱️ elapsed: ' + secs + 's\n\n*(this message updates and deletes itself when the result arrives)*'
-              ),
-            ],
-          })
-          .catch(() => null);
-      } else {
-        await progressMsg
-          .edit({
-            embeds: [
-              ui.brandEmbed(ctx.client, '⏳ Live progress', ui.COLORS.info).setDescription(
-                stageIcon(stage) + ' `' + stage + '` — ' + note + '\n' + ui.progressBar(pct) + ' ' + Math.round(pct) + '%\n⏱️ elapsed: ' + secs + 's'
-              ),
-            ],
-          })
-          .catch(() => {});
-      }
-    } catch {}
-  };
   try {
     const created = core.createJob(source, {
       engine,
@@ -326,11 +292,7 @@ async function runDeobfuscate(ctx, source, filename, engine, fast, outName, time
       jobTimeoutMs: timeoutMs,
       meta: { user: ctx.user ? ctx.user.tag : 'unknown' },
     });
-    progressJob = created.id;
-    const off = core.onEvent(progressHandler);
     const job = await resolveJob(created.id, timeoutMs + 30000);
-    off();
-    if (progressMsg) await progressMsg.delete().catch(() => {});
     if (!job) {
       await ctx.editReply('⌛ timed out after ' + Math.round(timeoutMs / 60000) + ' min — raise `/deobfuscate timeout` or try fast mode.').catch(() => {});
       return;
@@ -393,6 +355,59 @@ async function runCorrectFlow(ctx, input, outName) {
   });
 }
 
+async function runDuel(ctx, input, engineA, engineB, timeoutMin) {
+  const timeoutMs = Math.max(60000, Math.min(10 * 60000, (timeoutMin || 0) * 60000 || 6 * 60000));
+  const user = (ctx.user && ctx.user.tag) || 'duel';
+  const embed = ui.brandEmbed(ctx.client, '⚔️ Engine duel — starting', ui.COLORS.info).setDescription(
+    '📁 `' + input.filename + '` · ' + fmtBytes(input.source.length) +
+    '\n🅰️ `' + engineA + '`  **VS**  🅱️ `' + engineB + '`' +
+    '\n⏱️ timeout: ' + Math.round(timeoutMs / 60000) + ' min each — two full pipeline runs race in parallel'
+  );
+  await ctx.editReply({ embeds: [embed] }).catch(() => {});
+  const t0 = Date.now();
+  const a = core.createJob(input.source, { engine: engineA, fast: false, jobTimeoutMs: timeoutMs, meta: { user } });
+  const b = core.createJob(input.source, { engine: engineB, fast: false, jobTimeoutMs: timeoutMs, meta: { user } });
+  const [ja, jb] = await Promise.all([resolveJob(a.id, timeoutMs + 30000), resolveJob(b.id, timeoutMs + 30000)]);
+  const side = (label, j) => {
+    const ok = !!(j && j.status === 'done' && j.result && j.result.ok);
+    return {
+      label,
+      ok,
+      ms: j && j.durationMs ? j.durationMs : 0,
+      bytes: ok && j.result.output ? Buffer.byteLength(j.result.output, 'utf8') : 0,
+      lines: ok && j.result.output ? j.result.output.split('\n').length : 0,
+      engine: j ? j.stage : label,
+      err: (j && (j.error || (j.result && j.result.error))) || null,
+      partial: ok && j.result.partial,
+      job: j,
+    };
+  };
+  const A = side('🅰️', ja);
+  const B = side('🅱️', jb);
+  let winner = null;
+  if (A.ok && B.ok) winner = A.ms <= B.ms ? A : B;
+  else if (A.ok) winner = A;
+  else if (B.ok) winner = B;
+  const line = (s) =>
+    s.ok
+      ? s.label + ' `' + s.engine + '` — ✅ ' + ui.fmtDur(s.ms) + ' · ' + s.lines.toLocaleString() + ' lines · ' + fmtBytes(s.bytes) + (s.partial ? ' · 🟡 partial' : '')
+      : s.label + ' `' + s.engine + '` — ❌ ' + String(s.err || 'failed').slice(0, 120);
+  const em = ui.brandEmbed(
+    ctx.client,
+    winner ? '⚔️ Duel finished — ' + (winner === A ? '🅰️ `' + engineA + '` WINS!' : '🅱️ `' + engineB + '` WINS!') : '⚔️ Duel finished — both engines fell',
+    winner ? ui.COLORS.ok : ui.COLORS.bad
+  ).setDescription([line(A), line(B), '⏱️ total wall time: ' + ui.fmtDur(Date.now() - t0)].join('\n'));
+  if (winner && winner.job && winner.job.detected && winner.job.detected.engine) {
+    em.addFields({ name: '🎯 detection', value: '`' + winner.job.detected.engine + '` ' + Math.round(winner.job.detected.confidence * 100) + '%', inline: true });
+  }
+  const files = [];
+  if (A.ok && A.job.result.output) files.push(new AttachmentBuilder(Buffer.from(A.job.result.output, 'utf8'), { name: 'duel_A_' + engineA.replace(/[^\w.-]/g, '_') + '.lua' }));
+  if (B.ok && B.job.result.output) files.push(new AttachmentBuilder(Buffer.from(B.job.result.output, 'utf8'), { name: 'duel_B_' + engineB.replace(/[^\w.-]/g, '_') + '.lua' }));
+  await ctx.editReply({ embeds: [em], files }).catch(async () => {
+    await ctx.editReply({ embeds: [em] }).catch(() => {});
+  });
+}
+
 function enginesEmbed(client) {
   const stats = core.stats();
   let locked = new Set();
@@ -444,6 +459,48 @@ function detectReportEmbed(client, input, det) {
   return em;
 }
 
+const URL_SCAN_RE = /(?:https?:\/\/|discord\.gg\/)[^\s"')\]]{4,200}/gi;
+const WEBHOOK_RE = /discord(?:app)?\.com\/api\/webhooks\/\d{10,}\/[\w-]{20,}/g;
+const WEBHOOK_TEST_RE = /discord(?:app)?\.com\/api\/webhooks\/\d{10,}\/[\w-]{20,}/;
+
+function stringsReportEmbed(client, input) {
+  const src = input.source;
+  const det = core.detect(src);
+  const webhooks = [...new Set(src.match(WEBHOOK_RE) || [])].slice(0, 10);
+  const urls = [...new Set((src.match(URL_SCAN_RE) || []).map((s) => s.slice(0, 180)))].filter((u) => !WEBHOOK_TEST_RE.test(u)).slice(0, 20);
+  const invites = [...new Set(src.match(/discord\.gg\/[\w-]+/g) || [])].slice(0, 10);
+  const strs = [];
+  const re = /(["'])((?:\\.|(?!\1)[^\\\n]){4,300})\1/g;
+  let m;
+  while ((m = re.exec(src)) && strs.length < 5000) strs.push(m[2]);
+  const uniq = [...new Set(strs)];
+  const loadstrings = (src.match(/\bloadstring\b/g) || []).length;
+  const httpCalls = (src.match(/\b(?:syn\.request|http_request|request|HttpGet|GetAsync|PostAsync)\b/g) || []).length;
+  const em = ui.brandEmbed(client, '🔎 String & endpoint scan', webhooks.length ? ui.COLORS.bad : ui.COLORS.info)
+    .setDescription(
+      '📁 `' + input.filename + '` · ' + fmtBytes(src.length) +
+      '\n🎯 detection: ' + (det.engine ? '`' + det.engine + '` ' + (det.confidence >= 1 ? '100%' : Math.round(det.confidence * 100) + '%') : '`unknown`')
+    );
+  if (webhooks.length) {
+    em.addFields({
+      name: '🚨 WEBHOOK ALERT — grabber pattern!',
+      value: 'This script contains **Discord webhook endpoints** — a classic data-grabber sign. It may send your cookies/tokens somewhere:\n```' + webhooks.join('\n').slice(0, 800) + '```',
+    });
+  }
+  if (urls.length) em.addFields({ name: '🔗 endpoints (' + urls.length + ')' + (webhooks.length ? ' (webhooks excluded, see alert)' : ''), value: '```' + urls.join('\n').slice(0, 900) + '```' });
+  if (invites.length) em.addFields({ name: '💬 discord invites', value: '```' + invites.join('\n').slice(0, 300) + '```' });
+  if (uniq.length) {
+    const sample = uniq.slice(0, 25).map((s) => s.slice(0, 120));
+    em.addFields({ name: '💬 strings sample (' + uniq.length.toLocaleString() + ' unique total)', value: '```' + sample.join('\n').slice(0, 950) + '```' });
+  }
+  em.addFields(
+    { name: '🧵 loadstring calls', value: String(loadstrings), inline: true },
+    { name: '🌐 http calls', value: String(httpCalls), inline: true },
+    { name: '📏 unique strings', value: uniq.length.toLocaleString(), inline: true }
+  );
+  return em;
+}
+
 function helpEmbed(client) {
   return ui.brandEmbed(client, '📖 Command guide', ui.COLORS.info)
     .addFields(
@@ -455,6 +512,8 @@ function helpEmbed(client) {
           '`/correct` — 🩺 syntax check + auto-repair (returns fixed source + full report)',
           '`/cleancode` — AI deep clean (rename obfuscated names) · `/aideobf` — AI reconstruction from recovered data',
           '`/getsource` url: — fetch source from a link (raw/pastebin/github/protected pages) · `then_deobfuscate: true`',
+          '`/strings` — 🔎 string/URL/webhook scan with grabber alerts · `/history` + `/job id:` — job forensics',
+          '`/duel` — ⚔️ race two engines head-to-head on the same script · `/power` — owner deep diagnostics',
           '`/engines` · `/status` · `/botinfo` · `/panel`',
         ].join('\n'),
       },
@@ -474,7 +533,7 @@ function helpEmbed(client) {
       },
       {
         name: '🎉 Fun & utility',
-        value: '/8ball /rps /ship /rate /joke /trivia /say /reverse /ping /serverinfo /userinfo /avatar /poll /remind /timer /servericon /uptime /stats /invite',
+        value: '/8ball /rps /ship /rate /joke /trivia /say /reverse /hack /ping /serverinfo /userinfo /avatar /poll /remind /timer /servericon /uptime /stats /invite',
       }
     );
 }
@@ -1024,6 +1083,164 @@ const DEOBF_COMMANDS = [
     },
   },
   {
+    name: 'strings',
+    description: '🔎 Extract strings, URLs & webhooks from a script (grabber scanner)',
+    options: [
+      { name: 'file', description: '📁 the .lua/.luau/.txt file', type: 11, required: false },
+      { name: 'url', description: '🔗 or a link to the script', type: 3, required: false },
+    ],
+    run: async (interaction) => {
+      await interaction.deferReply();
+      const input = await fetchInput(interaction.options.getAttachment('file'), interaction.options.getString('url'));
+      if (input.error) return interaction.editReply('⚠️ ' + input.error);
+      await interaction.editReply({ embeds: [stringsReportEmbed(interaction.client, input)] });
+    },
+  },
+  {
+    name: 'history',
+    description: '📜 Show the last jobs this session (status, engine, time)',
+    run: async (interaction) => {
+      const hist = core.listHistory(10);
+      if (!hist.length) return interaction.reply('📭 no jobs yet this session — send me a script!');
+      const rows = hist.map((h) => {
+        const icon = h.status === 'done' ? '✅' : h.status === 'failed' ? '❌' : h.status === 'running' ? '⏳' : '📋';
+        return (
+          icon + ' `' + String(h.id).slice(0, 8) + '` · ' + h.status +
+          (h.usedEngine ? ' · `' + h.usedEngine + '`' : '') +
+          ' · ' + fmtBytes(h.sourceSize || 0) +
+          (h.durationMs ? ' · ' + ui.fmtDur(h.durationMs) : '') +
+          (h.detected ? ' · 🎯 ' + h.detected : '')
+        );
+      });
+      const em = ui.brandEmbed(interaction.client, '📜 Recent jobs (last ' + hist.length + ')', ui.COLORS.info).setDescription(rows.join('\n').slice(0, 1900));
+      await interaction.reply({ embeds: [em] });
+    },
+  },
+  {
+    name: 'job',
+    description: '🔍 Deep details about one job by id (or the first digits of it)',
+    options: [{ name: 'id', description: 'job id (see /history — a prefix works)', type: 3, required: true }],
+    run: async (interaction) => {
+      const q = interaction.options.getString('id').trim();
+      let j = core.getJobFull(q);
+      if (!j) {
+        const hit = core.listHistory(50).find((h) => String(h.id).startsWith(q));
+        if (hit) j = core.getJobFull(hit.id);
+      }
+      if (!j) return interaction.reply({ content: '🔍 no job found for `' + q.slice(0, 20) + '` — check /history', flags: MessageFlags.Ephemeral });
+      const em = ui.brandEmbed(interaction.client, '🔍 Job ' + String(j.id).slice(0, 12), j.status === 'done' ? ui.COLORS.ok : j.status === 'failed' ? ui.COLORS.bad : ui.COLORS.info).addFields(
+        { name: '📊 status', value: '`' + j.status + '`' + (j.stage ? ' · stage `' + j.stage + '`' : ''), inline: true },
+        { name: '⚙️ requested', value: '`' + (j.engine || 'auto') + '`' + (j.fast ? ' *(fast)*' : ''), inline: true },
+        { name: '⏱️ duration', value: j.durationMs ? ui.fmtDur(j.durationMs) : '—', inline: true },
+        { name: '📦 input', value: fmtBytes(j.sourceSize || 0), inline: true },
+        { name: '👤 user', value: '`' + ((j.meta && j.meta.user) || 'unknown') + '`', inline: true },
+        { name: '🎯 detected', value: j.detected && j.detected.engine ? '`' + j.detected.engine + '` ' + Math.round(j.detected.confidence * 100) + '%' : '—', inline: true }
+      );
+      if (j.error) em.addFields({ name: '❌ error', value: '```' + String(j.error).slice(0, 800) + '```' });
+      if (j.result) {
+        if (j.result.syntaxWarning) em.addFields({ name: '⚠️ syntax warning', value: '```' + String(j.result.syntaxWarning).slice(0, 500) + '```' });
+        if (j.result.stats && Object.keys(j.result.stats).length) {
+          em.addFields({ name: '📈 stats', value: '```' + Object.entries(j.result.stats).map(([k, v]) => k + ': ' + String(v).slice(0, 60)).join('\n').slice(0, 800) + '```' });
+        }
+        if (j.result.artifacts && j.result.artifacts.length) {
+          em.addFields({ name: '📎 artifacts', value: j.result.artifacts.map((a) => '`' + a.name + '` (' + fmtBytes(Buffer.byteLength(a.content || '', 'utf8')) + ')').join('\n').slice(0, 800) });
+        }
+        if (j.result.log && j.result.log.length) {
+          em.addFields({ name: '📜 engine log', value: '```' + j.result.log.slice(-8).join('\n').slice(0, 900) + '```' });
+        }
+      }
+      await interaction.reply({ embeds: [em] });
+    },
+  },
+  {
+    name: 'duel',
+    description: '⚔️ Race two engines head-to-head on the same script',
+    options: [
+      { name: 'file', description: '📁 the .lua/.luau/.txt file', type: 11, required: false },
+      { name: 'url', description: '🔗 or a link to the script', type: 3, required: false },
+      { name: 'engine_a', description: '🅰️ first fighter', type: 3, required: true, choices: ENGINE_CHOICES.map((e) => ({ name: e.name, value: e.value })) },
+      { name: 'engine_b', description: '🅱️ second fighter', type: 3, required: true, choices: ENGINE_CHOICES.map((e) => ({ name: e.name, value: e.value })) },
+      { name: 'timeout', description: '⏱️ per-engine timeout in minutes (1-10, default 6)', type: 4, required: false, min_value: 1, max_value: 10 },
+    ],
+    run: async (interaction) => {
+      await interaction.deferReply();
+      const gate = canUse(interaction.user.id);
+      if (!gate.ok) return interaction.editReply('⏳ cooldown — wait **' + Math.ceil(gate.left / 1000) + 's** (a duel runs two full jobs).');
+      const input = await fetchInput(interaction.options.getAttachment('file'), interaction.options.getString('url'));
+      if (input.error) return interaction.editReply('⚠️ ' + input.error);
+      cooldowns.set(interaction.user.id, Date.now());
+      const engineA = interaction.options.getString('engine_a');
+      const engineB = interaction.options.getString('engine_b');
+      await runDuel(interaction, input, engineA, engineB, interaction.options.getInteger('timeout'));
+    },
+  },
+  {
+    name: 'power',
+    description: '🔋 Owner: deep power diagnostics (pool, budgets, vendors, memory)',
+    run: async (interaction) => {
+      if (!OWNER_IDS.has(interaction.user.id)) return interaction.reply({ content: 'owner only', flags: MessageFlags.Ephemeral });
+      const w = require('../core/worker');
+      const s = core.stats();
+      const mem = process.memoryUsage();
+      const exe = process.platform === 'win32' ? '.exe' : '';
+      const vend = [];
+      for (const v of [
+        'vendor/prometheus/src/index.js',
+        'vendor/luaobfuscator/deobf.js',
+        'vendor/clyde/clyde_static_deob.js',
+        'vendor/ironveil/index.js',
+        'vendor/luraph15/deob.js',
+        'vendor/luraph15/bin/luau' + exe,
+        'vendor/luraph15/bin/luau-ast' + exe,
+        'vendor/luraph/bin/luau' + exe,
+      ]) {
+        try {
+          require('fs').accessSync(path.join(__dirname, '..', v));
+          vend.push('✅ ' + v);
+        } catch {
+          vend.push('❌ ' + v);
+        }
+      }
+      const lines = [
+        '🧠 rss ' + fmtBytes(mem.rss) + ' · heap ' + fmtBytes(mem.heapUsed) + ' · container ' + fmtBytes(core.MEM_TOTAL || 0) + (core.LOW_MEM ? '  [LOW MEM MODE]' : ''),
+        '👷 worker pool: max ' + (w.POOL_MAX || 0) + ' warm · per-worker heap cap ' + w.LOW_MEM_WORKER_MB + 'MB · prewarm on boot',
+        '⏱️ job deadline: ' + Math.round(s.limits.jobTimeoutMs / 60000) + ' min · max input ' + fmtBytes(s.limits.maxBytes),
+        '💰 engine budgets: fast 75s · luraph/luraph15/moonveil 480s · phosphor 300s · emulator 60s · default 240s',
+        '🧩 engines loaded: ' + s.engines.length + ' (' + s.engines.filter((e) => e.heavy).length + ' heavy lane)',
+        '📦 vendor check:',
+        ...vend,
+      ];
+      const em = ui.brandEmbed(interaction.client, '🔋 Full power diagnostics', ui.COLORS.ok).setDescription('```' + lines.join('\n').slice(0, 1800) + '```');
+      await interaction.reply({ embeds: [em], flags: MessageFlags.Ephemeral });
+    },
+  },
+  {
+    name: 'hack',
+    description: '💀 Fake-hack a user (100% real, trust me)',
+    options: [{ name: 'target', description: 'the victim 😈', type: 6, required: true }],
+    run: async (interaction) => {
+      const t = interaction.options.getUser('target');
+      const name = t ? t.tag.toUpperCase() : 'TARGET';
+      const stages = [
+        '🔌 bypassing firewall…',
+        '🧬 injecting main.lua into their brain…',
+        '🍪 dumping cookies… relax, we only steal vibes…',
+        '🕵️ cracking their password… it is `hunter2`…',
+        '🧹 deobfuscating their personality…',
+      ];
+      await interaction.reply('💀 **HACKING ' + name + '** — ' + stages[0]);
+      for (let i = 1; i < stages.length; i++) {
+        await new Promise((r) => setTimeout(r, 900));
+        await interaction.editReply('💀 **HACKING ' + name + '** — ' + stages[i]).catch(() => {});
+      }
+      await new Promise((r) => setTimeout(r, 900));
+      const pct = 100 + Math.floor(Math.random() * 900);
+      await interaction
+        .editReply('✅ **ACCESS GRANTED** — ' + (t ? t.toString() : name) + ' is now **' + pct + '% deobfuscated**.\n⚠️ side effects: extra crispiness, uncontrollable `print()` statements.')
+        .catch(() => {});
+    },
+  },
+  {
     name: 'help',
     description: '📖 How to use the bot (deobf + moderation + fun)',
     run: async (interaction) => {
@@ -1062,6 +1279,10 @@ client.once(Events.ClientReady, async (c) => {
     } catch {}
   }
   console.log('[bot] per-guild sync done for ' + c.guilds.cache.size + ' guild(s) — command panel shows instantly');
+  try {
+    require('../core/worker').prewarm();
+    console.log('[bot] worker pool prewarmed (' + (require('../core/worker').POOL_MAX || 0) + ' max)');
+  } catch {}
 });
 
 client.on(Events.GuildCreate, async (guild) => {
@@ -1238,6 +1459,12 @@ process.on('SIGTERM', () => {
 
 startStatusServer();
 startKeepAlive();
+setInterval(() => {
+  try {
+    require('../core/workspace').sweepAll(30 * 60 * 1000);
+  } catch {}
+}, 10 * 60 * 1000);
+console.log('[bot] workspace reaper active: sweeping temp dirs older than 30 min every 10 min');
 
 console.log('[bot] connecting to the Discord gateway...');
 let loginAttempts = 0;
