@@ -1,0 +1,1 @@
+﻿{"name":"goofyfuscator-v10-devirtualizer","version":"0.13.0","private":true,"type":"module","description":"Polymorphic Goofyfuscator V10 VM devirtualizer","bin":{"goofy-deobf":"./src/cli.js"},"engines":{"node":">=20"}}
