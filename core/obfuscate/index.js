@@ -36,6 +36,25 @@ function fixSeparators(code) {
     .replace(/\bend\s+end\b/g, 'end;end');
 }
 
+// How many locals does the top level declare? Luau allows 255 registers per
+// function/chunk, so a script with many top-level locals is already close to the
+// limit and must not be pushed over it by extra wrapper scopes.
+function countTopLevelLocals(code) {
+  let count = 0;
+  try {
+    const parts = lexer.splitTopLevelStatements(String(code || ''));
+    for (const p of parts) {
+      const t = p.trim();
+      if (!/^local\s/.test(t)) continue;
+      // local a, b = ...  -> 2 names ; local function f() -> 1 name
+      const m = /^local\s+([A-Za-z_][\w,\s]*?)\s*(=|$)/.exec(t);
+      if (!m) continue;
+      count += m[1].split(',').map((s) => s.trim()).filter(Boolean).length;
+    }
+  } catch {}
+  return count;
+}
+
 function assertNoCommentsRemain(code) {
   for (const line of code.split('\n')) {
     const s = line.trim();
@@ -71,6 +90,9 @@ function obfuscate(source, rawOpts = {}) {
     integrityHeader: rawOpts.integrityHeader !== undefined ? rawOpts.integrityHeader : undefined,
     ast: rawOpts.ast !== undefined ? rawOpts.ast : undefined,
     astSecretHook: rawOpts.astSecretHook !== undefined ? rawOpts.astSecretHook : undefined,
+    blendPerScope: rawOpts.blendPerScope !== undefined ? rawOpts.blendPerScope : undefined,
+    blendExtraRate: rawOpts.blendExtraRate !== undefined ? rawOpts.blendExtraRate : undefined,
+    splitStrings: rawOpts.splitStrings !== undefined ? rawOpts.splitStrings : undefined,
     antiHook: rawOpts.antiHook !== undefined ? rawOpts.antiHook : undefined,
     antiDebug: rawOpts.antiDebug !== undefined ? rawOpts.antiDebug : undefined,
     protectionLevel: rawOpts.protectionLevel !== undefined ? rawOpts.protectionLevel : undefined,
@@ -97,16 +119,23 @@ function obfuscate(source, rawOpts = {}) {
 }
 
 function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
-  // 0. Syntax sanity (balanced + parse attempt best-effort)
-  if (!lexer.validateBalanced(source)) {
+  const marks = [];
+  let lastMark = Date.now();
+  const mark = (label) => {
+    const now = Date.now();
+    marks.push([label, now - lastMark]);
+    lastMark = now;
+  };
+  // 0/1. Strip comments + delimiter check in ONE tokenization
+  const stripped = lexer.stripCommentsCheck(source);
+  mark('strip');
+  if (!stripped.balanced) {
     return { ok: false, error: 'unbalanced delimiters (likely syntax error)' };
   }
-  let parseNote = null;
-  try { require('../lua-parser').parse(source); } catch (e) { parseNote = String(e.message || e).slice(0, 160); }
-  if (parseNote) stats.warnings.push('parse warning (proceeding with lexed transforms): ' + parseNote);
+  // NOTE: no full parse here — the AST pass parses once and reuses that tree.
 
-  // 1. Strip comments (keep allowed headers)
-  let code = lexer.stripComments(source);
+  // 1. Stripped source
+  let code = stripped.code;
 
   // 1b. Protection prologue — the secret anchor. It is built first because the
   // pool and the lexed pass need to know whether the secret exists at all.
@@ -118,26 +147,51 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
     stats.protections.secret = ctx.secretName;
   }
 
-  // 2. AST pass (secret blending + fold/clean) — best-effort, falls back silently
+  // 2. AST pass (secret blending + constant folding + dead code) — ONE parse for all
   if (opts.ast || opts.astSecretHook) {
-    const r = astpass.astTransform(code, rng, { ...opts, constantFolding: false }, (opts.astSecretHook ? ctx : null));
-    // NOTE: fold/dead already handled below via transforms.constantFoldSource for legacy path;
-    // the AST pass here exists for the secret blending.
-    if (r.stats.ok && (r.stats.guards > 0 || r.stats.blended > 0)) {
+    const r = astpass.astTransform(code, rng, { ...opts, blendPerScope: opts.blendPerScope || 1, blendExtraRate: opts.blendExtraRate }, (opts.astSecretHook ? ctx : null));
+    if (r.stats.ok && (r.stats.blended > 0 || r.stats.folded > 0 || r.stats.removed > 0)) {
       code = r.code;
-      stats.guards = r.stats.guards || 0;
       stats.blended = r.stats.blended || 0;
       stats.blendScopes = r.stats.blendScopes || 0;
+      stats.folded = r.stats.folded || 0;
+      stats.deadRemoved = r.stats.removed || 0;
     } else if (r.stats.note) {
       stats.warnings.push(r.stats.note);
     }
+  } else if (opts.constantFolding) {
+    // no AST pass requested -> fold on its own (rare path)
+    const folded = transforms.constantFoldSource(code);
+    code = folded.code;
+    stats.folded = folded.folded || 0;
   }
+  mark('ast');
 
   // 2b. Constant folding (AST, best-effort)
   if (opts.constantFolding) {
     const folded = transforms.constantFoldSource(code);
     code = folded.code;
     stats.folded = folded.folded || 0;
+  }
+
+  // Luau allows 200 local variables per function/chunk, and any *call* in a
+  // statement keeps every live local alive (calls need a contiguous register
+  // window). A script that is already close to the limit therefore breaks when
+  // we add calls (bit32 masking, string pool lookups) or extra scopes.
+  // Measure the pressure up front and scale the protection down accordingly.
+  const LOCAL_LIMIT = 200;
+  const topLevelLocals = countTopLevelLocals(code);
+  const headroom = LOCAL_LIMIT - topLevelLocals - 24; // 24 = pool + secret + wrapper + temps
+  const registerPressure = headroom < 48;
+  if (registerPressure) {
+    // no calls in the protected code: keep the numbers, drop the pool
+    opts.stringEncryption = false;
+    opts.numericEncryption = false;
+    opts.constantMutation = false;
+    stats.registerPressure = {
+      topLevelLocals, headroom,
+      action: 'string pool + numeric masking disabled (script is close to the Luau local limit — calls would break it)',
+    };
   }
 
   // 3. Lexed passes: rename + pooled string encryption + number mask
@@ -151,10 +205,12 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
   });
   code = lexed.code;
   stats.renamed = Object.keys(lexed.mapping || {}).length;
+  mark('lexed');
   // pool code (string VM) is emitted at the very top of the final file
   let poolCode = '';
   if (lexed.pool) {
     const emitted = stringvm.emitPool(lexed.pool, {
+      rng,
       secretName: protEnabled ? ctx.secretName : null,
       secretValue: protEnabled ? ctx.secretValue : 0,
       antiHook: !!opts.antiHook,
@@ -165,11 +221,26 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
   }
 
   // 4. Junk/opaque injection between top-level statements
-  if (opts.deadCode || opts.opaquePredicates || opts.junkLevel > 0) {
-    const junkRate = Math.min(60, opts.junkLevel * 12);
+  // For program-VM builds the structure is hidden anyway, so the junk budget is
+  // cut hard: same protection, much smaller blob, much faster load at runtime.
+  const vmLevelEarly = Math.max(0, Math.min(5, Number(opts.vmLevel) || 0));
+  let junkLevel = vmLevelEarly >= 1 ? Math.max(0, (Number(opts.junkLevel) || 0) - 2) : (Number(opts.junkLevel) || 0);
+  let wrapDepth = vmLevelEarly >= 1 ? Math.min(Number(opts.wrapDepth) || 1, 2) : (Number(opts.wrapDepth) || 1);
+  const armorLevel = vmLevelEarly >= 1 ? Math.min(Number(opts.armorLevel) || 0, 2) : (Number(opts.armorLevel) || 0);
+
+  // Luau allows 200 local variables per function/chunk. Junk locals and the
+  // wrapper both consume that budget, so a script that is already close to the
+  // limit would stop compiling. Scale the protection down instead of breaking
+  // the user's script.
+  const junkCap = Math.max(0, Math.min(junkLevel * 12, Math.floor(headroom / 10)));
+  if (headroom < 20) wrapDepth = 0; // no room for another scope level
+  // control-flow flattening only pays off when the structure stays visible
+  const useFlatten = vmLevelEarly >= 1 ? false : (!!opts.controlFlowFlatten && !registerPressure);
+  const junkRate = Math.min(60, junkCap);
+  if (junkRate > 0 && (opts.deadCode || opts.opaquePredicates || junkLevel > 0)) {
     let parts = lexer.splitTopLevelStatements(code);
     if (parts.length > 1) {
-      if (opts.controlFlowFlatten && parts.length >= 3) {
+      if (useFlatten && parts.length >= 3) {
         code = transforms.flattenStatementList(parts, rng);
         stats.flattened = parts.length;
       } else {
@@ -177,20 +248,21 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
         code = parts.join(';') + ';';
       }
     }
-  } else if (opts.controlFlowFlatten) {
+  } else if (useFlatten) {
     const parts = lexer.splitTopLevelStatements(code);
     if (parts.length >= 3) { code = transforms.flattenStatementList(parts, rng); stats.flattened = parts.length; }
   }
+  mark('junk');
 
   // 5. Outer wrappers (wrapDepth)
   // Only wrap when there is body; small inputs still get 1 light wrapper for diversity
   const bodyForWrap = code.trim().replace(/;$/, '');
   if (bodyForWrap) {
-    const depth = opts.wrapDepth || 1;
     let current = bodyForWrap;
     // Use buildOuterShell which does wrappers + armor + integrity check
-    code = transforms.buildOuterShell(current, rng, { wrapDepth: depth, armorLevel: opts.armorLevel });
+    code = transforms.buildOuterShell(current, rng, { wrapDepth, armorLevel });
   }
+  mark('wrappers');
 
   // 6. Header — brand only. No fingerprint comments (no -- integrity:, no -- vm:,
   // no --!strict/--!native/--!optimize type armor) unless explicitly requested.
@@ -226,6 +298,7 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
   } else {
     stats.vm = plan.vm;
   }
+  mark('vm');
 
   let integrityLine = '';
   if (opts.antiTamper && opts.integrityHeader) {
@@ -274,6 +347,7 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
   // 9. Perf stats (sync only; luau-ast sync check is done by callers)
   stats.durationMs = Date.now() - t0;
   stats.outputBytes = code.length;
+  stats.timings = marks;
   return { ok: true, output: code, stats, preset: opts.label, seed };
 }
 

@@ -372,38 +372,46 @@ function stripJunk(chunk, stats) {
 }
 
 // ------------------------------------------------------------------ pool decode
-// The string pool lives at file scope: a big numeric table (blob), a 6-entry
-// parameter table and a decoder function with one parameter. Pool indices may be
-// blended with a salt local (`D(SALT - k)`) — resolve both forms.
+// The string pool lives at file scope: a base64 blob (a numeric table with
+// thousands of entries would blow Luau's register budget), a 6-entry parameter
+// table and a decoder function with one parameter. Pool indices may be blended
+// with a salt local (`D(SALT - k)`) — resolve both forms.
 function decodePoolAst(ast, stats) {
   const top = ast.body;
   const numericLocals = new Map();
   const tables = [];
+  const stringBlobs = [];
   for (const st of top) {
     if (st.type !== 'LocalStatement' || st.init.length !== 1) continue;
     const init = st.init[0];
     if (init.type === 'NumericLiteral') { numericLocals.set(st.names[0], init.value); continue; }
+    if (init.type === 'StringLiteral') {
+      const v = init.value;
+      if (v && v.length >= 24 && /^[A-Za-z0-9+/=]+$/.test(v)) stringBlobs.push({ stmt: st, name: st.names[0], b64: v });
+      continue;
+    }
     if (init.type !== 'TableConstructorExpression') continue;
     const fields = init.fields;
-    if (!fields.length) { tables.push({ stmt: st, nums: [], empty: true }); continue; }
+    if (!fields.length) { tables.push({ stmt: st, name: st.names[0], nums: [], empty: true }); continue; }
     if (!fields.every((f) => f.type === 'Value' && f.value && f.value.type === 'NumericLiteral')) continue;
-    tables.push({ stmt: st, nums: fields.map((f) => f.value.value) });
+    tables.push({ stmt: st, name: st.names[0], nums: fields.map((f) => f.value.value) });
   }
   const params = tables.find((t) => t.nums.length === 6);
   if (!params) return null;
-  const blob = tables.filter((t) => t !== params && t.nums.length).sort((a, b) => b.nums.length - a.nums.length)[0];
-  if (!blob) return null;
-  let decoder = null;
-  for (const st of top) {
-    if (st.type === 'LocalFunctionDeclaration' && st.params.length === 1) { decoder = st; break; }
+  let blob = null;
+  for (const sb of stringBlobs) {
+    let bytes;
+    try { bytes = Buffer.from(sb.b64, 'base64'); } catch { continue; }
+    if (!bytes || !bytes.length) continue;
+    if (!blob || bytes.length > blob.bytes.length) blob = { stmt: sb.stmt, name: sb.name, bytes };
   }
-  if (!decoder) return null;
+  if (!blob) return null;
 
   const [count, secret, variant, mult, add, rot] = params.nums;
   let decoded = null;
   try {
     const { decodePool, decodeString } = require('./obfuscate/stringvm');
-    decoded = decodePool({ enc: blob.nums, secret, variant, mult, add, rot }, count).map(decodeString);
+    decoded = decodePool({ enc: Array.from(blob.bytes), secret, variant, mult, add, rot }, count).map(decodeString);
   } catch { return null; }
 
   const resolveIndex = (expr) => {
@@ -423,23 +431,44 @@ function decodePoolAst(ast, stats) {
   mapAst(ast, (node) => {
     if (node.type !== 'CallExpression') return undefined;
     const base = node.base;
-    if (!base || base.type !== 'Identifier' || base.name !== decoder.identifier) return undefined;
+    if (!base || base.type !== 'Identifier') return undefined;
+    const decl = top.find((s) => s.type === 'LocalFunctionDeclaration' && s.identifier === base.name && s.params.length === 1);
+    if (!decl) return undefined;
     const idx = resolveIndex(node.arguments && node.arguments[0]);
     if (idx === null || idx < 1 || idx > decoded.length) return undefined;
     inlined++;
     return { type: 'StringLiteral', value: decoded[idx - 1], raw: JSON.stringify(decoded[idx - 1]) };
   });
 
-  // remove the pool: blob + params + empty tables + the decrypt/check do-blocks + decoder
-  const remove = new Set([blob.stmt, params.stmt, decoder]);
-  for (const t of tables) if (t.empty) remove.add(t.stmt);
-  const poolNames = new Set();
-  for (const t of tables) if (t.stmt.names && t.stmt.names[0]) poolNames.add(t.stmt.names[0]);
+  // remove the pool: blob + params + empty/decoded tables + the decrypt block + the decoder
+  const remove = new Set([blob.stmt, params.stmt]);
+  for (const t of tables) {
+    if (t.empty || t.nums.length <= 8) remove.add(t.stmt);
+  }
+  const poolNames = new Set([blob.name, params.name]);
+  for (const t of tables) poolNames.add(t.name);
   for (const st of top) {
     if (st.type !== 'DoStatement') continue;
     let refs = false;
     walkTree(st, (n) => { if (n.type === 'Identifier' && poolNames.has(n.name)) refs = true; });
     if (refs) remove.add(st);
+  }
+  for (const st of top) {
+    if (st.type === 'LocalFunctionDeclaration' && st.params.length === 1) {
+      let refs = false;
+      walkTree(st, (n) => { if (n.type === 'Identifier' && poolNames.has(n.name)) refs = true; });
+      if (refs) remove.add(st);
+    }
+  }
+  // statements that call a removed helper (e.g. `local P = B64(B)`) go with it
+  const removedFns = new Set();
+  for (const st of remove) if (st.type === 'LocalFunctionDeclaration') removedFns.add(st.identifier);
+  for (const st of top) {
+    if (st.type !== 'LocalStatement' || st.init.length !== 1) continue;
+    const init = st.init[0];
+    if (init.type !== 'CallExpression') continue;
+    const base = init.base;
+    if (base && base.type === 'Identifier' && removedFns.has(base.name)) remove.add(st);
   }
   ast.body = ast.body.filter((st) => !remove.has(st));
   stats.poolRemoved = remove.size;

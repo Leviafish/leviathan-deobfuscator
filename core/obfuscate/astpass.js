@@ -110,9 +110,12 @@ function blendConstants(ast, ctx, opts = {}) {
   const chosen = new Set();
   for (const [, lits] of byScope) {
     let picked = 0;
-    for (const lit of lits) {
+    const usable = lits.filter((l) => l.value !== 0 && l.value !== 1);
+    // a scope that only has 0/1 literals still gets one blend (0/1 are the
+    // most valuable constants to hide)
+    const source = usable.length ? usable : lits;
+    for (const lit of source) {
       if (picked >= perScope) break;
-      if (lit.value === 0 || lit.value === 1) continue; // keep loop counters readable
       chosen.add(lit);
       picked++;
     }
@@ -144,6 +147,8 @@ function astTransform(source, rng, opts, ctx) {
   const stats = { folded: 0, removed: 0, simplified: 0, blended: 0, ok: false, note: null };
   try {
     const ast = parser.parse(source);
+    // constant folding / dead code / simplification happen on the SAME parse —
+    // parsing the file a second time was the biggest cost on large scripts
     if (opts.constantFolding) {
       try { stats.folded = analysis.foldConstants(ast); } catch {}
     }

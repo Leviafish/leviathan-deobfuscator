@@ -11,6 +11,7 @@ const PRESETS = {
     controlFlowFlatten: false, antiBeautify: false, antiTamper: false, typeArmor: false,
     integrityHeader: false,
     ast: false, astSecretHook: false, antiHook: false, antiDebug: false, protectionLevel: 0,
+    blendPerScope: 0, blendExtraRate: 0, splitStrings: false,
     vmLevel: 0, outputFormat: 'compact',
   },
   balanced: {
@@ -21,6 +22,7 @@ const PRESETS = {
     controlFlowFlatten: false, antiBeautify: true, antiTamper: false, typeArmor: false,
     integrityHeader: false,
     ast: true, astSecretHook: true, antiHook: true, antiDebug: false, protectionLevel: 1,
+    blendPerScope: 1, blendExtraRate: 0.25, splitStrings: true,
     vmLevel: 0, outputFormat: 'compact',
   },
   strong: {
@@ -31,6 +33,7 @@ const PRESETS = {
     controlFlowFlatten: true, antiBeautify: true, antiTamper: true, typeArmor: false,
     integrityHeader: false,
     ast: true, astSecretHook: true, antiHook: true, antiDebug: true, protectionLevel: 1,
+    blendPerScope: 2, blendExtraRate: 0.45, splitStrings: true,
     vmLevel: 1, outputFormat: 'compact', // vmLevel 1 = VM-ready layout, transforms carry it in v1
   },
   extreme: {
@@ -41,6 +44,7 @@ const PRESETS = {
     controlFlowFlatten: true, antiBeautify: true, antiTamper: true, typeArmor: false,
     integrityHeader: false,
     ast: true, astSecretHook: true, antiHook: true, antiDebug: true, protectionLevel: 2,
+    blendPerScope: 3, blendExtraRate: 0.6, splitStrings: true,
     vmLevel: 2, outputFormat: 'compact',
   },
   maximum: {
@@ -51,6 +55,7 @@ const PRESETS = {
     controlFlowFlatten: true, antiBeautify: true, antiTamper: true, typeArmor: false,
     integrityHeader: false,
     ast: true, astSecretHook: true, antiHook: true, antiDebug: true, protectionLevel: 2,
+    blendPerScope: 3, blendExtraRate: 0.7, splitStrings: true,
     vmLevel: 3, outputFormat: 'compact',
   },
 };

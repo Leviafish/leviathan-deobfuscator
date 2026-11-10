@@ -7,8 +7,21 @@ One Discord bot + one web studio + CLI, all JS (`core/`), Lua/Luau in/out:
 
 | Version | Path | What |
 |---|---|---|
-| **1 — Discord bot (the single bot)** | `bot/index.js` (or `start-bot.bat`) | Slash commands + auto file processing — **both directions**: `/deobfuscate` *and* `/obfuscate` |
-| **2 — Web studio** | `web/server.js` (or `start-web.bat`) | Animated pro frontend + API (deobf jobs + `POST /api/obfuscate`) + admin panel |
+| **1 — Discord bot (the single bot)** | `bot/index.js` (or `start-bot.bat`) | Slash commands + auto file processing — **both directions**: `/deobfuscate` *and* `/obf` |
+| **2 — Web studio** | `web/server.js` (or `start-web.bat`) | Animated pro frontend + API (deobf jobs + `POST /api/obfuscate` / `POST /api/obf`) + admin panel |
+
+## Control center (`/panel`)
+
+The panel is the bot's front door — everything is reachable from it, nothing needs a command name:
+
+| Row | Buttons |
+|---|---|
+| 1 | **Deobfuscate** · **Obfuscate** · **Detect** · **Beautify** · **Correct** (each opens a modal: URL + engine/preset + output name) |
+| 2 | **Engines** · **Status** · **History** · **Commands** · **Help** |
+| 3 | **Audit** (owner) · **Refresh** · **Invite** |
+| 4 | Info select: **Protection layers** · **Engine bay** · **Live status** · **Engine guide** |
+
+The web studio got the same treatment: a **Deobfuscate ⇄ Obfuscate** mode switch with a protection-level picker (maximum → fast) next to the existing engine chips.
 
 ## Supported protections (all engines bundled — nothing external needed)
 
@@ -66,6 +79,16 @@ The setup wizard: installs dependencies (first time), validates your `.env`, gen
 1. Run `start-web.bat` (or `node web/server.js`)
 2. Open http://localhost:3000 · admin panel at http://localhost:3000/admin
 
+## Bot protection (anti-abuse + integrity)
+
+| Guard | What it stops |
+|---|---|
+| **Atomic claims** (`bot/guard.js` `withLock`) | the classic double-counter bug: two `/daily` (or `/work`, `/beg`, `/crime`, `/rob`) clicks at the same time can no longer both pass the cooldown check and both pay out. The check + the grant now happen inside one lock. |
+| **Approval lock** | double-clicking an approve/dismiss button cannot apply the punishment twice. |
+| **Job quotas** | per-user 15/hour + 60/day for deobfuscate/obfuscate (owners exempt), per-IP 40/hour + 120/day on the web API — nobody can burn the whole worker pool. |
+| **Audit trail** | every job, moderation action, economy claim, quota rejection and rate-limit event is written to `data/audit.log` (JSONL, auto-rotated at 4 MB). Owner-only `/audit` command shows the last entries. |
+| **Private results** | the obfuscated script (and every deobfuscated result) is **ephemeral** — only the requester sees it, nothing lands in a public channel. |
+
 ## Commands (Discord)
 
 **Deobfuscation**
@@ -76,9 +99,10 @@ The setup wizard: installs dependencies (first time), validates your `.env`, gen
 - Sending any `.lua/.luau/.txt` attachment in chat triggers auto mode (deobfuscate)
 
 **Obfuscation (same bot — protect clean code)**
-- `/obfuscate` `file:` or `url:` — Leviathan (JS) protects a clean script · `preset:` fast/balanced/strong/extreme/maximum · `seed:` reproducible builds · `name:` custom output · returns `.obfuscated.lua`
+- `/obf` `file:` or `url:` — **auto mode**: strongest preset (`maximum`), random seed, nothing else to set — the result is **private** (ephemeral)
+- `/obfuscate` — manual control: `preset:` fast/balanced/strong/extreme/maximum · `seed:` reproducible builds · `name:` custom output
 - `strong`+ = **program VM**: the whole program is encrypted into one blob and executed through `loadstring` — a static analyser sees nothing, and even our own deobfuscator cannot rebuild a working script (`--acceptance`: 48/48 neutralised)
-- Plus: pooled string VM, secret blending (strip the secret and the script breaks), runtime pool checksum, anti-hook/anti-debug
+- Plus: pooled string VM (long strings split into parts), secret blending (strip the secret → the script breaks), opcode-keyed cipher, runtime pool checksum, anti-hook/anti-debug, randomized traps, richer junk code
 - Output carries no fingerprint comments — only the brand line
 - Verified by the correctness harness (240/240: syntax + Luau-run + stdout-identical)
 - Round-trip: `/obfuscate` → `/detect` (self-check reads `leviathan`) → `/deobfuscate engine: leviathan` (transform tier) → `/duel` to race engines
@@ -86,6 +110,7 @@ The setup wizard: installs dependencies (first time), validates your `.env`, gen
 **Moderation (approval-based)**
 - `/modsetup` — admin channel + mod role. Automod flags rude words → bot posts **Mute / Kick / Dismiss** buttons in the admin channel — **it never punishes until an admin confirms** (falls back to DMing the server owner)
 - `/ban /kick /mute /unmute /unban /warn /warnings /clearwarnings /clear /slowmode /lock /unlock`
+- `/clear` deletes up to **200** messages (fetch → filter pinned/older-than-14-days → batched bulk delete, so it never silently fails)
 - `/automod /badword /modreport /pending`
 - If the bot lacks a permission it routes the request to the approval channel instead of failing
 
@@ -130,6 +155,8 @@ node backup.js restore <name>
 - Python children run with `PYTHONNOUSERSITE=1` — broken user site-packages can never poison the pipeline
 - Linear-time detection (no regex backtracking on 4 MB one-liners)
 - Web: SSE live progress with polling fallback, rate-safe size caps, admin panel with API keys (extra size limits) and job history
+- **Obfuscator register budget**: Luau allows 200 locals per chunk and every call keeps live locals alive — the obfuscator measures the pressure and scales the protection down instead of producing a script that no longer compiles
+- **Long scripts**: 4 KB → 352 KB verified end-to-end (identical stdout), program-length prefix is 4 bytes, the string pool is base64 (a numeric table would blow the register budget)
 
 ## Layout
 

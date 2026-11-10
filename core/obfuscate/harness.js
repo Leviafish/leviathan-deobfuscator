@@ -26,6 +26,10 @@ const CORPUS = [
   { name: 'math', source: 'print(7 % 3)\nprint(2 ^ 10)\nprint(math.floor(3.7))\nprint(math.max(1,9,3))' },
   { name: 'multi-ret', source: 'local function two() return 1, 2 end\nlocal a, b = two()\nprint(a, b)\nprint((two()))' },
   { name: 'branches', source: 'local x = 8\nif x % 2 == 0 then print("even") else print("odd") end\nwhile x > 0 do x = x - 2 end print(x)' },
+  // long script (many statements, few locals) — guards the program-length prefix
+  { name: 'long-script', source: (() => { let s = 'local total = 0\n'; for (let i = 0; i < 1200; i++) s += 'total = total + ' + (i % 7) + '\n'; s += 'print("total", total)\n'; return s; })() },
+  // many top-level locals — guards the Luau local/register budget handling
+  { name: 'many-locals', source: (() => { let s = ''; for (let i = 0; i < 180; i++) s += 'local v' + i + ' = ' + i + '\n'; s += 'print(' + Array.from({ length: 180 }, (_, i) => 'v' + i).join(',') + ')\n'; return s; })() },
 ];
 
 async function runCase(corpusItem, preset, seed, opts = {}) {

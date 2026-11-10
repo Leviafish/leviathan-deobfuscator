@@ -68,6 +68,12 @@ document.documentElement.classList.toggle('mobile', PERF.mobile);
 <section class="studio section" id="studio">
   <div class="section-head reveal"><h2>Deobfuscation <span class="grad">Studio</span></h2><p>Paste, drop or fetch a script. Detection is automatic — or force an engine below.</p></div>
 
+  <div class="mode-switch reveal" id="modeSwitch" role="tablist">
+    <button class="mode-btn active" data-mode="deobf">🧬 Deobfuscate</button>
+    <button class="mode-btn" data-mode="obf">🛡️ Obfuscate</button>
+    <span class="mode-hint" id="modeHint">unprotect a script · 22 engines · auto-detection</span>
+  </div>
+
   <div class="studio-grid">
     <div class="card input-card reveal">
       <div class="tabs" role="tablist">
@@ -97,6 +103,11 @@ document.documentElement.classList.toggle('mobile', PERF.mobile);
       <div class="engine-picker" id="enginePicker">
         <div class="ep-label">Engine</div>
         <div class="ep-chips" id="epChips"></div>
+      </div>
+
+      <div class="engine-picker hidden" id="presetPicker">
+        <div class="ep-label">Protection level</div>
+        <div class="ep-chips" id="presetChips"></div>
       </div>
 
       <div class="options-row">

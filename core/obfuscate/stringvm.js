@@ -34,6 +34,71 @@ function newName(rng, forbidden) {
 const MULTIPLIERS = [17, 43, 69, 105, 131, 167, 193, 229];
 const ADDENDS = [7, 19, 47, 81, 119, 155, 191, 227];
 
+// Length prefixes are variable-width so big programs/strings survive:
+//   pool : 3 bytes (lo, mid, hi)  + utf8 flag in bit 7 of hi  -> max 8 MB per string
+//   prog : 4 bytes (lo, mid, hi, top) + utf8 flag in bit 7 of top -> max 2 GB
+const POOL_LEN_BYTES = 3;
+const PROG_LEN_BYTES = 4;
+
+function encodeLength(len, isUtf, bytes) {
+  const out = [];
+  let v = len >>> 0;
+  for (let i = 0; i < bytes - 1; i++) { out.push(v & 0xff); v = Math.floor(v / 256); }
+  out.push((v & 0x7f) | (isUtf ? 0x80 : 0));
+  return out;
+}
+
+function decodeLength(arr, offset, bytes) {
+  let v = 0;
+  for (let i = 0; i < bytes - 1; i++) v += arr[offset + i] * Math.pow(256, i);
+  const last = arr[offset + bytes - 1];
+  v += (last & 0x7f) * Math.pow(256, bytes - 1);
+  return { len: v, utf: last >= 128 };
+}
+
+// The cipher variant is selected through a per-build opcode key derived from the
+// pool secret (so the variant is not a fixed 0/1/2 on the wire).
+//   V == (secret%3)+1 -> variant 0 (xor)
+//   V == (secret%3)+2 -> variant 1 (sub)
+//   otherwise         -> variant 2 (rot)
+function effectiveVariant(variant, secret) {
+  const k1 = (secret % 3) + 1;
+  const k2 = (secret % 3) + 2;
+  if (variant === k1) return 0;
+  if (variant === k2) return 1;
+  return 2;
+}
+
+function encryptBytes(plain, secret, variant, mult, add, rot) {
+  const eff = effectiveVariant(variant, secret);
+  let k = secret;
+  const enc = Buffer.allocUnsafe(plain.length);
+  for (let i = 0; i < plain.length; i++) {
+    const b = plain[i];
+    let ct;
+    if (eff === 0) { ct = (b ^ k) & 255; k = (k * mult + ct + add) & 255; }
+    else if (eff === 1) { ct = (b + k) & 255; k = (k * mult + b + add) & 255; }
+    else { ct = (((b - rot) & 255) ^ k) & 255; k = (k + ct) & 255; }
+    enc[i] = ct;
+  }
+  return enc;
+}
+
+function decryptBytes(enc, secret, variant, mult, add, rot) {
+  const eff = effectiveVariant(variant, secret);
+  let k = secret;
+  const out = Buffer.allocUnsafe(enc.length);
+  for (let i = 0; i < enc.length; i++) {
+    const b = enc[i];
+    let p;
+    if (eff === 0) { p = (b ^ k) & 255; k = (k * mult + b + add) & 255; }
+    else if (eff === 1) { p = (b - k) & 255; k = (k * mult + p + add) & 255; }
+    else { p = ((b ^ k) + rot) & 255; k = (k + b) & 255; }
+    out[i] = p & 255;
+  }
+  return out;
+}
+
 function bytesOf(str) {
   return Array.from(Buffer.from(String(str == null ? '' : str), 'utf8'));
 }
@@ -46,7 +111,7 @@ function buildPool(entries, rng, forbidden) {
   const secret = rng.randint(0, 255);
   const rot = rng.randint(0, 255);
 
-  // blob layout: [len1lo, len1hi, len2lo, len2hi, ...] then all string data
+  // blob layout: [len(3 bytes) per entry] then all string data
   const lens = [];
   const datas = [];
   const utfFlags = [];
@@ -54,25 +119,14 @@ function buildPool(entries, rng, forbidden) {
     const bytes = bytesOf(e.value);
     const isUtf = bytes.some((b) => b >= 0x80);
     utfFlags.push(isUtf);
-    lens.push(bytes.length & 0xff, ((bytes.length >> 8) & 0x7f) | (isUtf ? 0x80 : 0));
+    for (const b of encodeLength(bytes.length, isUtf, POOL_LEN_BYTES)) lens.push(b);
     datas.push(bytes);
   }
   const plain = lens.slice();
   for (const d of datas) for (const b of d) plain.push(b);
 
-  // Encryption (inverse of the Lua decoder):
-  //   V0: ct = bxor(pt, k);              k = band(k*M + ct + A, 255)
-  //   V1: ct = band(pt + k, 255);        k = band(k*M + pt + A, 255)
-  //   V2: ct = bxor(band(pt - R, 255),k); k = band(k + ct, 255)
-  let k = secret;
-  const enc = [];
-  for (const pt of plain) {
-    let ct;
-    if (variant === 0) { ct = (pt ^ k) & 255; k = (k * mult + ct + add) & 255; }
-    else if (variant === 1) { ct = (pt + k) & 255; k = (k * mult + pt + add) & 255; }
-    else { ct = ((pt - rot) & 255) ^ k; ct &= 255; k = (k + ct) & 255; }
-    enc.push(ct);
-  }
+  // Encryption (inverse of the Lua decoder, variant selected by the opcode key)
+  const enc = encryptBytes(Buffer.from(plain), secret, variant, mult, add, rot);
 
   const names = {
     P: newName(rng, forbidden),
@@ -83,27 +137,56 @@ function buildPool(entries, rng, forbidden) {
     U: newName(rng, forbidden),
   };
   const meta = { count: entries.length, secret, variant, mult, add, rot, utfFlags, names };
-  return { entries, enc, plain, meta, names };
+  return { entries, enc, plain: Array.from(plain), b64: enc.toString('base64'), meta, names };
+}
+
+// Build a Lua table literal from a byte array. Chunked: one giant join of 1M+
+// small strings was a measurable cost on large builds.
+function buildByteTable(bytes) {
+  const parts = [];
+  let chunk = '';
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i];
+    chunk += (b % 3 === 0) ? String(b) : '0x' + b.toString(16);
+    chunk += ',';
+    if (chunk.length > 8192) { parts.push(chunk); chunk = ''; }
+  }
+  if (chunk) parts.push(chunk);
+  return parts.join('');
 }
 
 function emitPool(pool, opts = {}) {
   const { enc, meta, names } = pool;
   const { P, T, C, Q, D, U } = names;
-  const byteText = enc.map((b) => (b % 3 === 0 ? String(b) : '0x' + b.toString(16))).join(',');
+  const rng = opts.rng || null;
+  // the blob is base64 (a string constant costs no registers — a numeric table
+  // with thousands of entries blows Luau's 255-register budget on big scripts)
+  const b64 = Buffer.from(enc).toString('base64');
   const needUtf = meta.utfFlags.some(Boolean);
   // runtime checksum over the decrypted blob -> anti-tamper (blended with the secret)
   const checksum = checksumBytes(pool.plain);
   const secretName = opts.secretName || null;
   const secretValue = opts.secretValue || 0;
   const base = secretName ? (checksum + secretValue) : checksum;
+  // the cipher variant is picked through a per-build opcode key derived from the
+  // pool secret — a scanner cannot assume "variant 0/1/2"
+  const opKey = `(((${T}[2]%3)+1))`;
+  const opKey2 = `(((${T}[2]%3)+2))`;
+  const trap = buildTrap(opts, rng, secretName);
+  const B = newName(rng);
+  const LUT = newName(rng);
+  const B64 = newName(rng);
   const lines = [];
-  lines.push(`local ${P}={${byteText}}`);
+  lines.push(`local ${B}="${b64}"`);
+  lines.push(`local ${LUT}={} do local s="${B64_ALPHABET}" for i=0,63 do ${LUT}[string.byte(s,i+1)]=i end end`);
+  lines.push(`local function ${B64}(s) local o={} local n=0 local i=1 local L=${LUT} local t=s:gsub("=+$","") local len=#t while i+3<=len do local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local c=L[string.byte(t,i+2)] local d=L[string.byte(t,i+3)] local v=a*262144+b*4096+c*64+d o[n+1]=math.floor(v/65536)%256 o[n+2]=math.floor(v/256)%256 o[n+3]=v%256 n=n+3 i=i+4 end local rem=len-i+1 if rem==3 then local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local c=L[string.byte(t,i+2)] local v=a*4096+b*64+c o[n+1]=math.floor(v/1024)%256 o[n+2]=math.floor(v/4)%256 n=n+2 elseif rem==2 then local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local v=a*64+b o[n+1]=math.floor(v/16)%256 n=n+1 end return o end`);
+  lines.push(`local ${P}=${B64}(${B})`);
   lines.push(`local ${T}={${meta.count},${meta.secret},${meta.variant},${meta.mult},${meta.add},${meta.rot}}`);
   lines.push(`local ${C}={}`);
   lines.push(`local ${Q}={}`);
   // decrypt whole blob once (Luau has NO bitwise operators — use bit32.band)
   lines.push(
-    `do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] for j=1,#${P} do local b=${P}[j] local p if V==0 then p=bit32.bxor(b,k) k=bit32.band(k*M+b+A,255) elseif V==1 then p=bit32.band(b-k,255) k=bit32.band(k*M+p+A,255) else p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) end ${Q}[j]=p end end`
+    `do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] local K1=${opKey} local K2=${opKey2} for j=1,#${P} do local b=${P}[j] local p if V==K1 then p=bit32.bxor(b,k) k=bit32.band(k*M+b+A,255) elseif V==K2 then p=bit32.band(b-k,255) k=bit32.band(k*M+p+A,255) else p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) end ${Q}[j]=p end end`
   );
   // anti-tamper + anti-hook, hidden inside the cipher block:
   //   * the blob checksum must match (patching pool bytes is detected)
@@ -113,14 +196,14 @@ function emitPool(pool, opts = {}) {
   const expectExpr = secretName ? `(${base}-${secretName})` : String(base);
   const guard = [
     `local sum=0 for j=1,#${Q} do sum=bit32.band(sum+${Q}[j],65535) end`,
-    `if sum~=${expectExpr} then error("L") end`,
+    `if sum~=${expectExpr} then ${trap} end`,
   ];
   if (opts.antiHook) {
     guard.push(`local c1=string.char local c2=table.concat local c3=bit32 and bit32.bxor`);
-    guard.push(`if string.char~=c1 or table.concat~=c2 or bit32.bxor~=c3 then error("L") end`);
+    guard.push(`if string.char~=c1 or table.concat~=c2 or bit32.bxor~=c3 then ${trap} end`);
   }
   if (opts.antiDebug) {
-    guard.push(`if debug and debug.sethook then local ok,h=pcall(function() return debug.sethook() end) if ok and h then error("L") end end`);
+    guard.push(`if debug and debug.sethook then local ok,h=pcall(function() return debug.sethook() end) if ok and h then ${trap} end end`);
   }
   lines.push('do ' + guard.join(' ') + ' end');
   if (needUtf) {
@@ -129,9 +212,17 @@ function emitPool(pool, opts = {}) {
     );
   }
   lines.push(
-    `local function ${D}(i) local c=${C}[i] if c~=nil then return c end local o=${T}[1]*2+1 for j=1,i-1 do local l1=${Q}[j*2-1] local l2=${Q}[j*2] o=o+(l1+(l2%128)*256) end local l1=${Q}[i*2-1] local l2=${Q}[i*2] local len=l1+(l2%128)*256 local t={} for j=1,len do t[j]=string.char(${Q}[o+j-1]) end local s if l2>=128 then s=${U}(t,len) else s=table.concat(t) end ${C}[i]=s return s end`
+    `local function ${D}(i) local c=${C}[i] if c~=nil then return c end local o=${T}[1]*3+1 for j=1,i-1 do local l1=${Q}[j*3-2] local l2=${Q}[j*3-1] local l3=${Q}[j*3] o=o+(l1+l2*256+(l3%128)*65536) end local l1=${Q}[i*3-2] local l2=${Q}[i*3-1] local l3=${Q}[i*3] local len=l1+l2*256+(l3%128)*65536 local t={} for j=1,len do t[j]=string.char(${Q}[o+j-1]) end local s if l3>=128 then s=${U}(t,len) else s=table.concat(t) end ${C}[i]=s return s end`
   );
   return { code: lines.join('\n') + '\n', names, checksum };
+}
+
+// Randomized trap shape — no fixed signature for a scanner to match.
+function buildTrap(opts, rng, secretName) {
+  const kind = rng ? rng.randint(0, 2) : 0;
+  if (kind === 0) return 'error("' + (secretName || 'L') + '")';
+  if (kind === 1) return 'while true do end';
+  return 'return';
 }
 
 // runtime checksum over the decrypted blob: 16-bit sum (mirrors the Lua code exactly)
@@ -145,23 +236,12 @@ function checksumBytes(bytes) {
 // statically recover strings from a Leviathan build.
 function decodePool(params, count) {
   const { enc, secret, variant, mult, add, rot } = params;
-  const plain = [];
-  let k = secret;
-  for (const b of enc) {
-    let p;
-    if (variant === 0) { p = (b ^ k) & 255; k = (k * mult + b + add) & 255; }
-    else if (variant === 1) { p = (b - k) & 255; k = (k * mult + p + add) & 255; }
-    else { p = ((b ^ k) + rot) & 255; k = (k + b) & 255; }
-    plain.push(p & 255);
-  }
+  const plain = decryptBytes(Buffer.from(enc), secret, variant, mult, add, rot);
   const out = [];
-  let off = count * 2;
+  let off = count * POOL_LEN_BYTES;
   for (let i = 0; i < count; i++) {
-    const l1 = plain[i * 2];
-    const l2 = plain[i * 2 + 1];
-    const len = l1 + (l2 % 128) * 256;
-    const utf = l2 >= 128;
-    const bytes = plain.slice(off, off + len);
+    const { len, utf } = decodeLength(plain, i * POOL_LEN_BYTES, POOL_LEN_BYTES);
+    const bytes = Array.from(plain.slice(off, off + len));
     off += len;
     out.push({ bytes, utf });
   }
@@ -178,7 +258,12 @@ function decodeString(entry) {
 // Program VM — the whole transformed program is encrypted into ONE blob and
 // executed at runtime through loadstring. A static analyser sees nothing but
 // the blob + the loader: no statements, no strings, no control flow.
+//
+// The blob is stored base64-encoded (1.33 chars/byte instead of ~6 for a Lua
+// numeric table) — that keeps the file small and the build fast.
 // ---------------------------------------------------------------------------
+const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
 function buildProgramBlob(source, rng) {
   const secret = rng.randint(0, 255);
   const variant = rng.randint(0, 2);
@@ -187,50 +272,56 @@ function buildProgramBlob(source, rng) {
   const rot = rng.randint(0, 255);
   const bytes = Buffer.from(String(source == null ? '' : source), 'utf8');
   const isUtf = [...bytes].some((b) => b >= 0x80);
-  const plain = [];
-  plain.push(bytes.length & 0xff, ((bytes.length >> 8) & 0x7f) | (isUtf ? 0x80 : 0));
-  for (const b of bytes) plain.push(b);
-  let k = secret;
-  const enc = [];
-  for (const b of plain) {
-    let ct;
-    if (variant === 0) { ct = (b ^ k) & 255; k = (k * mult + ct + add) & 255; }
-    else if (variant === 1) { ct = (b + k) & 255; k = (k * mult + b + add) & 255; }
-    else { ct = ((b - rot) & 255) ^ k; ct &= 255; k = (k + ct) & 255; }
-    enc.push(ct);
-  }
-  return { enc, plain, meta: { count: 1, secret, variant, mult, add, rot, utfFlags: [isUtf] } };
+  const plain = Buffer.allocUnsafe(bytes.length + PROG_LEN_BYTES);
+  encodeLength(bytes.length, isUtf, PROG_LEN_BYTES).forEach((b, i) => { plain[i] = b; });
+  bytes.copy(plain, PROG_LEN_BYTES);
+  const enc = encryptBytes(plain, secret, variant, mult, add, rot);
+  return {
+    enc,
+    plain: Array.from(plain),
+    b64: enc.toString('base64'),
+    meta: { count: 1, secret, variant, mult, add, rot, utfFlags: [isUtf] },
+  };
 }
 
-// Emit the loader: decrypt the program blob and run it.
+// Emit the loader: decode the base64 blob, decrypt it and run it.
 function emitProgramLoader(blob, rng, opts = {}) {
+  const B = newName(rng);
+  const LUT = newName(rng);
+  const B64 = newName(rng);
   const P = newName(rng);
   const T = newName(rng);
   const Q = newName(rng);
   const D = newName(rng);
   const U = newName(rng);
-  const { enc, meta } = blob;
-  const byteText = enc.map((b) => (b % 3 === 0 ? String(b) : '0x' + b.toString(16))).join(',');
+  const { meta } = blob;
   const needUtf = meta.utfFlags.some(Boolean);
   const checksum = checksumBytes(blob.plain);
   const secretName = opts.secretName || null;
   const secretValue = opts.secretValue || 0;
   const base = secretName ? (checksum + secretValue) : checksum;
+  // per-build opcode key (the cipher variant is not a fixed 0/1/2 any more)
+  const opKey = `(((${T}[2]%3)+1))`;
+  const opKey2 = `(((${T}[2]%3)+2))`;
+  const trap = buildTrap(opts, rng, secretName);
   const lines = [];
-  lines.push(`local ${P}={${byteText}}`);
+  lines.push(`local ${B}="${blob.b64}"`);
+  lines.push(`local ${LUT}={} do local s="${B64_ALPHABET}" for i=0,63 do ${LUT}[string.byte(s,i+1)]=i end end`);
+  lines.push(`local function ${B64}(s) local o={} local n=0 local i=1 local L=${LUT} local t=s:gsub("=+$","") local len=#t while i+3<=len do local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local c=L[string.byte(t,i+2)] local d=L[string.byte(t,i+3)] local v=a*262144+b*4096+c*64+d o[n+1]=math.floor(v/65536)%256 o[n+2]=math.floor(v/256)%256 o[n+3]=v%256 n=n+3 i=i+4 end local rem=len-i+1 if rem==3 then local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local c=L[string.byte(t,i+2)] local v=a*4096+b*64+c o[n+1]=math.floor(v/1024)%256 o[n+2]=math.floor(v/4)%256 n=n+2 elseif rem==2 then local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local v=a*64+b o[n+1]=math.floor(v/16)%256 n=n+1 end return o end`);
+  lines.push(`local ${P}=${B64}(${B})`);
   lines.push(`local ${T}={${meta.count},${meta.secret},${meta.variant},${meta.mult},${meta.add},${meta.rot}}`);
   lines.push(`local ${Q}={}`);
-  lines.push(`do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] for j=1,#${P} do local b=${P}[j] local p if V==0 then p=bit32.bxor(b,k) k=bit32.band(k*M+b+A,255) elseif V==1 then p=bit32.band(b-k,255) k=bit32.band(k*M+p+A,255) else p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) end ${Q}[j]=p end end`);
+  lines.push(`do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] local K1=${opKey} local K2=${opKey2} for j=1,#${P} do local b=${P}[j] local p if V==K1 then p=bit32.bxor(b,k) k=bit32.band(k*M+b+A,255) elseif V==K2 then p=bit32.band(b-k,255) k=bit32.band(k*M+p+A,255) else p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) end ${Q}[j]=p end end`);
   const guard = [
     `local sum=0 for j=1,#${Q} do sum=bit32.band(sum+${Q}[j],65535) end`,
-    `if sum~=${secretName ? `(${base}-${secretName})` : String(base)} then error("L") end`,
+    `if sum~=${secretName ? `(${base}-${secretName})` : String(base)} then ${trap} end`,
   ];
   if (opts.antiHook) {
     guard.push(`local c1=string.char local c2=loadstring local c3=bit32 and bit32.bxor`);
-    guard.push(`if string.char~=c1 or loadstring~=c2 or bit32.bxor~=c3 then error("L") end`);
+    guard.push(`if string.char~=c1 or loadstring~=c2 or bit32.bxor~=c3 then ${trap} end`);
   }
   if (opts.antiDebug) {
-    guard.push(`if debug and debug.sethook then local ok,h=pcall(function() return debug.sethook() end) if ok and h then error("L") end end`);
+    guard.push(`if debug and debug.sethook then local ok,h=pcall(function() return debug.sethook() end) if ok and h then ${trap} end end`);
   }
   lines.push('do ' + guard.join(' ') + ' end');
   if (needUtf) {
@@ -239,10 +330,10 @@ function emitProgramLoader(blob, rng, opts = {}) {
     );
   }
   lines.push(
-    `local function ${D}(i) local o=${T}[1]*2+1 local l1=${Q}[i*2-1] local l2=${Q}[i*2] local len=l1+(l2%128)*256 local t={} for j=1,len do t[j]=string.char(${Q}[o+j-1]) end local s if l2>=128 then s=${U}(t,len) else s=table.concat(t) end return s end`
+    `local function ${D}(i) local o=${T}[1]*4+1 local l1=${Q}[1] local l2=${Q}[2] local l3=${Q}[3] local l4=${Q}[4] local len=l1+l2*256+l3*65536+(l4%128)*16777216 local t={} for j=1,len do t[j]=string.char(${Q}[o+j-1]) end local s if l4>=128 then s=${U}(t,len) else s=table.concat(t) end return s end`
   );
-  lines.push(`do local src=${D}(1) local f=loadstring(src) if not f then error("L") end f() end`);
+  lines.push(`do local src=${D}(1) local f,err=loadstring(src) if not f then error(err or "L") end f() end`);
   return { code: lines.join('\n') + '\n', names: { P, T, Q, D, U }, checksum };
 }
 
-module.exports = { buildPool, emitPool, decodePool, decodeString, buildProgramBlob, emitProgramLoader, MULTIPLIERS, ADDENDS };
+module.exports = { buildPool, emitPool, decodePool, decodeString, buildProgramBlob, emitProgramLoader, effectiveVariant, encryptBytes, decryptBytes, encodeLength, decodeLength, POOL_LEN_BYTES, PROG_LEN_BYTES, MULTIPLIERS, ADDENDS };

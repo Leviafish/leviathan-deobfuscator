@@ -1,32 +1,32 @@
 {
   "ok": true,
-  "total": 80,
-  "passed": 80,
+  "total": 90,
+  "passed": 90,
   "failed": 0,
   "byPreset": {
     "fast": {
-      "total": 16,
-      "passed": 16,
+      "total": 18,
+      "passed": 18,
       "failed": 0
     },
     "balanced": {
-      "total": 16,
-      "passed": 16,
+      "total": 18,
+      "passed": 18,
       "failed": 0
     },
     "strong": {
-      "total": 16,
-      "passed": 16,
+      "total": 18,
+      "passed": 18,
       "failed": 0
     },
     "extreme": {
-      "total": 16,
-      "passed": 16,
+      "total": 18,
+      "passed": 18,
       "failed": 0
     },
     "maximum": {
-      "total": 16,
-      "passed": 16,
+      "total": 18,
+      "passed": 18,
       "failed": 0
     }
   },
@@ -36,10 +36,10 @@
       "preset": "fast",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 17,
+      "tObfMs": 13,
       "inBytes": 37,
-      "outBytes": 1402,
-      "expansion": 37.89,
+      "outBytes": 2437,
+      "expansion": 65.86,
       "syntax": {
         "ok": true
       },
@@ -47,8 +47,8 @@
         "origOk": true,
         "obfOk": true,
         "origMs": 50,
-        "obfMs": 48,
-        "ratio": 0.96
+        "obfMs": 44,
+        "ratio": 0.88
       },
       "match": true,
       "error": null,
@@ -64,18 +64,74 @@
       "preset": "balanced",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 11,
+      "tObfMs": 12,
       "inBytes": 37,
-      "outBytes": 1951,
-      "expansion": 52.73,
+      "outBytes": 3124,
+      "expansion": 84.43,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 48,
-        "obfMs": 49,
+        "origMs": 45,
+        "obfMs": 48,
+        "ratio": 1.07
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "hello",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 12,
+      "inBytes": 37,
+      "outBytes": 6398,
+      "expansion": 172.92,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 47,
+        "ratio": 1.09
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "hello",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 6,
+      "inBytes": 37,
+      "outBytes": 6745,
+      "expansion": 182.3,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 44,
+        "obfMs": 45,
         "ratio": 1.02
       },
       "match": true,
@@ -89,78 +145,22 @@
     },
     {
       "case": "hello",
-      "preset": "strong",
+      "preset": "maximum",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 15,
+      "tObfMs": 3,
       "inBytes": 37,
-      "outBytes": 11336,
-      "expansion": 306.38,
+      "outBytes": 6697,
+      "expansion": 181,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 51,
-        "obfMs": 66,
-        "ratio": 1.29
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "hello",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 13,
-      "inBytes": 37,
-      "outBytes": 12530,
-      "expansion": 338.65,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 48,
-        "obfMs": 74,
-        "ratio": 1.54
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "hello",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 13,
-      "inBytes": 37,
-      "outBytes": 12644,
-      "expansion": 341.73,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 51,
-        "obfMs": 67,
-        "ratio": 1.31
+        "origMs": 41,
+        "obfMs": 52,
+        "ratio": 1.27
       },
       "match": true,
       "error": null,
@@ -178,492 +178,16 @@
       "obfOk": true,
       "tObfMs": 3,
       "inBytes": 50,
-      "outBytes": 1544,
-      "expansion": 30.88,
+      "outBytes": 2450,
+      "expansion": 49,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 46,
-        "obfMs": 43,
-        "ratio": 0.93
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "vars",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 3,
-      "inBytes": 50,
-      "outBytes": 2034,
-      "expansion": 40.68,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 45,
-        "obfMs": 42,
-        "ratio": 0.93
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "vars",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 9,
-      "inBytes": 50,
-      "outBytes": 11581,
-      "expansion": 231.62,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 46,
-        "obfMs": 65,
-        "ratio": 1.41
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "vars",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 12,
-      "inBytes": 50,
-      "outBytes": 12809,
-      "expansion": 256.18,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 46,
-        "obfMs": 61,
-        "ratio": 1.33
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "vars",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 11,
-      "inBytes": 50,
-      "outBytes": 12991,
-      "expansion": 259.82,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 49,
-        "obfMs": 67,
-        "ratio": 1.37
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "if-else",
-      "preset": "fast",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 3,
-      "inBytes": 147,
-      "outBytes": 1650,
-      "expansion": 11.22,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 50,
-        "obfMs": 49,
-        "ratio": 0.98
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "if-else",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 7,
-      "inBytes": 147,
-      "outBytes": 2562,
-      "expansion": 17.43,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 49,
-        "obfMs": 54,
-        "ratio": 1.1
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "if-else",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 9,
-      "inBytes": 147,
-      "outBytes": 14044,
-      "expansion": 95.54,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 49,
-        "obfMs": 65,
-        "ratio": 1.33
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "if-else",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 11,
-      "inBytes": 147,
-      "outBytes": 14643,
-      "expansion": 99.61,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 46,
-        "obfMs": 78,
-        "ratio": 1.7
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "if-else",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 12,
-      "inBytes": 147,
-      "outBytes": 14871,
-      "expansion": 101.16,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 55,
-        "obfMs": 88,
-        "ratio": 1.6
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "for-numeric",
-      "preset": "fast",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 2,
-      "inBytes": 61,
-      "outBytes": 505,
-      "expansion": 8.28,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 54,
-        "obfMs": 73,
-        "ratio": 1.35
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "for-numeric",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 3,
-      "inBytes": 61,
-      "outBytes": 1028,
-      "expansion": 16.85,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 49,
-        "obfMs": 51,
-        "ratio": 1.04
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "for-numeric",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 5,
-      "inBytes": 61,
-      "outBytes": 5940,
-      "expansion": 97.38,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 52,
-        "obfMs": 57,
-        "ratio": 1.1
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "for-numeric",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 5,
-      "inBytes": 61,
-      "outBytes": 6930,
-      "expansion": 113.61,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 51,
-        "obfMs": 54,
-        "ratio": 1.06
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "for-numeric",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 4,
-      "inBytes": 61,
-      "outBytes": 6731,
-      "expansion": 110.34,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 45,
-        "obfMs": 50,
-        "ratio": 1.11
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "while-repeat",
-      "preset": "fast",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 1,
-      "inBytes": 88,
-      "outBytes": 572,
-      "expansion": 6.5,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 49,
-        "obfMs": 49,
-        "ratio": 1
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "while-repeat",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 3,
-      "inBytes": 88,
-      "outBytes": 1019,
-      "expansion": 11.58,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 50,
-        "obfMs": 46,
-        "ratio": 0.92
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "while-repeat",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 6,
-      "inBytes": 88,
-      "outBytes": 6944,
-      "expansion": 78.91,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 48,
-        "obfMs": 54,
+        "origMs": 47,
+        "obfMs": 53,
         "ratio": 1.13
       },
       "match": true,
@@ -676,330 +200,22 @@
       }
     },
     {
-      "case": "while-repeat",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 7,
-      "inBytes": 88,
-      "outBytes": 7954,
-      "expansion": 90.39,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 53,
-        "obfMs": 59,
-        "ratio": 1.11
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "while-repeat",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 8,
-      "inBytes": 88,
-      "outBytes": 8171,
-      "expansion": 92.85,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 45,
-        "obfMs": 69,
-        "ratio": 1.53
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "functions",
-      "preset": "fast",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 2,
-      "inBytes": 148,
-      "outBytes": 574,
-      "expansion": 3.88,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 71,
-        "obfMs": 48,
-        "ratio": 0.68
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "functions",
+      "case": "vars",
       "preset": "balanced",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 4,
-      "inBytes": 148,
-      "outBytes": 1066,
-      "expansion": 7.2,
+      "tObfMs": 3,
+      "inBytes": 50,
+      "outBytes": 3122,
+      "expansion": 62.44,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 53,
-        "obfMs": 41,
-        "ratio": 0.77
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "functions",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 5,
-      "inBytes": 148,
-      "outBytes": 7549,
-      "expansion": 51.01,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 57,
+        "origMs": 41,
         "obfMs": 42,
-        "ratio": 0.74
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "functions",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 6,
-      "inBytes": 148,
-      "outBytes": 8677,
-      "expansion": 58.63,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 58,
-        "obfMs": 54,
-        "ratio": 0.93
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "functions",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 7,
-      "inBytes": 148,
-      "outBytes": 8954,
-      "expansion": 60.5,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 63,
-        "obfMs": 76,
-        "ratio": 1.21
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "closures",
-      "preset": "fast",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 1,
-      "inBytes": 123,
-      "outBytes": 599,
-      "expansion": 4.87,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 62,
-        "obfMs": 48,
-        "ratio": 0.77
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "closures",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 2,
-      "inBytes": 123,
-      "outBytes": 978,
-      "expansion": 7.95,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 48,
-        "obfMs": 62,
-        "ratio": 1.29
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "closures",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 4,
-      "inBytes": 123,
-      "outBytes": 6074,
-      "expansion": 49.38,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 61,
-        "obfMs": 50,
-        "ratio": 0.82
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "closures",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 5,
-      "inBytes": 123,
-      "outBytes": 6964,
-      "expansion": 56.62,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 64,
-        "obfMs": 51,
-        "ratio": 0.8
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "closures",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 6,
-      "inBytes": 123,
-      "outBytes": 7199,
-      "expansion": 58.53,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 50,
-        "obfMs": 51,
         "ratio": 1.02
       },
       "match": true,
@@ -1012,14 +228,14 @@
       }
     },
     {
-      "case": "strings",
-      "preset": "fast",
+      "case": "vars",
+      "preset": "strong",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 1,
-      "inBytes": 104,
-      "outBytes": 1549,
-      "expansion": 14.89,
+      "tObfMs": 5,
+      "inBytes": 50,
+      "outBytes": 6741,
+      "expansion": 134.82,
       "syntax": {
         "ok": true
       },
@@ -1027,455 +243,7 @@
         "origOk": true,
         "obfOk": true,
         "origMs": 49,
-        "obfMs": 48,
-        "ratio": 0.98
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "strings",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 3,
-      "inBytes": 104,
-      "outBytes": 2106,
-      "expansion": 20.25,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 56,
-        "obfMs": 50,
-        "ratio": 0.89
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "strings",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 8,
-      "inBytes": 104,
-      "outBytes": 12467,
-      "expansion": 119.88,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 50,
-        "obfMs": 98,
-        "ratio": 1.96
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "strings",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 8,
-      "inBytes": 104,
-      "outBytes": 13719,
-      "expansion": 131.91,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 51,
-        "obfMs": 61,
-        "ratio": 1.2
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "strings",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 8,
-      "inBytes": 104,
-      "outBytes": 13874,
-      "expansion": 133.4,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 51,
-        "obfMs": 62,
-        "ratio": 1.22
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "tables",
-      "preset": "fast",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 2,
-      "inBytes": 123,
-      "outBytes": 1635,
-      "expansion": 13.29,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 50,
-        "obfMs": 50,
-        "ratio": 1
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "tables",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 5,
-      "inBytes": 123,
-      "outBytes": 2368,
-      "expansion": 19.25,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 48,
-        "obfMs": 52,
-        "ratio": 1.08
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "tables",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 9,
-      "inBytes": 123,
-      "outBytes": 14002,
-      "expansion": 113.84,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 52,
-        "obfMs": 68,
-        "ratio": 1.31
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "tables",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 10,
-      "inBytes": 123,
-      "outBytes": 14691,
-      "expansion": 119.44,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 51,
-        "obfMs": 70,
-        "ratio": 1.37
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "tables",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 11,
-      "inBytes": 123,
-      "outBytes": 14910,
-      "expansion": 121.22,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 64,
-        "obfMs": 64,
-        "ratio": 1
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "vararg",
-      "preset": "fast",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 3,
-      "inBytes": 137,
-      "outBytes": 1587,
-      "expansion": 11.58,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 44,
-        "obfMs": 48,
-        "ratio": 1.09
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "vararg",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 4,
-      "inBytes": 137,
-      "outBytes": 2311,
-      "expansion": 16.87,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 48,
-        "obfMs": 77,
-        "ratio": 1.6
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "vararg",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 7,
-      "inBytes": 137,
-      "outBytes": 13703,
-      "expansion": 100.02,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 47,
-        "obfMs": 63,
-        "ratio": 1.34
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "vararg",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 11,
-      "inBytes": 137,
-      "outBytes": 14367,
-      "expansion": 104.87,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 47,
-        "obfMs": 64,
-        "ratio": 1.36
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "vararg",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 9,
-      "inBytes": 137,
-      "outBytes": 14627,
-      "expansion": 106.77,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 51,
-        "obfMs": 68,
-        "ratio": 1.33
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "goto-label",
-      "preset": "fast",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 1,
-      "inBytes": 50,
-      "outBytes": 466,
-      "expansion": 9.32,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 50,
-        "obfMs": 50,
-        "ratio": 1
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "goto-label",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 2,
-      "inBytes": 50,
-      "outBytes": 870,
-      "expansion": 17.4,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 51,
-        "obfMs": 49,
+        "obfMs": 47,
         "ratio": 0.96
       },
       "match": true,
@@ -1488,434 +256,14 @@
       }
     },
     {
-      "case": "goto-label",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 3,
-      "inBytes": 50,
-      "outBytes": 5243,
-      "expansion": 104.86,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 49,
-        "obfMs": 52,
-        "ratio": 1.06
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "goto-label",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 5,
-      "inBytes": 50,
-      "outBytes": 6203,
-      "expansion": 124.06,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 48,
-        "obfMs": 51,
-        "ratio": 1.06
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "goto-label",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 5,
-      "inBytes": 50,
-      "outBytes": 6415,
-      "expansion": 128.3,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 50,
-        "obfMs": 54,
-        "ratio": 1.08
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "methods",
-      "preset": "fast",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 2,
-      "inBytes": 160,
-      "outBytes": 586,
-      "expansion": 3.66,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 49,
-        "obfMs": 50,
-        "ratio": 1.02
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "methods",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 3,
-      "inBytes": 160,
-      "outBytes": 872,
-      "expansion": 5.45,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 51,
-        "obfMs": 52,
-        "ratio": 1.02
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "methods",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 6,
-      "inBytes": 160,
-      "outBytes": 6907,
-      "expansion": 43.17,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 49,
-        "obfMs": 51,
-        "ratio": 1.04
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "methods",
+      "case": "vars",
       "preset": "extreme",
       "seed": 42,
       "obfOk": true,
       "tObfMs": 6,
-      "inBytes": 160,
-      "outBytes": 7823,
-      "expansion": 48.89,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 52,
-        "obfMs": 52,
-        "ratio": 1
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "methods",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 7,
-      "inBytes": 160,
-      "outBytes": 7984,
-      "expansion": 49.9,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 48,
-        "obfMs": 51,
-        "ratio": 1.06
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "compound",
-      "preset": "fast",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 1,
-      "inBytes": 60,
-      "outBytes": 528,
-      "expansion": 8.8,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 47,
-        "obfMs": 45,
-        "ratio": 0.96
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "compound",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 3,
-      "inBytes": 60,
-      "outBytes": 1074,
-      "expansion": 17.9,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 47,
-        "obfMs": 41,
-        "ratio": 0.87
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "compound",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 4,
-      "inBytes": 60,
-      "outBytes": 7188,
-      "expansion": 119.8,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 49,
-        "obfMs": 52,
-        "ratio": 1.06
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "compound",
-      "preset": "extreme",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 7,
-      "inBytes": 60,
-      "outBytes": 8093,
-      "expansion": 134.88,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 47,
-        "obfMs": 51,
-        "ratio": 1.09
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "compound",
-      "preset": "maximum",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 7,
-      "inBytes": 60,
-      "outBytes": 8346,
-      "expansion": 139.1,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 45,
-        "obfMs": 60,
-        "ratio": 1.33
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "math",
-      "preset": "fast",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 2,
-      "inBytes": 72,
-      "outBytes": 411,
-      "expansion": 5.71,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 51,
-        "obfMs": 48,
-        "ratio": 0.94
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "math",
-      "preset": "balanced",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 4,
-      "inBytes": 72,
-      "outBytes": 1187,
-      "expansion": 16.49,
-      "syntax": {
-        "ok": true
-      },
-      "ran": {
-        "origOk": true,
-        "obfOk": true,
-        "origMs": 46,
-        "obfMs": 45,
-        "ratio": 0.98
-      },
-      "match": true,
-      "error": null,
-      "integrity": {
-        "ok": false,
-        "expected": null,
-        "actual": null,
-        "error": "no integrity header"
-      }
-    },
-    {
-      "case": "math",
-      "preset": "strong",
-      "seed": 42,
-      "obfOk": true,
-      "tObfMs": 5,
-      "inBytes": 72,
-      "outBytes": 7094,
-      "expansion": 98.53,
+      "inBytes": 50,
+      "outBytes": 6741,
+      "expansion": 134.82,
       "syntax": {
         "ok": true
       },
@@ -1936,14 +284,98 @@
       }
     },
     {
-      "case": "math",
-      "preset": "extreme",
+      "case": "vars",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 5,
+      "inBytes": 50,
+      "outBytes": 6741,
+      "expansion": 134.82,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 45,
+        "obfMs": 50,
+        "ratio": 1.11
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "if-else",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 147,
+      "outBytes": 2609,
+      "expansion": 17.75,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 50,
+        "obfMs": 49,
+        "ratio": 0.98
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "if-else",
+      "preset": "balanced",
       "seed": 42,
       "obfOk": true,
       "tObfMs": 6,
-      "inBytes": 72,
-      "outBytes": 7783,
-      "expansion": 108.1,
+      "inBytes": 147,
+      "outBytes": 3545,
+      "expansion": 24.12,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 45,
+        "obfMs": 46,
+        "ratio": 1.02
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "if-else",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 6,
+      "inBytes": 147,
+      "outBytes": 7305,
+      "expansion": 49.69,
       "syntax": {
         "ok": true
       },
@@ -1964,23 +396,1591 @@
       }
     },
     {
-      "case": "math",
-      "preset": "maximum",
+      "case": "if-else",
+      "preset": "extreme",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 5,
-      "inBytes": 72,
-      "outBytes": 8202,
-      "expansion": 113.92,
+      "tObfMs": 4,
+      "inBytes": 147,
+      "outBytes": 7305,
+      "expansion": 49.69,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 59,
-        "obfMs": 76,
-        "ratio": 1.29
+        "origMs": 48,
+        "obfMs": 46,
+        "ratio": 0.96
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "if-else",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 5,
+      "inBytes": 147,
+      "outBytes": 7305,
+      "expansion": 49.69,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 45,
+        "obfMs": 55,
+        "ratio": 1.22
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "for-numeric",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 1,
+      "inBytes": 61,
+      "outBytes": 485,
+      "expansion": 7.95,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 44,
+        "ratio": 1.02
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "for-numeric",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 2,
+      "inBytes": 61,
+      "outBytes": 873,
+      "expansion": 14.31,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 42,
+        "obfMs": 56,
+        "ratio": 1.33
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "for-numeric",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 61,
+      "outBytes": 3625,
+      "expansion": 59.43,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 49,
+        "obfMs": 46,
+        "ratio": 0.94
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "for-numeric",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 61,
+      "outBytes": 3653,
+      "expansion": 59.89,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 42,
+        "obfMs": 49,
+        "ratio": 1.17
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "for-numeric",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 61,
+      "outBytes": 3653,
+      "expansion": 59.89,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 43,
+        "ratio": 1
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "while-repeat",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 1,
+      "inBytes": 88,
+      "outBytes": 552,
+      "expansion": 6.27,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 42,
+        "ratio": 0.98
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "while-repeat",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 88,
+      "outBytes": 985,
+      "expansion": 11.19,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 41,
+        "obfMs": 51,
+        "ratio": 1.24
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "while-repeat",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 5,
+      "inBytes": 88,
+      "outBytes": 3713,
+      "expansion": 42.19,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 44,
+        "obfMs": 44,
+        "ratio": 1
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "while-repeat",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 88,
+      "outBytes": 3713,
+      "expansion": 42.19,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 42,
+        "obfMs": 45,
+        "ratio": 1.07
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "while-repeat",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 88,
+      "outBytes": 3713,
+      "expansion": 42.19,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 42,
+        "obfMs": 49,
+        "ratio": 1.17
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "functions",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 2,
+      "inBytes": 148,
+      "outBytes": 597,
+      "expansion": 4.03,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 47,
+        "obfMs": 49,
+        "ratio": 1.04
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "functions",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 148,
+      "outBytes": 1189,
+      "expansion": 8.03,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 43,
+        "ratio": 1
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "functions",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 148,
+      "outBytes": 3918,
+      "expansion": 26.47,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 49,
+        "obfMs": 51,
+        "ratio": 1.04
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "functions",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 148,
+      "outBytes": 4011,
+      "expansion": 27.1,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 46,
+        "ratio": 1.07
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "functions",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 148,
+      "outBytes": 4011,
+      "expansion": 27.1,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 42,
+        "obfMs": 45,
+        "ratio": 1.07
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "closures",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 0,
+      "inBytes": 123,
+      "outBytes": 493,
+      "expansion": 4.01,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 58,
+        "obfMs": 42,
+        "ratio": 0.72
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "closures",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 123,
+      "outBytes": 948,
+      "expansion": 7.71,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 45,
+        "obfMs": 43,
+        "ratio": 0.96
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "closures",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 123,
+      "outBytes": 3665,
+      "expansion": 29.8,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 50,
+        "obfMs": 49,
+        "ratio": 0.98
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "closures",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 123,
+      "outBytes": 3665,
+      "expansion": 29.8,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 45,
+        "ratio": 1.05
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "closures",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 123,
+      "outBytes": 3665,
+      "expansion": 29.8,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 45,
+        "ratio": 1.05
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "strings",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 1,
+      "inBytes": 104,
+      "outBytes": 2547,
+      "expansion": 24.49,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 45,
+        "ratio": 1.05
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "strings",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 104,
+      "outBytes": 3196,
+      "expansion": 30.73,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 46,
+        "obfMs": 43,
+        "ratio": 0.93
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "strings",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 104,
+      "outBytes": 6693,
+      "expansion": 64.36,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 42,
+        "obfMs": 45,
+        "ratio": 1.07
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "strings",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 104,
+      "outBytes": 6925,
+      "expansion": 66.59,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 48,
+        "obfMs": 49,
+        "ratio": 1.02
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "strings",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 5,
+      "inBytes": 104,
+      "outBytes": 6841,
+      "expansion": 65.78,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 48,
+        "obfMs": 50,
+        "ratio": 1.04
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "tables",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 123,
+      "outBytes": 2547,
+      "expansion": 20.71,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 45,
+        "obfMs": 42,
+        "ratio": 0.93
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "tables",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 6,
+      "inBytes": 123,
+      "outBytes": 3395,
+      "expansion": 27.6,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 45,
+        "obfMs": 44,
+        "ratio": 0.98
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "tables",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 123,
+      "outBytes": 7215,
+      "expansion": 58.66,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 45,
+        "ratio": 1.05
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "tables",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 5,
+      "inBytes": 123,
+      "outBytes": 7139,
+      "expansion": 58.04,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 82,
+        "obfMs": 268,
+        "ratio": 3.27
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "tables",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 5,
+      "inBytes": 123,
+      "outBytes": 7139,
+      "expansion": 58.04,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 52,
+        "obfMs": 59,
+        "ratio": 1.13
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "vararg",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 137,
+      "outBytes": 2582,
+      "expansion": 18.85,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 49,
+        "obfMs": 44,
+        "ratio": 0.9
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "vararg",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 5,
+      "inBytes": 137,
+      "outBytes": 3456,
+      "expansion": 25.23,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 50,
+        "ratio": 1.16
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "vararg",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 5,
+      "inBytes": 137,
+      "outBytes": 7117,
+      "expansion": 51.95,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 47,
+        "ratio": 1.09
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "vararg",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 137,
+      "outBytes": 7223,
+      "expansion": 52.72,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 45,
+        "obfMs": 47,
+        "ratio": 1.04
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "vararg",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 137,
+      "outBytes": 7223,
+      "expansion": 52.72,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 44,
+        "obfMs": 46,
+        "ratio": 1.05
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "goto-label",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 1,
+      "inBytes": 50,
+      "outBytes": 441,
+      "expansion": 8.82,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 47,
+        "obfMs": 43,
+        "ratio": 0.91
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "goto-label",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 2,
+      "inBytes": 50,
+      "outBytes": 789,
+      "expansion": 15.78,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 45,
+        "obfMs": 43,
+        "ratio": 0.96
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "goto-label",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 50,
+      "outBytes": 3409,
+      "expansion": 68.18,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 45,
+        "obfMs": 48,
+        "ratio": 1.07
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "goto-label",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 2,
+      "inBytes": 50,
+      "outBytes": 3409,
+      "expansion": 68.18,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 46,
+        "obfMs": 43,
+        "ratio": 0.93
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "goto-label",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 50,
+      "outBytes": 3409,
+      "expansion": 68.18,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 74,
+        "obfMs": 46,
+        "ratio": 0.62
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "methods",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 2,
+      "inBytes": 160,
+      "outBytes": 562,
+      "expansion": 3.51,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 44,
+        "obfMs": 45,
+        "ratio": 1.02
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "methods",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 160,
+      "outBytes": 1053,
+      "expansion": 6.58,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 47,
+        "obfMs": 48,
+        "ratio": 1.02
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "methods",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 160,
+      "outBytes": 3815,
+      "expansion": 23.84,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 50,
+        "obfMs": 46,
+        "ratio": 0.92
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "methods",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 5,
+      "inBytes": 160,
+      "outBytes": 3815,
+      "expansion": 23.84,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 42,
+        "obfMs": 46,
+        "ratio": 1.1
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "methods",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 160,
+      "outBytes": 3815,
+      "expansion": 23.84,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 45,
+        "obfMs": 43,
+        "ratio": 0.96
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "compound",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 1,
+      "inBytes": 60,
+      "outBytes": 508,
+      "expansion": 8.47,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 46,
+        "obfMs": 47,
+        "ratio": 1.02
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "compound",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 2,
+      "inBytes": 60,
+      "outBytes": 1120,
+      "expansion": 18.67,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 55,
+        "obfMs": 53,
+        "ratio": 0.96
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "compound",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 60,
+      "outBytes": 3773,
+      "expansion": 62.88,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 48,
+        "obfMs": 48,
+        "ratio": 1
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "compound",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 2,
+      "inBytes": 60,
+      "outBytes": 3790,
+      "expansion": 63.17,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 50,
+        "obfMs": 48,
+        "ratio": 0.96
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "compound",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 60,
+      "outBytes": 3790,
+      "expansion": 63.17,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 48,
+        "obfMs": 45,
+        "ratio": 0.94
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "math",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 1,
+      "inBytes": 72,
+      "outBytes": 515,
+      "expansion": 7.15,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 42,
+        "obfMs": 41,
+        "ratio": 0.98
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "math",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 2,
+      "inBytes": 72,
+      "outBytes": 938,
+      "expansion": 13.03,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 42,
+        "obfMs": 44,
+        "ratio": 1.05
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "math",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 72,
+      "outBytes": 3697,
+      "expansion": 51.35,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 43,
+        "obfMs": 43,
+        "ratio": 1
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "math",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 3,
+      "inBytes": 72,
+      "outBytes": 3733,
+      "expansion": 51.85,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 47,
+        "obfMs": 46,
+        "ratio": 0.98
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "math",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 4,
+      "inBytes": 72,
+      "outBytes": 3733,
+      "expansion": 51.85,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 42,
+        "obfMs": 50,
+        "ratio": 1.19
       },
       "match": true,
       "error": null,
@@ -1998,17 +1998,17 @@
       "obfOk": true,
       "tObfMs": 1,
       "inBytes": 82,
-      "outBytes": 550,
-      "expansion": 6.71,
+      "outBytes": 444,
+      "expansion": 5.41,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 62,
-        "obfMs": 50,
-        "ratio": 0.81
+        "origMs": 47,
+        "obfMs": 51,
+        "ratio": 1.09
       },
       "match": true,
       "error": null,
@@ -2026,17 +2026,17 @@
       "obfOk": true,
       "tObfMs": 2,
       "inBytes": 82,
-      "outBytes": 942,
-      "expansion": 11.49,
+      "outBytes": 732,
+      "expansion": 8.93,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 49,
-        "obfMs": 75,
-        "ratio": 1.53
+        "origMs": 61,
+        "obfMs": 56,
+        "ratio": 0.92
       },
       "match": true,
       "error": null,
@@ -2052,19 +2052,19 @@
       "preset": "strong",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 5,
+      "tObfMs": 2,
       "inBytes": 82,
-      "outBytes": 5956,
-      "expansion": 72.63,
+      "outBytes": 3333,
+      "expansion": 40.65,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 49,
-        "obfMs": 53,
-        "ratio": 1.08
+        "origMs": 58,
+        "obfMs": 173,
+        "ratio": 2.98
       },
       "match": true,
       "error": null,
@@ -2080,19 +2080,19 @@
       "preset": "extreme",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 5,
+      "tObfMs": 3,
       "inBytes": 82,
-      "outBytes": 6846,
-      "expansion": 83.49,
+      "outBytes": 3333,
+      "expansion": 40.65,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 50,
-        "obfMs": 54,
-        "ratio": 1.08
+        "origMs": 63,
+        "obfMs": 74,
+        "ratio": 1.17
       },
       "match": true,
       "error": null,
@@ -2108,19 +2108,19 @@
       "preset": "maximum",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 5,
+      "tObfMs": 3,
       "inBytes": 82,
-      "outBytes": 7085,
-      "expansion": 86.4,
+      "outBytes": 3333,
+      "expansion": 40.65,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 49,
-        "obfMs": 54,
-        "ratio": 1.1
+        "origMs": 57,
+        "obfMs": 69,
+        "ratio": 1.21
       },
       "match": true,
       "error": null,
@@ -2136,19 +2136,19 @@
       "preset": "fast",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 1,
+      "tObfMs": 2,
       "inBytes": 104,
-      "outBytes": 1523,
-      "expansion": 14.64,
+      "outBytes": 2542,
+      "expansion": 24.44,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 50,
-        "obfMs": 51,
-        "ratio": 1.02
+        "origMs": 54,
+        "obfMs": 60,
+        "ratio": 1.11
       },
       "match": true,
       "error": null,
@@ -2164,19 +2164,19 @@
       "preset": "balanced",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 3,
+      "tObfMs": 4,
       "inBytes": 104,
-      "outBytes": 2267,
-      "expansion": 21.8,
+      "outBytes": 3337,
+      "expansion": 32.09,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 49,
-        "obfMs": 49,
-        "ratio": 1
+        "origMs": 47,
+        "obfMs": 61,
+        "ratio": 1.3
       },
       "match": true,
       "error": null,
@@ -2192,19 +2192,19 @@
       "preset": "strong",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 8,
+      "tObfMs": 4,
       "inBytes": 104,
-      "outBytes": 12551,
-      "expansion": 120.68,
+      "outBytes": 7109,
+      "expansion": 68.36,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 48,
-        "obfMs": 62,
-        "ratio": 1.29
+        "origMs": 44,
+        "obfMs": 52,
+        "ratio": 1.18
       },
       "match": true,
       "error": null,
@@ -2220,19 +2220,19 @@
       "preset": "extreme",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 8,
+      "tObfMs": 4,
       "inBytes": 104,
-      "outBytes": 13847,
-      "expansion": 133.14,
+      "outBytes": 7109,
+      "expansion": 68.36,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 46,
-        "obfMs": 63,
-        "ratio": 1.37
+        "origMs": 43,
+        "obfMs": 46,
+        "ratio": 1.07
       },
       "match": true,
       "error": null,
@@ -2248,19 +2248,299 @@
       "preset": "maximum",
       "seed": 42,
       "obfOk": true,
-      "tObfMs": 7,
+      "tObfMs": 3,
       "inBytes": 104,
-      "outBytes": 13984,
-      "expansion": 134.46,
+      "outBytes": 7109,
+      "expansion": 68.36,
       "syntax": {
         "ok": true
       },
       "ran": {
         "origOk": true,
         "obfOk": true,
-        "origMs": 49,
-        "obfMs": 68,
-        "ratio": 1.39
+        "origMs": 44,
+        "obfMs": 49,
+        "ratio": 1.11
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "long-script",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 49,
+      "inBytes": 21638,
+      "outBytes": 33621,
+      "expansion": 1.55,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 82,
+        "obfMs": 63,
+        "ratio": 0.77
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "long-script",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 258,
+      "inBytes": 21638,
+      "outBytes": 105716,
+      "expansion": 4.89,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 68,
+        "obfMs": 75,
+        "ratio": 1.1
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "long-script",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 199,
+      "inBytes": 21638,
+      "outBytes": 145252,
+      "expansion": 6.71,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 64,
+        "obfMs": 122,
+        "ratio": 1.91
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "long-script",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 246,
+      "inBytes": 21638,
+      "outBytes": 155821,
+      "expansion": 7.2,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 69,
+        "obfMs": 129,
+        "ratio": 1.87
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "long-script",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 215,
+      "inBytes": 21638,
+      "outBytes": 160451,
+      "expansion": 7.42,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 92,
+        "obfMs": 129,
+        "ratio": 1.4
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "many-locals",
+      "preset": "fast",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 9,
+      "inBytes": 3637,
+      "outBytes": 5570,
+      "expansion": 1.53,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 54,
+        "obfMs": 51,
+        "ratio": 0.94
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "many-locals",
+      "preset": "balanced",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 13,
+      "inBytes": 3637,
+      "outBytes": 6642,
+      "expansion": 1.83,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 44,
+        "obfMs": 110,
+        "ratio": 2.5
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "many-locals",
+      "preset": "strong",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 18,
+      "inBytes": 3637,
+      "outBytes": 12102,
+      "expansion": 3.33,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 60,
+        "obfMs": 93,
+        "ratio": 1.55
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "many-locals",
+      "preset": "extreme",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 14,
+      "inBytes": 3637,
+      "outBytes": 12766,
+      "expansion": 3.51,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 81,
+        "obfMs": 79,
+        "ratio": 0.98
+      },
+      "match": true,
+      "error": null,
+      "integrity": {
+        "ok": false,
+        "expected": null,
+        "actual": null,
+        "error": "no integrity header"
+      }
+    },
+    {
+      "case": "many-locals",
+      "preset": "maximum",
+      "seed": 42,
+      "obfOk": true,
+      "tObfMs": 13,
+      "inBytes": 3637,
+      "outBytes": 13210,
+      "expansion": 3.63,
+      "syntax": {
+        "ok": true
+      },
+      "ran": {
+        "origOk": true,
+        "obfOk": true,
+        "origMs": 62,
+        "obfMs": 79,
+        "ratio": 1.27
       },
       "match": true,
       "error": null,

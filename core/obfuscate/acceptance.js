@@ -43,8 +43,13 @@ async function acceptanceTest(opts = {}) {
         const orig = await runLuau(item.source, opts.runTimeout || 3000);
         let recoveredWorks = false;
         if (recovered) {
-          const rec = await runLuau(recovered, opts.runTimeout || 3000);
-          recoveredWorks = !!(rec.ok && normalize(orig.stdout) === normalize(rec.stdout));
+          // "cracked" = the deobfuscator produced NEW source that still behaves
+          // like the original. Returning the input unchanged is not a crack.
+          const changed = recovered.trim() !== obf.output.trim();
+          if (changed) {
+            const rec = await runLuau(recovered, opts.runTimeout || 3000);
+            recoveredWorks = !!(rec.ok && normalize(orig.stdout) === normalize(rec.stdout));
+          }
         }
         if (isVm) {
           vmTotal++;

@@ -3,6 +3,7 @@
 const { EmbedBuilder, MessageFlags } = require('discord.js');
 const store = require('./store');
 const ui = require('./ui');
+const guard = require('./guard');
 
 const COLOR = { info: 0x22d3ee, ok: 0x34d399, warn: 0xf59e0b, bad: 0xef4444, gold: 0xfbbf24 };
 
@@ -60,7 +61,7 @@ function defineCommands() {
     { name: 'balance', description: 'Show your wallet + bank', ...eco, run: (i) => i.reply({ embeds: [new EmbedBuilder().setTitle('💰 Balance').setColor(COLOR.gold).addFields({ name: 'wallet', value: `$${store.getBalance(i.guildId, i.user.id).bal.toLocaleString()}`, inline: true }, { name: 'bank', value: `$${store.getBalance(i.guildId, i.user.id).bank.toLocaleString()}`, inline: true })] }) },
     {
       name: 'daily', description: 'Claim daily reward ($250 + streak bonus)', ...eco,
-      run: async (i) => {
+      run: async (i) => guard.withLock('daily:' + i.guildId + ':' + i.user.id, async () => {
         const e = store.getBalance(i.guildId, i.user.id);
         const now = Date.now();
         if (now - e.lastDaily < 86400000) {
@@ -73,12 +74,13 @@ function defineCommands() {
         const amount = 250 + Math.min(500, (e.streak - 1) * 25);
         e.bal += amount;
         store.saveBalance();
+        guard.audit({ kind: 'econ', action: 'daily', user: i.user.id, guild: i.guildId, amount, streak: e.streak });
         await i.reply(`🎁 daily claimed: **$${amount}** (streak ${e.streak}🔥) — wallet $${e.bal.toLocaleString()}`);
-      },
+      }),
     },
     {
       name: 'work', description: 'Work for money (cooldown 5m)', ...eco,
-      run: async (i) => {
+      run: async (i) => guard.withLock('work:' + i.guildId + ':' + i.user.id, async () => {
         const e = store.getBalance(i.guildId, i.user.id);
         const now = Date.now();
         if (now - e.lastWork < 300000) return i.reply({ content: `⏳ tired — next shift in ${Math.ceil((300000 - (now - e.lastWork)) / 60000)}m`, flags: MessageFlags.Ephemeral });
@@ -87,12 +89,13 @@ function defineCommands() {
         if (hasItem(e, 'fishrod')) amount += 15;
         e.bal += amount;
         store.saveBalance();
+        guard.audit({ kind: 'econ', action: 'work', user: i.user.id, guild: i.guildId, amount });
         await i.reply(`🔧 you deobfuscated a script for a client: **+$${amount}** — wallet $${e.bal.toLocaleString()}`);
-      },
+      }),
     },
     {
       name: 'beg', description: 'Beg for money (cooldown 1m)', ...eco,
-      run: async (i) => {
+      run: async (i) => guard.withLock('beg:' + i.guildId + ':' + i.user.id, async () => {
         const e = store.getBalance(i.guildId, i.user.id);
         const now = Date.now();
         if (now - e.lastBeg < 60000) return i.reply({ content: '⏳ beg again in a minute', flags: MessageFlags.Ephemeral });
@@ -101,12 +104,13 @@ function defineCommands() {
         const amount = 5 + rand(40);
         e.bal += amount;
         store.saveBalance();
+        guard.audit({ kind: 'econ', action: 'beg', user: i.user.id, guild: i.guildId, amount });
         await i.reply(`🤲 someone pitied you: **+$${amount}**`);
-      },
+      }),
     },
     {
       name: 'crime', description: 'Commit a crime (risk it all, cooldown 3m)', ...eco,
-      run: async (i) => {
+      run: async (i) => guard.withLock('crime:' + i.guildId + ':' + i.user.id, async () => {
         const e = store.getBalance(i.guildId, i.user.id);
         const now = Date.now();
         if (now - e.lastCrime < 180000) return i.reply({ content: `⏳ lay low for ${Math.ceil((180000 - (now - e.lastCrime)) / 60000)}m`, flags: MessageFlags.Ephemeral });
@@ -115,18 +119,20 @@ function defineCommands() {
           const loss = Math.min(e.bal, 50 + rand(150));
           e.bal -= loss;
           store.saveBalance();
+          guard.audit({ kind: 'econ', action: 'crime-fail', user: i.user.id, guild: i.guildId, loss });
           return i.reply(`🚔 caught! fined **-$${loss}** — wallet $${e.bal.toLocaleString()}`);
         }
         const gain = 150 + rand(450);
         e.bal += gain;
         store.saveBalance();
+        guard.audit({ kind: 'econ', action: 'crime', user: i.user.id, guild: i.guildId, gain });
         await i.reply(`😈 cracked a moonsec license server: **+$${gain}** — wallet $${e.bal.toLocaleString()}`);
-      },
+      }),
     },
     {
       name: 'rob', description: 'Rob another user (50/50, they can be protected)', ...eco,
       options: [{ name: 'user', type: 6, description: 'victim', required: true }],
-      run: async (i) => {
+      run: async (i) => guard.withLock('rob:' + i.guildId + ':' + i.user.id, async () => {
         const victimId = i.options.getUser('user').id;
         if (victimId === i.user.id) return i.reply({ content: 'robbing yourself is just a withdrawal', flags: MessageFlags.Ephemeral });
         if (victimId === i.client.user.id) return i.reply('😅 I keep my tokens in a vault, nice try');
@@ -139,14 +145,15 @@ function defineCommands() {
         if (hasItem(victim, 'detector')) protect = Math.max(protect, 0.5);
         if (hasItem(victim, 'vault')) protect = Math.max(protect, 0.9);
         store.saveBalance();
-        if (Math.random() < protect) return i.reply(`🛡️ <@${victimId}>'s gear blocked you`);
-        if (Math.random() < 0.5) return i.reply('🚫 failed — ran away with nothing');
+        if (Math.random() < protect) { guard.audit({ kind: 'econ', action: 'rob-blocked', user: i.user.id, guild: i.guildId, victim: victimId }); return i.reply(`🛡️ <@${victimId}>'s gear blocked you`); }
+        if (Math.random() < 0.5) { guard.audit({ kind: 'econ', action: 'rob-fail', user: i.user.id, guild: i.guildId, victim: victimId }); return i.reply('🚫 failed — ran away with nothing'); }
         const steal = Math.min(victim.bal, 20 + rand(180));
         victim.bal -= steal;
         me.bal += steal;
         store.saveBalance();
+        guard.audit({ kind: 'econ', action: 'rob', user: i.user.id, guild: i.guildId, victim: victimId, steal });
         await i.reply(`💸 robbed <@${victimId}> for **$${steal}**`);
-      },
+      }),
     },
     {
       name: 'pay', description: 'Pay another user', ...eco,

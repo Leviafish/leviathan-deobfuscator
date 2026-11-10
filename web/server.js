@@ -10,6 +10,7 @@ const store = require('./store');
 const { getSource } = require('../core/fetchsource');
 const { detect } = require('../core/detect');
 const { fmtBytes } = require('../core/fmt');
+const guard = require('../bot/guard');
 
 const app = express();
 const PORT = parseInt(process.env.WEB_PORT || '', 10) || 3000;
@@ -89,6 +90,26 @@ app.post('/api/detect', upload.single('file'), async (req, res) => {
   res.json({ detected: det, filename, size: Buffer.byteLength(source, 'utf8') });
 });
 
+// Per-IP abuse quotas (the same limits the bot applies per user).
+const ipQuota = new Map();
+function checkIpQuota(ip, kind) {
+  const now = Date.now();
+  const day = Math.floor(now / 86400000);
+  const hour = Math.floor(now / 3600000);
+  let q = ipQuota.get(ip + ':' + kind);
+  if (!q || q.day !== day) q = { day, hour, d: 0, h: 0 };
+  if (q.hour !== hour) { q.hour = hour; q.h = 0; }
+  ipQuota.set(ip + ':' + kind, q);
+  if (q.d >= 120) return { ok: false, reason: 'daily limit reached for this address' };
+  if (q.h >= 40) return { ok: false, reason: 'hourly limit reached for this address' };
+  q.d++; q.h++;
+  if (ipQuota.size > 5000) {
+    const first = ipQuota.keys().next().value;
+    if (first) ipQuota.delete(first);
+  }
+  return { ok: true };
+}
+
 app.post('/api/jobs', upload.single('file'), (req, res) => {
   const extracted = extractSource(req);
   if (!extracted) return res.status(400).json({ error: 'no input (attach a file or send source text)' });
@@ -99,6 +120,8 @@ app.post('/api/jobs', upload.single('file'), (req, res) => {
   if (size > limit) {
     return res.status(413).json({ error: `file too large: ${(size / 1048576).toFixed(2)} MB (limit ${(limit / 1048576).toFixed(0)} MB)` });
   }
+  const q = checkIpQuota(req.ip || 'unknown', 'deobf');
+  if (!q.ok) return res.status(429).json({ error: q.reason });
   let job;
   try {
     job = core.createJob(extracted.source, {
@@ -116,6 +139,29 @@ app.post('/api/jobs', upload.single('file'), (req, res) => {
 // ---- Obfuscate (JS Leviathan, unified) ----
 app.get('/api/obfuscate/presets', (req, res) => {
   res.json({ presets: core.obfuscatePresets || {} });
+});
+
+// /api/obf — one-shot auto mode: strongest preset, random seed, no options needed.
+app.post('/api/obf', upload.single('file'), (req, res) => {
+  const extracted = extractSource(req);
+  if (!extracted) return res.status(400).json({ error: 'no input (attach a file or send source text)' });
+  const limit = core.LIMITS.maxBytes + store.maxBytesForKey(req.get('x-api-key') || '');
+  const size = Buffer.byteLength(extracted.source, 'utf8');
+  if (size > limit) return res.status(413).json({ error: `file too large: ${(size / 1048576).toFixed(2)} MB` });
+  const q = checkIpQuota(req.ip || 'unknown', 'obf');
+  if (!q.ok) return res.status(429).json({ error: q.reason });
+  let r;
+  try {
+    r = core.obfuscate(extracted.source, { preset: 'maximum', seed: undefined });
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  if (!r.ok) return res.status(422).json({ error: r.error, stats: r.stats });
+  res.json({
+    ok: true, output: r.output, stats: r.stats, preset: r.preset,
+    detected: detect(r.output),
+    vm: r.stats.vm,
+  });
 });
 
 app.post('/api/obfuscate', upload.single('file'), (req, res) => {

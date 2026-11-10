@@ -43,6 +43,7 @@
     initReveals();
     initNav();
     initTabs();
+    initModeSwitch();
     initDropzone();
     initRun();
     bindNavCtas();
@@ -149,6 +150,60 @@
     });
   }
 
+  // ---------------------------------------------------------- mode (deobf/obf)
+  const PRESETS = [
+    { id: "maximum", label: "🛡️ Maximum", desc: "program VM · strongest" },
+    { id: "extreme", label: "🛡️ Extreme", desc: "program VM" },
+    { id: "strong", label: "🔒 Strong", desc: "program VM" },
+    { id: "balanced", label: "⚖️ Balanced", desc: "transform tier" },
+    { id: "fast", label: "⚡ Fast", desc: "transform tier" },
+  ];
+
+  function activeMode() {
+    const b = document.querySelector(".mode-btn.active");
+    return b ? b.dataset.mode : "deobf";
+  }
+
+  function setMode(mode) {
+    document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+    const obf = mode === "obf";
+    $("enginePicker").classList.toggle("hidden", obf);
+    $("presetPicker").classList.toggle("hidden", !obf);
+    $("modeHint").textContent = obf
+      ? "protect a clean script · program VM on strong+ · result stays private to you"
+      : "unprotect a script · 22 engines · auto-detection";
+    $("runBtn").querySelector(".run-label").textContent = obf ? "Protect script" : "Run pipeline";
+    $("pasteArea").placeholder = obf ? "-- paste the CLEAN Lua here…" : "-- paste the obfuscated Lua here…";
+    updateRunButton();
+  }
+
+  function initModeSwitch() {
+    document.querySelectorAll(".mode-btn").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+    const chips = $("presetChips");
+    chips.innerHTML = "";
+    PRESETS.forEach((p, i) => {
+      const b = document.createElement("button");
+      b.className = "ep-chip" + (i === 0 ? " active" : "");
+      b.textContent = p.label;
+      b.title = p.desc;
+      b.onclick = () => {
+        chips.querySelectorAll(".ep-chip").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        state.preset = p.id;
+      };
+      chips.appendChild(b);
+    });
+    state.preset = PRESETS[0].id;
+    setMode("deobf");
+  }
+
+  function activePreset() {
+    const b = $("presetChips").querySelector(".ep-chip.active");
+    if (!b) return "maximum";
+    const found = PRESETS.find((p) => b.textContent === p.label);
+    return found ? found.id : "maximum";
+  }
+
   function activeTab() {
     return document.querySelector(".tab.active").dataset.tab;
   }
@@ -207,7 +262,6 @@
     else ready = /^https?:\/\//i.test($("urlInput").value.trim());
     $("runBtn").disabled = !ready;
   }
-
   const STEPS = ["detect", "route", "engine", "polish", "done"];
   const STAGE_MAP = { detect: "detect", luraph: "engine", prometheus: "engine", moonsec: "engine", f77: "engine", luaobfuscator: "engine", moonveil: "engine", generic: "engine" };
 
@@ -242,14 +296,43 @@
     $("progressNote").textContent = "uploading & detecting…";
     $("progressMeta").innerHTML = "";
 
+    const obf = activeMode() === "obf";
     try {
       const fd = new FormData();
-      fd.append("engine", state.engine);
-      fd.append("fast", $("optFast").checked ? "true" : "false");
       const tab = activeTab();
       if (tab === "file") fd.append("file", state.file);
       else if (tab === "paste") fd.append("source", $("pasteArea").value);
       else fd.append("source", (await fetchUrl($("urlInput").value.trim())) || "");
+
+      if (obf) {
+        // obfuscation is synchronous — no job/stream needed
+        fd.append("preset", activePreset());
+        fd.append("download", "true");
+        $("progressNote").textContent = "encrypting program + string pool…";
+        const res = await fetch("/api/obfuscate", { method: "POST", body: fd });
+        if (res.ok && res.headers.get("content-type")?.includes("text/plain")) {
+          const text = await res.text();
+          renderObfResult(text);
+          badge("done", "ok");
+          setStepper("done", 100);
+          $("progressNote").textContent = "protected — program VM (" + activePreset() + ")";
+          resetRunBtn();
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "obfuscation failed");
+        renderObfResult(data.output || "");
+        badge("done", "ok");
+        setStepper("done", 100);
+        const st = data.stats || {};
+        $("progressNote").textContent = "protected · " + (st.vm || "transform") + " · " + (st.outputBytes || 0) + " bytes";
+        $("progressMeta").innerHTML = st.integrity ? "<code>integrity " + st.integrity + "</code>" : "";
+        resetRunBtn();
+        return;
+      }
+
+      fd.append("engine", state.engine);
+      fd.append("fast", $("optFast").checked ? "true" : "false");
 
       const res = await fetch("/api/jobs", { method: "POST", body: fd });
       const data = await res.json();
@@ -261,6 +344,15 @@
       $("progressNote").textContent = err.message;
       resetRunBtn();
     }
+  }
+
+  function renderObfResult(text) {
+    $("resultCard").classList.remove("hidden");
+    $("resTitle").textContent = "Protected script";
+    $("codeView").querySelector("code").textContent = text;
+    $("resFoot").textContent = text.split("\n").length + " lines · " + (new Blob([text]).size / 1024).toFixed(1) + " KB · program VM";
+    $("btnDownload").href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    $("btnDownload").setAttribute("download", "obfuscated.lua");
   }
 
   async function fetchUrl(url) {

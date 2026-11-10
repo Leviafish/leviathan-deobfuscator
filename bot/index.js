@@ -50,6 +50,7 @@ const ui = require('./ui');
 const mod = require('./mod');
 const fun = require('./fun');
 const store = require('./store');
+const guard = require('./guard');
 
 function fail(message, hint) {
   bootState.phase = 'crashed';
@@ -169,6 +170,19 @@ function canUse(userId) {
   const last = cooldowns.get(userId) || 0;
   const left = last + COOLDOWN_MS - Date.now();
   if (left > 0) return { ok: false, left };
+  return { ok: true };
+}
+
+// Abuse protection: per-user hourly/daily caps on the heavy jobs (deobf + obf).
+// Owners are exempt. The quota is checked before the job starts and bumped after,
+// so a spammy client cannot burn the whole worker pool.
+function jobQuota(userId, kind) {
+  if (OWNER_IDS.has(userId)) return { ok: true };
+  const q = guard.checkQuota(userId, kind, { maxHour: 15, maxDay: 60 });
+  if (!q.ok) {
+    guard.audit({ kind: 'abuse', action: 'quota', user: userId, job: kind, reason: q.reason });
+    return { ok: false, reason: q.reason, resetIn: q.resetIn };
+  }
   return { ok: true };
 }
 
@@ -468,21 +482,7 @@ function enginesEmbed(client) {
 }
 
 function statusEmbed(client) {
-  const s = core.stats();
-  const mem = process.memoryUsage();
-  return ui.brandEmbed(client, '📊 Live status', ui.COLORS.info).addFields(
-    { name: '⚙️ heavy queue', value: 'depth ' + s.heavy.depth + ' · done ' + s.heavy.done + ' · failed ' + s.heavy.failed, inline: true },
-    { name: '⚡ fast queue', value: 'depth ' + s.fast.depth + ' · done ' + s.fast.done + ' · failed ' + s.fast.failed, inline: true },
-    { name: '🚀 running now', value: String(s.active), inline: true },
-    { name: '📦 jobs (session)', value: String(s.total), inline: true },
-    { name: '🧩 engines', value: s.engines.length + ' (' + s.engines.filter((e) => e.heavy).length + ' heavy)', inline: true },
-    { name: '⏳ uptime', value: ui.fmtDur(process.uptime() * 1000), inline: true },
-    { name: '🧠 memory', value: fmtBytes(mem.rss) + ' rss · ' + fmtBytes(mem.heapUsed) + ' heap', inline: true },
-    { name: '🏓 gateway ping', value: client.ws && client.ws.ping >= 0 ? Math.round(client.ws.ping) + 'ms' : '—', inline: true },
-    { name: '🏰 servers', value: String(client.guilds ? client.guilds.cache.size : 0), inline: true },
-    { name: '⏱️ default job timeout', value: Math.round(s.limits.jobTimeoutMs / 60000) + ' min (`timeout:` option overrides)', inline: true },
-    { name: '📦 max input size', value: fmtBytes(s.limits.maxBytes), inline: true }
-  );
+  return panelInfoEmbed(client, 'status');
 }
 
 function detectReportEmbed(client, input, det) {
@@ -563,14 +563,23 @@ function helpEmbed(client) {
       {
         name: '🛡️ Obfuscation (protect clean code)',
         value: [
-          '`/obfuscate` file: or url: — protect a **clean** Lua/Luau script with Leviathan (JS)',
-          '`preset:` fast / balanced / strong (default) / extreme / maximum · `seed:` number for reproducible builds · `name:` custom output',
+          '`/obf` file: or url: — **auto**: strongest level (`maximum`) + random seed, nothing else to set — the result stays **private**',
+          '`/obfuscate` — manual: `preset:` fast/balanced/strong/extreme/maximum · `seed:` reproducible build · `name:` custom output',
           '`strong`+ = **program VM** — the whole program is encrypted into one blob and run through `loadstring`; static analysis finds nothing and our own deobfuscator cannot rebuild it',
-          'Plus: pooled string VM, secret blending (strip the secret and the script breaks), pool checksum, anti-hook/anti-debug',
+          'Plus: pooled string VM (long strings split into parts), secret blending (strip the secret and the script breaks), opcode-keyed cipher, pool checksum, anti-hook/anti-debug, randomized traps, junk code',
           'Output carries no fingerprint comments — only the brand line',
           'Verified by the correctness harness (240/240 syntax + run + stdout-identical) and the acceptance gate (48/48 VM builds neutralised)',
           'Returns an `.obfuscated.lua` file — obfuscate → `/detect` self-checks it → `/deobfuscate engine: leviathan` (transform tier) recovers it',
           'Same bot, same `.env`, same token as deobfuscation — no second bot to run.',
+        ].join('\n'),
+      },
+      {
+        name: '🛡️ Panel & audit',
+        value: [
+          '`/panel` — the control center: deobf · obf · detect · beautify · correct · engines · status · history · commands · audit',
+          '`/commands` — every command grouped',
+          '`/audit` — owner-only trail of jobs, moderation, economy and abuse events (`data/audit.log`)',
+          'All results are ephemeral — nothing protected lands in a public channel',
         ].join('\n'),
       },
       { name: '💡 Tips', value: 'Send an obfuscated `.lua` file in chat and I deobfuscate it automatically.\nTo *protect* clean code, use `/obfuscate` — auto-send always deobfuscates.' },
@@ -596,37 +605,125 @@ function helpEmbed(client) {
 
 function panelEmbed(client) {
   const s = core.stats();
+  const mem = process.memoryUsage();
   return ui.brandEmbed(client, '🛰️ Leviathan Control Center', ui.COLORS.ok)
     .setDescription(
       [
-        '**One bot, both directions.**',
-        'Drop an obfuscated `.lua` file anywhere in chat and I auto-deobfuscate it — or press a button below.',
+        '**One bot, both directions — deobfuscate *and* obfuscate.**',
+        'Drop a `.lua` file in chat and it is deobfuscated automatically; use the buttons for everything else.',
         '',
-        ui.EMOJI.deobfuscate + ' **Deobfuscate** — paste a URL in the popup, engine auto-detected',
-        (ui.EMOJI.obfuscate || '🛡️') + ' **Obfuscate** — paste a clean-script URL, Leviathan (JS) protects it · preset `strong` by default',
-        ui.EMOJI.detect + ' **Detect** — fingerprint the obfuscator in seconds',
-        ui.EMOJI.beautify + ' **Beautify** — turn any script into readable code',
-        ui.EMOJI.correct + ' **Correct** — syntax check + auto-repair, fixed source + report',
-        ui.EMOJI.engines + ' **Engines** — ' + s.engines.length + ' engines loaded, auto-routing',
-        ui.EMOJI.status + ' **Status** — live queues, memory, ping',
-        ui.EMOJI.help + ' **Help** — every command explained',
+        '🧬 **Deobfuscate** — URL in the popup · engine auto-detected · 22 engines',
+        '🛡️ **Obfuscate** — clean script → Leviathan (JS) · program VM on `strong`+ · result stays **private**',
+        '🔍 **Detect** — fingerprint the obfuscator + confidence',
+        '🧹 **Beautify** — any script → readable code',
+        '🩺 **Correct** — syntax check + auto-repair with a report',
       ].join('\n')
     )
     .addFields(
-      { name: '📊 queues', value: 'heavy ' + s.heavy.depth + ' · fast ' + s.fast.depth + ' · running ' + s.active, inline: true },
+      { name: '🧬 deobf tier', value: '`transform` (fast/balanced)\n`program-VM` (strong+)', inline: true },
+      { name: '🛡️ protection', value: 'string VM · secret blending\nopcode-keyed cipher · checksum', inline: true },
+      { name: '🧩 engines', value: String(s.engines.length) + ' loaded\n' + s.engines.filter((e) => e.heavy).length + ' heavy lane', inline: true },
+      { name: '📊 queues', value: 'heavy ' + s.heavy.depth + ' · fast ' + s.fast.depth + '\nrunning ' + s.active, inline: true },
       { name: '📦 jobs', value: String(s.total) + ' this session', inline: true },
-      { name: '⏳ uptime', value: ui.fmtDur(process.uptime() * 1000), inline: true }
+      { name: '⏳ uptime / mem', value: ui.fmtDur(process.uptime() * 1000) + '\n' + fmtBytes(mem.rss) + ' rss', inline: true }
+    );
+}
+
+// Panel info pages (the select menu)
+function commandsEmbed(client) {
+  const groups = [
+    ['🧬 Deobfuscation', '/deobfuscate /detect /getsource /beautify /correct /strings /duel /history /job /engines /status'],
+    ['🛡️ Obfuscation', '/obf (auto) /obfuscate (preset/seed)'],
+    ['🛡️ Panel & info', '/panel /commands /help /botinfo /audit (owner) /invite'],
+    ['🛡️ Moderation', '/modsetup /ban /kick /mute /unmute /unban /warn /warnings /clearwarnings /clear /slowmode /lock /unlock /modreport /pending /automod /badword'],
+    ['💰 Economy', '/balance /daily /work /beg /crime /rob /pay /deposit /withdraw /shop /buy /inventory'],
+    ['🎲 Games', '/gamble /coinflip /dice /slots /roulette /lottery /blackjack /highlow /roll /choose'],
+    ['🎉 Fun', '/8ball /rps /ship /rate /joke /trivia /say /reverse /hack /poll /remind /timer'],
+    ['🔧 Utility', '/ping /serverinfo /userinfo /avatar /servericon /uptime /stats'],
+  ];
+  return ui.brandEmbed(client, '📋 All commands (' + ALL_COMMANDS.length + ')', ui.COLORS.info)
+    .addFields(groups.map(([name, value]) => ({ name, value: '`' + value + '`' })));
+}
+
+function panelInfoEmbed(client, kind) {
+  const s = core.stats();
+  const mem = process.memoryUsage();
+  if (kind === 'protection') {
+    return ui.brandEmbed(client, '🛡️ Protection layers', ui.COLORS.info).setDescription(
+      [
+        '**Program-VM tier** (`strong` / `extreme` / `maximum`)',
+        'The whole program — secret anchor + string pool + transformed code — is encrypted into **one base64 blob** and executed through `loadstring`. A static analyser sees a blob and a loader: no statements, no strings, no control flow.',
+        '',
+        '**Transform tier** (`fast` / `balanced`)',
+        'Visible statements + pooled string VM. Fast, still unreadable, but a dedicated engine can recover it.',
+        '',
+        '**Always on (strong+)**',
+        '• pooled string VM — long strings split into 2–6 parts',
+        '• secret blending — the secret is woven into the code\'s own constants (strip it → the script breaks)',
+        '• opcode-keyed cipher — the variant is not a fixed 0/1/2',
+        '• runtime pool checksum + length check — patching the blob trips the trap',
+        '• anti-hook — native identity + `debug.sethook` probe, inside the cipher block',
+        '• randomized traps — `error(<secret>)` / `while true do end` / silent `return`',
+        '',
+        '**Verified:** harness 240/240 (syntax + run + stdout-identical) · acceptance 48/48 VM builds neutralised by our own deobfuscator.',
+      ].join('\n')
+    ).addFields(
+      { name: '🔑 anchor', value: 'one file-scope local', inline: true },
+      { name: '⏱️ build time', value: '~1–5 ms / file', inline: true },
+      { name: '📦 output', value: '~2–3× input (VM: ~1.3×)', inline: true }
+    );
+  }
+  if (kind === 'engines') {
+    const rows = s.engines.map((e) => (e.heavy ? '⚙️' : '⚡') + ' `' + e.id + '` — ' + e.label).join('\n');
+    return ui.brandEmbed(client, '🧩 Engine bay (' + s.engines.length + ')', ui.COLORS.info)
+      .setDescription(rows.slice(0, 1900))
+      .addFields({ name: '⚡ fast lane', value: String(s.engines.filter((e) => !e.heavy).length) + ' engines', inline: true },
+        { name: '⚙️ heavy lane', value: String(s.engines.filter((e) => e.heavy).length) + ' engines', inline: true });
+  }
+  if (kind === 'guide') {
+    return ui.brandEmbed(client, '🎯 Engine guide', ui.COLORS.info).setDescription(
+      [
+        '| protection | pick |',
+        '|---|---|',
+        '| Luraph v14/v15 | `/deobfuscate engine: luraph15` (trace) or `luraph` |',
+        '| Prometheus | `engine: prometheus` |',
+        '| MoonSec V3 | `engine: moonsec` |',
+        '| 77fuscator | `engine: f77` |',
+        '| luaobfuscator.com | `engine: luaobfuscator` |',
+        '| Ironveil / Clyde / Goofyfuscator | `engine: ironveil` / `clyde` / `goofyscator` |',
+        '| LUAST / Hercules / IronBrew2 | `engine: luast` / `hercules` / `ironbrew2` |',
+        '| Leviathan (ours) | `engine: leviathan` — transform tier only |',
+        '| unknown | leave `engine: auto` |',
+        '',
+        '`fast: true` = trace only (quick preview). `timeout:` = minutes for the heavy engines.',
+      ].join('\n')
+    );
+  }
+  // status
+  return ui.brandEmbed(client, '📊 Live status', ui.COLORS.info)
+    .addFields(
+      { name: '⚙️ heavy queue', value: 'depth ' + s.heavy.depth + ' · done ' + s.heavy.done + ' · failed ' + s.heavy.failed, inline: true },
+      { name: '⚡ fast queue', value: 'depth ' + s.fast.depth + ' · done ' + s.fast.done + ' · failed ' + s.fast.failed, inline: true },
+      { name: '🚀 running', value: String(s.active), inline: true },
+      { name: '📦 jobs (session)', value: String(s.total), inline: true },
+      { name: '⏳ uptime', value: ui.fmtDur(process.uptime() * 1000), inline: true },
+      { name: '🧠 memory', value: fmtBytes(mem.rss) + ' rss · ' + fmtBytes(mem.heapUsed) + ' heap', inline: true },
+      { name: '📥 max input', value: fmtBytes(s.limits.maxBytes), inline: true },
+      { name: '⏱️ job timeout', value: Math.round(s.limits.jobTimeoutMs / 60000) + ' min', inline: true },
+      { name: '🧩 engines', value: String(s.engines.length), inline: true }
     );
 }
 
 async function sendPanel(interaction) {
   await interaction.reply({ embeds: [panelEmbed(interaction.client)], components: ui.panelRows() }).catch(() => {});
 }
-
 function deobfModal() {
   return new ModalBuilder().setCustomId('pmodal:deobf').setTitle('🧬 Deobfuscate from URL').addComponents(
     new ActionRowBuilder().addComponents(
       new TextInputBuilder().setCustomId('pm_url').setLabel('script URL (raw link works best)').setStyle(TextInputStyle.Short).setRequired(true).setPlaceholder('https://…')
+    ),
+    new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('pm_engine').setLabel('engine (auto / luraph15 / prometheus / moonsec / leviathan…)').setStyle(TextInputStyle.Short).setRequired(false).setPlaceholder('auto')
     ),
     new ActionRowBuilder().addComponents(
       new TextInputBuilder().setCustomId('pm_name').setLabel('output file name (optional)').setStyle(TextInputStyle.Short).setRequired(false).setPlaceholder('my script')
@@ -640,7 +737,7 @@ function obfuscateModal() {
       new TextInputBuilder().setCustomId('pm_url').setLabel('clean script URL (raw link works best)').setStyle(TextInputStyle.Short).setRequired(true).setPlaceholder('https://…')
     ),
     new ActionRowBuilder().addComponents(
-      new TextInputBuilder().setCustomId('pm_preset').setLabel('preset (strong / balanced / fast / extreme / maximum)').setStyle(TextInputStyle.Short).setRequired(false).setPlaceholder('strong')
+      new TextInputBuilder().setCustomId('pm_preset').setLabel('preset (fast / balanced / strong / extreme / maximum)').setStyle(TextInputStyle.Short).setRequired(false).setPlaceholder('maximum')
     ),
     new ActionRowBuilder().addComponents(
       new TextInputBuilder().setCustomId('pm_name').setLabel('output file name (optional)').setStyle(TextInputStyle.Short).setRequired(false).setPlaceholder('my script')
@@ -700,7 +797,44 @@ async function handlePanelButton(interaction) {
     return true;
   }
   if (action === 'status') {
-    await interaction.reply({ embeds: [statusEmbed(interaction.client)], flags: MessageFlags.Ephemeral }).catch(() => {});
+    await interaction.reply({ embeds: [panelInfoEmbed(interaction.client, 'status')], flags: MessageFlags.Ephemeral }).catch(() => {});
+    return true;
+  }
+  if (action === 'history') {
+    const hist = core.listHistory(10);
+    const rows = hist.length ? hist.map((h) => {
+      const icon = h.status === 'done' ? '✅' : h.status === 'failed' ? '❌' : h.status === 'running' ? '⏳' : '📋';
+      return icon + ' `' + String(h.id).slice(0, 8) + '` · ' + h.status + (h.usedEngine ? ' · `' + h.usedEngine + '`' : '') + ' · ' + fmtBytes(h.sourceSize || 0) + (h.durationMs ? ' · ' + ui.fmtDur(h.durationMs) : '');
+    }).join('\n') : 'no jobs yet this session';
+    const em = ui.brandEmbed(interaction.client, '📜 Recent jobs', ui.COLORS.info).setDescription(rows.slice(0, 1800));
+    await interaction.reply({ embeds: [em], flags: MessageFlags.Ephemeral }).catch(() => {});
+    return true;
+  }
+  if (action === 'commands') {
+    await interaction.reply({ embeds: [commandsEmbed(interaction.client)], flags: MessageFlags.Ephemeral }).catch(() => {});
+    return true;
+  }
+  if (action === 'audit') {
+    if (!OWNER_IDS.has(interaction.user.id)) {
+      await interaction.reply({ content: 'owner only', flags: MessageFlags.Ephemeral }).catch(() => {});
+      return true;
+    }
+    const entries = guard.readAudit(15);
+    const rows = entries.length ? entries.map((e) => {
+      const t = new Date(e.ts).toISOString().slice(11, 19);
+      const who = e.user || e.mod || e.by || '?';
+      return '`' + t + '` ' + String(e.kind || '') + ' · ' + String(who).slice(0, 12) + ' · ' + [e.action, e.job || '', e.reason || ''].filter(Boolean).join(' · ').slice(0, 80);
+    }).join('\n') : 'audit log is empty';
+    const em = ui.brandEmbed(interaction.client, '🛡️ Audit trail (last ' + entries.length + ')', ui.COLORS.info).setDescription(rows.slice(0, 1800));
+    await interaction.reply({ embeds: [em], flags: MessageFlags.Ephemeral }).catch(() => {});
+    return true;
+  }
+  if (action === 'invite') {
+    const cid = interaction.client.user ? interaction.client.user.id : '000';
+    await interaction.reply({
+      content: '[\u{1F517} Invite Leviathan](https://discord.com/oauth2/authorize?client_id=' + cid + '&permissions=1099780063422&scope=bot%20applications.commands)',
+      flags: MessageFlags.Ephemeral,
+    }).catch(() => {});
     return true;
   }
   if (action === 'help') {
@@ -714,16 +848,30 @@ async function handlePanelButton(interaction) {
   return false;
 }
 
+// panel info select menu
+async function handlePanelSelect(interaction) {
+  if (!interaction.customId || interaction.customId !== 'panel:info') return false;
+  const kind = (interaction.values && interaction.values[0]) || 'status';
+  await interaction.update({ embeds: [panelInfoEmbed(interaction.client, kind)], components: ui.panelRows() }).catch(() => {});
+  return true;
+}
+
 async function handlePanelModal(interaction) {
   const action = String(interaction.customId || '').split(':')[1];
   if (action !== 'deobf' && action !== 'detect' && action !== 'beautify' && action !== 'obfuscate' && action !== 'correct') return;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const url = String(interaction.fields.getTextInputValue('pm_url') || '').trim();
   const name = action === 'deobf' || action === 'obfuscate' ? String(interaction.fields.getTextInputValue('pm_name') || '').trim() : '';
-  const presetRaw = action === 'obfuscate' ? String(interaction.fields.getTextInputValue('pm_preset') || 'strong').trim().toLowerCase() : null;
+  const presetRaw = action === 'obfuscate' ? String(interaction.fields.getTextInputValue('pm_preset') || 'maximum').trim().toLowerCase() : null;
+  const engineRaw = action === 'deobf' ? String(interaction.fields.getTextInputValue('pm_engine') || 'auto').trim().toLowerCase() : null;
   const gate = canUse(interaction.user.id);
   if (!gate.ok) {
     await interaction.editReply('⏳ cooldown — wait **' + Math.ceil(gate.left / 1000) + 's** between jobs.');
+    return;
+  }
+  const quota = jobQuota(interaction.user.id, action === 'obfuscate' ? 'obf' : 'deobf');
+  if (!quota.ok) {
+    await interaction.editReply('🚦 ' + quota.reason + ' — try again in ' + Math.ceil((quota.resetIn || 0) / 60000) + 'm');
     return;
   }
   const input = await fetchInput(null, url);
@@ -732,9 +880,11 @@ async function handlePanelModal(interaction) {
     return;
   }
   cooldowns.set(interaction.user.id, Date.now());
+  guard.bumpQuota(interaction.user.id, action === 'obfuscate' ? 'obf' : 'deobf');
+  guard.audit({ kind: 'job', action: 'panel-' + action, user: interaction.user.id, guild: interaction.guildId, bytes: input.source.length });
   if (input.note) await interaction.followUp({ content: 'ℹ️ ' + input.note, flags: MessageFlags.Ephemeral }).catch(() => {});
   if (action === 'obfuscate') {
-    const preset = ['fast', 'balanced', 'strong', 'extreme', 'maximum'].includes(presetRaw) ? presetRaw : 'strong';
+    const preset = ['fast', 'balanced', 'strong', 'extreme', 'maximum'].includes(presetRaw) ? presetRaw : 'maximum';
     const t0 = Date.now();
     let r;
     try { r = core.obfuscate(input.source, { preset }); } catch (e) { await interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); return; }
@@ -751,12 +901,12 @@ async function handlePanelModal(interaction) {
     const em = ui.brandEmbed(interaction.client, '🛡️ Leviathan obfuscated', ui.COLORS.ok).addFields(
       { name: '📥 input', value: '`' + input.filename + '` · ' + fmtBytes(input.source.length), inline: true },
       { name: '📤 output', value: fmtBytes(Buffer.byteLength(r.output, 'utf8')), inline: true },
-      { name: '⚙️ preset', value: '`' + preset + '`', inline: true },
+      { name: '⚙️ preset', value: '`' + preset + '` · ' + (r.stats.vm === 'program-vm' ? 'VM' : 'transform'), inline: true },
       { name: '🎯 self-detect', value: det.engine ? '`' + det.engine + '` ' + Math.round(det.confidence * 100) + '%' : 'unknown', inline: true },
       { name: '⏱️ time', value: ui.fmtDur(Date.now() - t0), inline: true }
     );
     if (syntaxNote) em.addFields({ name: '⚠️ note', value: syntaxNote.trim() });
-    await interaction.editReply({ embeds: [em], files });
+    await interaction.editReply({ embeds: [em], files, flags: MessageFlags.Ephemeral });
     return;
   }
   if (action === 'detect') {
@@ -784,7 +934,50 @@ async function handlePanelModal(interaction) {
     await runCorrectFlow(interaction, input, null);
     return;
   }
-  await runDeobfuscate(interaction, input.source, input.filename, 'auto', false, name || undefined, null);
+  await runDeobfuscate(interaction, input.source, input.filename,
+    engineRaw && core.engines[engineRaw] ? engineRaw : 'auto', false, name || undefined, null);
+}
+
+// Shared obfuscation flow — used by /obfuscate (manual options) and /obf (auto).
+async function doObfuscate(interaction, opts) {
+  const preset = opts.preset || 'strong';
+  const seed = opts.seed;
+  const outName = opts.outName;
+  const gate = canUse(interaction.user.id);
+  if (!gate.ok) return interaction.editReply('⏳ cooldown — wait **' + Math.ceil(gate.left / 1000) + 's** between jobs.');
+  const quota = jobQuota(interaction.user.id, 'obf');
+  if (!quota.ok) return interaction.editReply('🚦 ' + quota.reason + ' — try again in ' + Math.ceil((quota.resetIn || 0) / 60000) + 'm');
+  const input = await fetchInput(interaction.options.getAttachment('file'), interaction.options.getString('url'));
+  if (input.error) return interaction.editReply('⚠️ ' + input.error);
+  cooldowns.set(interaction.user.id, Date.now());
+  guard.bumpQuota(interaction.user.id, 'obf');
+  const t0 = Date.now();
+  let r;
+  try { r = core.obfuscate(input.source, { preset, seed: seed === null || seed === undefined ? undefined : seed }); }
+  catch (e) { return interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); }
+  if (!r.ok) return interaction.editReply('⚠️ obfuscation failed: `' + String(r.error).slice(0, 180) + '`');
+  // syntax check (advisory, does not block)
+  let syntaxNote = '';
+  try {
+    const { syntaxCheck } = require('../core/syntaxcheck');
+    const sc = await syntaxCheck(r.output, 20000);
+    if (sc && !sc.ok) syntaxNote = '\n⚠️ syntax warning: `' + String(sc.error).slice(0, 120) + '`';
+  } catch {}
+  const base = (outName || input.filename.replace(/\.(lua|luau|txt)$/i, '') || 'obfuscated').replace(/[^\w.-]/g, '_').slice(0, 60) || 'obfuscated';
+  const files = [new AttachmentBuilder(Buffer.from(r.output, 'utf8'), { name: base.endsWith('.lua') ? base : base + '.lua' })];
+  const det = core.detect(r.output);
+  const vmNote = r.stats.vm === 'program-vm' ? ' · VM' : '';
+  const em = ui.brandEmbed(interaction.client, '🛡️ Leviathan obfuscated', ui.COLORS.ok).addFields(
+    { name: '📥 input', value: '`' + input.filename + '` · ' + fmtBytes(input.source.length), inline: true },
+    { name: '📤 output', value: fmtBytes(Buffer.byteLength(r.output, 'utf8')) + ' · ×' + (Buffer.byteLength(r.output, 'utf8') / Math.max(1, input.source.length)).toFixed(1), inline: true },
+    { name: '⚙️ preset', value: '`' + preset + '`' + vmNote + ' · seed ' + (seed === null || seed === undefined ? 'random' : '`' + seed + '`'), inline: true },
+    { name: '🎯 self-detect', value: det.engine ? '`' + det.engine + '` ' + Math.round(det.confidence * 100) + '%' : 'unknown', inline: true },
+    { name: '⏱️ time', value: ui.fmtDur(Date.now() - t0), inline: true }
+  );
+  if (syntaxNote) em.addFields({ name: '⚠️ note', value: syntaxNote.trim() });
+  // the protected script is private: only the requester sees it (like deobfuscate)
+  guard.audit({ kind: 'job', action: 'obfuscate', user: interaction.user.id, guild: interaction.guildId, preset, bytes: r.output.length, vm: r.stats.vm });
+  return interaction.editReply({ embeds: [em], files, flags: MessageFlags.Ephemeral });
 }
 
 const DEOBF_COMMANDS = [
@@ -810,12 +1003,19 @@ const DEOBF_COMMANDS = [
         await interaction.editReply('⏳ cooldown — wait **' + Math.ceil(gate.left / 1000) + 's** between jobs.');
         return;
       }
+      const quota = jobQuota(interaction.user.id, 'deobf');
+      if (!quota.ok) {
+        await interaction.editReply('🚦 ' + quota.reason + ' — try again in ' + Math.ceil((quota.resetIn || 0) / 60000) + 'm');
+        return;
+      }
       const input = await fetchInput(interaction.options.getAttachment('file'), interaction.options.getString('url'));
       if (input.error) {
         await interaction.editReply('⚠️ ' + input.error);
         return;
       }
       cooldowns.set(interaction.user.id, Date.now());
+      guard.bumpQuota(interaction.user.id, 'deobf');
+      guard.audit({ kind: 'job', action: 'deobfuscate', user: interaction.user.id, guild: interaction.guildId, engine, bytes: input.source.length });
       if (input.note) await interaction.followUp({ content: 'ℹ️ ' + input.note, flags: MessageFlags.Ephemeral }).catch(() => {});
       await runDeobfuscate(interaction, input.source, input.filename, engine, fast, outName, timeoutMin);
     },
@@ -831,39 +1031,24 @@ const DEOBF_COMMANDS = [
       { name: 'name', description: '🏷️ custom output file name (without .lua)', type: 3, required: false },
     ],
     run: async (interaction) => {
-      await interaction.deferReply();
-      const gate = canUse(interaction.user.id);
-      if (!gate.ok) return interaction.editReply('⏳ cooldown — wait **' + Math.ceil(gate.left / 1000) + 's** between jobs.');
-      const input = await fetchInput(interaction.options.getAttachment('file'), interaction.options.getString('url'));
-      if (input.error) return interaction.editReply('⚠️ ' + input.error);
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const preset = interaction.options.getString('preset') || 'strong';
       const seed = interaction.options.getInteger('seed');
       const outName = interaction.options.getString('name');
-      cooldowns.set(interaction.user.id, Date.now());
-      const t0 = Date.now();
-      let r;
-      try { r = core.obfuscate(input.source, { preset, seed: seed === null || seed === undefined ? undefined : seed }); }
-      catch (e) { return interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); }
-      if (!r.ok) return interaction.editReply('⚠️ obfuscation failed: `' + String(r.error).slice(0, 180) + '`');
-      // syntax check (advisory, does not block)
-      let syntaxNote = '';
-      try {
-        const { syntaxCheck } = require('../core/syntaxcheck');
-        const sc = await syntaxCheck(r.output, 20000);
-        if (sc && !sc.ok) syntaxNote = '\n⚠️ syntax warning: `' + String(sc.error).slice(0, 120) + '`';
-      } catch {}
-      const base = (outName || input.filename.replace(/\.(lua|luau|txt)$/i, '') || 'obfuscated').replace(/[^\w.-]/g, '_').slice(0, 60) || 'obfuscated';
-      const files = [new AttachmentBuilder(Buffer.from(r.output, 'utf8'), { name: base.endsWith('.lua') ? base : base + '.lua' })];
-      const det = core.detect(r.output);
-      const em = ui.brandEmbed(interaction.client, '🛡️ Leviathan obfuscated', ui.COLORS.ok).addFields(
-        { name: '📥 input', value: '`' + input.filename + '` · ' + fmtBytes(input.source.length), inline: true },
-        { name: '📤 output', value: fmtBytes(Buffer.byteLength(r.output, 'utf8')) + ' · ×' + (Buffer.byteLength(r.output, 'utf8') / Math.max(1, input.source.length)).toFixed(1), inline: true },
-        { name: '⚙️ preset', value: '`' + preset + '` · seed ' + (seed === null ? 'random' : '`' + seed + '`'), inline: true },
-        { name: '🎯 self-detect', value: det.engine ? '`' + det.engine + '` ' + Math.round(det.confidence * 100) + '%' : 'unknown', inline: true },
-        { name: '⏱️ time', value: ui.fmtDur(Date.now() - t0), inline: true }
-      );
-      if (syntaxNote) em.addFields({ name: '⚠️ note', value: syntaxNote.trim() });
-      await interaction.editReply({ embeds: [em], files });
+      await doObfuscate(interaction, { preset, seed, outName });
+    },
+  },
+  {
+    name: 'obf',
+    description: '🛡️ Obfuscate a clean script — auto (strongest level, random seed)',
+    options: [
+      { name: 'file', description: '📁 the clean .lua/.luau/.txt file', type: 11, required: false },
+      { name: 'url', description: '🔗 or a link to the clean script', type: 3, required: false },
+    ],
+    run: async (interaction) => {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      // auto: highest protection level, fresh random seed every time
+      await doObfuscate(interaction, { preset: 'maximum', seed: undefined, outName: undefined });
     },
   },
   {
@@ -1104,6 +1289,13 @@ const DEOBF_COMMANDS = [
     },
   },
   {
+    name: 'commands',
+    description: '📋 List every command by group',
+    run: async (interaction) => {
+      await interaction.reply({ embeds: [commandsEmbed(interaction.client)], flags: MessageFlags.Ephemeral });
+    },
+  },
+  {
     name: 'invite',
     description: '🔗 Get the correct invite link (commands show up after re-invite)',
     run: async (interaction) => {
@@ -1131,14 +1323,17 @@ const DEOBF_COMMANDS = [
       const cid = interaction.client.user.id;
       const url = 'https://discord.com/api/oauth2/authorize?client_id=' + cid + '&permissions=1099780063422&scope=bot%20applications.commands';
       const em = ui.brandEmbed(interaction.client, '🤖 Leviathan', ui.COLORS.info)
-        .setDescription('One bot, both directions — deobfuscate **and** obfuscate (Discord bot + web studio + panel)')
+        .setDescription('One bot, both directions — **deobfuscate** (22 engines) and **obfuscate** (Leviathan JS, program VM). Discord + web studio + CLI, one core.')
         .addFields(
           { name: '🧩 engines', value: String(s.engines.length), inline: true },
           { name: '💬 commands', value: String(ALL_COMMANDS.length), inline: true },
           { name: '📦 jobs (session)', value: String(s.total), inline: true },
           { name: '⏳ uptime', value: ui.fmtDur(process.uptime() * 1000), inline: true },
           { name: '🧠 memory', value: fmtBytes(mem.rss) + ' rss', inline: true },
-          { name: '🏰 servers', value: String(interaction.client.guilds.cache.size), inline: true }
+          { name: '🏰 servers', value: String(interaction.client.guilds.cache.size), inline: true },
+          { name: '🛡️ obfuscator', value: 'Leviathan JS · VM tier on `strong`+', inline: true },
+          { name: '🔒 privacy', value: 'all results ephemeral', inline: true },
+          { name: '🛡️ protection', value: 'string VM · blending · anti-tamper', inline: true }
         );
       const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('Invite me').setURL(url).setStyle(ButtonStyle.Link));
       await interaction.reply({ embeds: [em], components: [row, ...ui.panelRows()] });
@@ -1262,6 +1457,28 @@ const DEOBF_COMMANDS = [
       });
       const em = ui.brandEmbed(interaction.client, '📜 Recent jobs (last ' + hist.length + ')', ui.COLORS.info).setDescription(rows.join('\n').slice(0, 1900));
       await interaction.reply({ embeds: [em] });
+    },
+  },
+  {
+    name: 'audit',
+    description: '🛡️ Owner: audit trail (jobs, moderation, economy, abuse)',
+    getDefaultMemberPermissions: () => PermissionFlagsBits.Administrator.toString(),
+    options: [{ name: 'amount', description: 'how many entries (1-100)', type: 4, required: false, min_value: 1, max_value: 100 }],
+    run: async (interaction) => {
+      if (!OWNER_IDS.has(interaction.user.id)) return interaction.reply({ content: 'owner only', flags: MessageFlags.Ephemeral });
+      const n = interaction.options.getInteger('amount') || 25;
+      const entries = guard.readAudit(n);
+      const total = guard.auditCount();
+      if (!entries.length) return interaction.reply({ content: '🛡️ audit log is empty', flags: MessageFlags.Ephemeral });
+      const rows = entries.map((e) => {
+        const t = new Date(e.ts).toISOString().slice(11, 19);
+        const who = e.user || e.mod || e.by || '?';
+        const extra = [e.action, e.job || e.kind, e.reason || e.error || ''].filter(Boolean).join(' · ');
+        return '`' + t + '` **' + String(e.kind || '') + '** · ' + String(who).slice(0, 12) + ' · ' + extra.slice(0, 90);
+      });
+      const em = ui.brandEmbed(interaction.client, '🛡️ Audit trail (' + entries.length + ' of ' + total + ')', ui.COLORS.info)
+        .setDescription(rows.join('\n').slice(0, 1900));
+      await interaction.reply({ embeds: [em], flags: MessageFlags.Ephemeral });
     },
   },
   {
@@ -1459,9 +1676,21 @@ client.on(Events.InteractionCreate, async (interaction) => {
       console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
       return;
     }
+    if (interaction.isStringSelectMenu && interaction.isStringSelectMenu()) {
+      const sel = await handlePanelSelect(interaction);
+      if (sel) {
+        console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
+        return;
+      }
+    }
     if (interaction.isButton()) {
       const handled = await mod.handleButton(interaction);
       if (handled) {
+        console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
+        return;
+      }
+      const sel = await handlePanelSelect(interaction);
+      if (sel) {
         console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
         return;
       }
@@ -1504,7 +1733,14 @@ client.on(Events.MessageCreate, async (message) => {
       await message.reply('⏳ cooldown — wait **' + Math.ceil(gate.left / 1000) + 's**.');
       return;
     }
+    const quota = jobQuota(message.author.id, 'deobf');
+    if (!quota.ok) {
+      await message.reply('🚦 ' + quota.reason + ' — try again in ' + Math.ceil((quota.resetIn || 0) / 60000) + 'm');
+      return;
+    }
     cooldowns.set(message.author.id, Date.now());
+    guard.bumpQuota(message.author.id, 'deobf');
+    guard.audit({ kind: 'job', action: 'deobfuscate-auto', user: message.author.id, guild: message.guildId, file: att.name });
     const res = await fetch(att.url).catch(() => null);
     if (!res || !res.ok) {
       await message.reply('⚠️ could not download the attachment.');

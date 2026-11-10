@@ -410,7 +410,83 @@ function splitTopLevelStatements(src) {
   return statements;
 }
 
+// Strip comments AND split into top-level statements in a SINGLE tokenization.
+// (minifyLua used to tokenize twice — that was the hot spot on large files.)
+function stripAndSplit(src) {
+  const tokens = tokenize(src);
+  const parts = [];
+  let current = [];
+  const stack = [];
+  let paren = 0, brace = 0, brack = 0;
+  const flush = () => {
+    const text = current.join('');
+    if (text.trim() !== '') parts.push(text);
+    current = [];
+  };
+  for (const t of tokens) {
+    const { kind, value } = t;
+    if (kind === 'space') {
+      current.push(value);
+      if ((value.includes('\n') || value.includes('\r')) && paren === 0 && brace === 0 && brack === 0 && stack.length === 0) flush();
+      continue;
+    }
+    if (kind === 'comment') continue;
+    if (kind === 'symbol') {
+      if (value === '(') paren++;
+      else if (value === ')') paren = Math.max(0, paren - 1);
+      else if (value === '{') brace++;
+      else if (value === '}') brace = Math.max(0, brace - 1);
+      else if (value === '[') brack++;
+      else if (value === ']') brack = Math.max(0, brack - 1);
+    }
+    if (kind === 'keyword') {
+      if (value === 'function') stack.push('function');
+      else if (value === 'for') stack.push('for');
+      else if (value === 'while') stack.push('while');
+      else if (value === 'do') {
+        if (stack.length && (stack[stack.length - 1] === 'for' || stack[stack.length - 1] === 'while')) stack[stack.length - 1] = 'do';
+        else stack.push('do');
+      }
+      else if (value === 'repeat') stack.push('repeat');
+      else if (value === 'if') stack.push('if');
+      else if (value === 'then') {
+        if (!(stack.length && stack[stack.length - 1] === 'if')) {
+          if (stack.length && (stack[stack.length - 1] === 'for' || stack[stack.length - 1] === 'while')) stack[stack.length - 1] = 'if';
+          else stack.push('if');
+        }
+      }
+      else if (value === 'end') { if (stack.length) stack.pop(); }
+      else if (value === 'until') { if (stack.length && stack[stack.length - 1] === 'repeat') stack.pop(); }
+    }
+    current.push(value);
+    if (kind === 'symbol' && value === ';' && paren === 0 && brace === 0 && brack === 0 && stack.length === 0) flush();
+  }
+  flush();
+  const code = tokens.filter((t) => t.kind !== 'comment').map((t) => t.value).join('');
+  return { code, statements: parts };
+}
+
+// Strip comments AND check delimiter balance in a SINGLE tokenization.
+// (The pipeline used to tokenize the file three times before the transforms.)
+function stripCommentsCheck(src) {
+  const tokens = tokenize(src);
+  let paren = 0, brace = 0, brack = 0, balanced = true;
+  for (const t of tokens) {
+    if (t.kind !== 'symbol') continue;
+    if (t.value === '(') paren++;
+    else if (t.value === ')') { paren--; if (paren < 0) balanced = false; }
+    else if (t.value === '{') brace++;
+    else if (t.value === '}') { brace--; if (brace < 0) balanced = false; }
+    else if (t.value === '[') brack++;
+    else if (t.value === ']') { brack--; if (brack < 0) balanced = false; }
+  }
+  if (paren !== 0 || brace !== 0 || brack !== 0) balanced = false;
+  const code = tokens.filter((t) => t.kind !== 'comment').map((t) => t.value).join('');
+  return { code, balanced };
+}
+
 module.exports = {
   tokenize, significantTokens, stripComments, collectDeclaredLocals, validateBalanced,
-  interpretShortString, longStringContent, splitTopLevelStatements, LUA_KEYWORDS,
+  interpretShortString, longStringContent, splitTopLevelStatements, stripAndSplit, stripCommentsCheck,
+  LUA_KEYWORDS,
 };

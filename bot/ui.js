@@ -1,6 +1,6 @@
 'use strict';
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require('discord.js');
 
 const COLORS = { ok: 0x8b5cf6, bad: 0xef4444, info: 0x22d3ee, warn: 0xf59e0b, gold: 0xfbbf24 };
 
@@ -116,7 +116,8 @@ function progressBar(pct, size) {
   return '\u25B0'.repeat(filled) + '\u25B1'.repeat(n - filled);
 }
 
-function panelRows() {
+// Panel rows: 5 buttons per action row (Discord limit) + an info select.
+function panelRows(owner) {
   return [
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('panel:deobf').setLabel('Deobfuscate').setEmoji('\u{1F9EC}').setStyle(ButtonStyle.Primary),
@@ -128,10 +129,39 @@ function panelRows() {
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('panel:engines').setLabel('Engines').setEmoji('\u{1F9E9}').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId('panel:status').setLabel('Status').setEmoji('\u{1F4CA}').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('panel:help').setLabel('Help').setEmoji('\u{1F4D6}').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('panel:refresh').setLabel('Refresh').setEmoji('\u{1F504}').setStyle(ButtonStyle.Success)
+      new ButtonBuilder().setCustomId('panel:history').setLabel('History').setEmoji('\u{1F4DC}').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('panel:commands').setLabel('Commands').setEmoji('\u{1F4CB}').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('panel:help').setLabel('Help').setEmoji('\u{1F4D6}').setStyle(ButtonStyle.Secondary)
+    ),
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('panel:audit').setLabel('Audit').setEmoji('\u{1F6E1}').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('panel:refresh').setLabel('Refresh').setEmoji('\u{1F504}').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('panel:invite').setLabel('Invite').setEmoji('\u{1F517}').setStyle(ButtonStyle.Secondary)
+    ),
+    new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId('panel:info')
+        .setPlaceholder('ℹ️ Panel info — protection layers, engines, limits')
+        .addOptions(
+          { label: '🛡️ Protection layers', description: 'What the obfuscator applies (string VM, blending, anti-tamper)', value: 'protection' },
+          { label: '🧩 Engine bay', description: 'Every deobfuscation engine and its state', value: 'engines' },
+          { label: '📊 Live status', description: 'Queues, memory, uptime, limits', value: 'status' },
+          { label: '🎯 Engine guide', description: 'Which engine to pick for which protection', value: 'guide' }
+        )
     ),
   ];
 }
 
-module.exports = { COLORS, EMOJI, withEmoji, fmtDur, brandEmbed, progressBar, panelRows };
+// A link row needs the real client id — filled in by the bot at runtime.
+function inviteRow(clientId) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('panel:invite')
+      .setLabel('Invite me')
+      .setEmoji('\u{1F517}')
+      .setStyle(ButtonStyle.Link)
+      .setURL('https://discord.com/oauth2/authorize?client_id=' + clientId + '&permissions=1099780063422&scope=bot%20applications.commands')
+  );
+}
+
+module.exports = { COLORS, EMOJI, withEmoji, fmtDur, brandEmbed, progressBar, panelRows, inviteRow };

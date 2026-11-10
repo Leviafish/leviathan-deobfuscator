@@ -138,7 +138,7 @@ function opaqueFalse(rng) {
 function junkLocalBlock(rng) {
   const hexDigits = '0123456789abcdef';
   const junkName = genObfuscatedIdentifier(rng);
-  const choice = rng.randint(0, 5);
+  const choice = rng.randint(0, 8);
   let value;
   if (choice === 0) {
     let h = '';
@@ -149,9 +149,19 @@ function junkLocalBlock(rng) {
   else if (choice === 3) value = '(function() return ' + rng.randint(0, 999) + ' end)()';
   else if (choice === 4) {
     value = '({[((' + rng.randint(1, 90) + '+1))]="' + rng.randint(0, 65535).toString(16) + '"})';
-  } else {
+  } else if (choice === 5) {
     const a = rng.randint(0, 500), b = rng.randint(0, 500);
     value = '(bit32.band(bit32.bxor(' + a + ',' + b + '),255))';
+  } else if (choice === 6) {
+    // nested table junk
+    value = '{' + rng.randint(1, 9) + ',{' + rng.randint(1, 9) + ',' + rng.randint(1, 9) + '},' + rng.randint(10, 99) + '}';
+  } else if (choice === 7) {
+    // arithmetic junk that always folds to a constant
+    const a = rng.randint(2, 40);
+    value = '(' + a + '*' + a + '-' + a + ')';
+  } else {
+    // concat junk
+    value = '("' + genObfuscatedIdentifier(rng).slice(0, 5) + '".."' + genObfuscatedIdentifier(rng).slice(0, 4) + '")';
   }
   const wrapper = rng.randint(0, 2);
   if (wrapper === 0) return `do local ${junkName}=${value};\nend;`;
@@ -302,8 +312,11 @@ function applyLexedPasses(source, rng, opts) {
   for (const orig of declared) mapping[orig] = nextId(effectiveStyle);
 
   // --- collect strings for the pool (plain values, before encryption) ---
+  // Long strings are split into several pool parts and re-joined at the call
+  // site, so the pool never holds a long contiguous plaintext run.
   const poolEntries = [];
   const poolIndex = new Map();
+  const poolParts = new Map();   // value -> [partIndex, ...]
   let pool = null;
   const plainOf = (t) => {
     if (t.kind === 'longstring') {
@@ -312,15 +325,34 @@ function applyLexedPasses(source, rng, opts) {
     }
     return lexer.interpretShortString(t.value);
   };
+  const splitString = (value) => {
+    const parts = [];
+    const maxPart = 6 + Math.floor(Math.random() * 10);
+    let i = 0;
+    while (i < value.length) {
+      const take = Math.min(value.length - i, 2 + Math.floor(Math.random() * maxPart));
+      parts.push(value.slice(i, i + take));
+      i += take;
+    }
+    return parts;
+  };
   if (opts.stringEncryption) {
     for (const t of tokens) {
       if (t.kind !== 'string' && t.kind !== 'longstring') continue;
       const plain = plainOf(t);
       if (plain === null || plain.length === 0) continue;
-      if (!poolIndex.has(plain)) {
-        poolIndex.set(plain, poolEntries.length);
-        poolEntries.push({ value: plain });
+      if (poolParts.has(plain)) continue;
+      const useParts = plain.length >= 10 && opts.splitStrings !== false;
+      const pieces = useParts ? splitString(plain) : [plain];
+      const idxs = [];
+      for (const piece of pieces) {
+        if (!poolIndex.has(piece)) {
+          poolIndex.set(piece, poolEntries.length);
+          poolEntries.push({ value: piece });
+        }
+        idxs.push(poolIndex.get(piece) + 1);
       }
+      poolParts.set(plain, idxs);
     }
     if (poolEntries.length) {
       // pool locals live at file scope — they must not collide with any user name
@@ -346,17 +378,20 @@ function applyLexedPasses(source, rng, opts) {
       }
       const plain = plainOf({ kind, value });
       if (plain === null || plain.length === 0) { out.push(value); continue; }
-      const idx = poolIndex.get(plain);
-      if (idx === undefined) { out.push(value); continue; }
-      // pool index is blended with the per-build pool salt: the pool is unusable
+      const idxs = poolParts.get(plain);
+      if (!idxs) { out.push(value); continue; }
+      // pool indices are blended with the per-build salt: the pool is unusable
       // without the secret (and the call site carries no recognisable index)
-      let call;
-      if (opts.poolSaltName && opts.poolSaltValue !== undefined) {
-        const k = opts.poolSaltValue - (idx + 1);
-        call = pool.names.D + '(' + opts.poolSaltName + (k >= 0 ? '-' + k : '+' + (-k)) + ')';
-      } else {
-        call = pool.names.D + '(' + (idx + 1) + ')';
-      }
+      const saltName = opts.poolSaltName;
+      const saltValue = opts.poolSaltValue;
+      const callFor = (oneBased) => {
+        if (saltName && saltValue !== undefined) {
+          const k = saltValue - oneBased;
+          return pool.names.D + '(' + saltName + (k >= 0 ? '-' + k : '+' + (-k)) + ')';
+        }
+        return pool.names.D + '(' + oneBased + ')';
+      };
+      let call = idxs.map(callFor).join('..');
       if (opts.constantMutation) call = '(' + call + '..' + '""' + ')';
       out.push(call); continue;
     }
@@ -393,9 +428,11 @@ function applyLexedPasses(source, rng, opts) {
 }
 
 function minifyLua(source, rng) {
-  const noComments = lexer.stripComments(source);
-  let parts = lexer.splitTopLevelStatements(noComments);
-  parts = parts.map((p) => {
+  // already minified (single line, no comments) -> nothing to do (hot path)
+  const src = String(source || '');
+  if (src.indexOf('\n') === -1 && src.indexOf('\r') === -1 && src.indexOf('--') === -1) return src;
+  const { statements } = lexer.stripAndSplit(src);
+  const parts = statements.map((p) => {
     let s = p.replace(/[ \t]+/g, ' ').trim();
     while (s.endsWith(';')) s = s.slice(0, -1).trim();
     return s;
@@ -510,8 +547,10 @@ function buildTypeArmor(inner, rng) {
 function hardenedWrapper(inner, rng) {
   const nextId = makeNameFactory(rng, 'random');
   const wrapperFn = nextId();
-  const junkPrefix = junkLocalBlock(rng);
-  const junkSuffix = deadBranch(rng);
+  // the junk fragments are minified on their own so the assembled wrapper stays
+  // single-line — minifying the whole program again was the hot spot
+  const junkPrefix = minifyLua(junkLocalBlock(rng), rng);
+  const junkSuffix = minifyLua(deadBranch(rng), rng);
   const noiseVar = nextId();
   const dispatchNoise = junkDispatchArm(rng, noiseVar);
   let safeBody = inner.trim();
@@ -528,9 +567,16 @@ function hardenedWrapper(inner, rng) {
 }
 
 function buildOuterShell(inner, rng, opts) {
-  const depth = Math.max(1, Math.min(3, Number(opts.wrapDepth) || 2));
+  const depth = Math.max(0, Math.min(3, Number(opts.wrapDepth) || 0)); // 0 = keep the code at the top level
   let current = inner;
   for (let i = 0; i < depth; i++) current = hardenedWrapper(current, rng);
+  if (depth === 0) {
+    // no wrapper (register budget) — the integrity check still applies
+    const integrityName = genObfuscatedIdentifier(rng);
+    const integrityValue = rng.randint(0, 4294967295);
+    const trapName = genObfuscatedIdentifier(rng);
+    return `local ${integrityName}=${integrityValue};\nlocal ${trapName}=0;\nif ${integrityName}~=${integrityValue} then\nwhile true do\n${trapName}=${trapName}+1;\nend;\nend;\n` + current;
+  }
   current = applyArmorLayer(current, rng, opts.armorLevel || 1);
   // light integrity check (from python outer shell) — value-checked, always passes
   const integrityName = genObfuscatedIdentifier(rng);
