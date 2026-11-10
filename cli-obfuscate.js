@@ -13,11 +13,12 @@ function printUsage() {
   console.log('       node cli-obfuscate.js --bench --preset strong');
   console.log('       node cli-obfuscate.js --redteam <file.lua> [--preset strong]');
   console.log('       node cli-obfuscate.js --acceptance   (our own deobf must NOT rebuild a working script)');
-  console.log('extra: --anti-hook 0|1 --anti-tamper 0|1 --anti-debug 0|1 --ast 0|1 --ast-hook 0|1 --protection 0|1|2');
+  console.log('extra: --anti-hook 0|1 --anti-tamper 0|1 --anti-debug 0|1 --ast 0|1 --ast-hook 0|1 --protection 0|1|2 --bytecode 0|1');
   console.log('presets: ' + Object.keys(core.obfuscatePresets || {}).join(', '));
+  console.log('tiers:   fast/balanced = transform · strong/extreme = program VM (loadstring) · maximum = bytecode VM (no source text at runtime)');
   console.log('example: node cli-obfuscate.js script.lua --preset strong -o script.obfuscated.lua');
 }
-const flags = { preset: 'strong', seed: null, out: null, selftest: false, verify: null, harness: false, bench: false, redteam: false, acceptance: false, presets: null, seeds: null, antiHook: undefined, antiTamper: undefined, antiDebug: undefined, ast: undefined, astHook: undefined, protection: undefined };
+const flags = { preset: 'strong', seed: null, out: null, selftest: false, verify: null, harness: false, bench: false, redteam: false, acceptance: false, presets: null, seeds: null, antiHook: undefined, antiTamper: undefined, antiDebug: undefined, ast: undefined, astHook: undefined, protection: undefined, bytecode: undefined };
 const positional = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -38,6 +39,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--ast') flags.ast = args[++i] === '1';
   else if (a === '--ast-hook' || a === '--ast-secret-hook') flags.astHook = args[++i] === '1';
   else if (a === '--protection') flags.protection = parseInt(args[++i], 10);
+  else if (a === '--bytecode') flags.bytecode = args[++i] === '1';
   else if (a === '--help' || a === '-h') { printUsage(); process.exit(0); }
   else positional.push(a);
 }
@@ -109,7 +111,8 @@ async function main() {
   if (flags.ast !== undefined) opts.ast = flags.ast;
   if (flags.astHook !== undefined) opts.astSecretHook = flags.astHook;
   if (flags.protection !== undefined) opts.protectionLevel = flags.protection;
-  const r = core.obfuscate(source, opts);
+  if (flags.bytecode !== undefined) opts.bytecodeVM = flags.bytecode;
+  const r = await core.obfuscateVerified(source, opts);
   if (!r.ok) { console.error('[obfuscate] FAILED: ' + r.error); process.exit(1); }
   const outFile = flags.out
     ? path.resolve(flags.out)

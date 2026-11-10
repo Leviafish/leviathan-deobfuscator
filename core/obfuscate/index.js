@@ -15,6 +15,7 @@ const protections = require('./protections');
 const astpass = require('./astpass');
 const digest = require('./digest');
 const stringvm = require('./stringvm');
+const vmbuild = require('./vm/build');
 
 function validateSource(source) {
   if (typeof source !== 'string' || !source.trim()) return 'empty input';
@@ -97,6 +98,8 @@ function obfuscate(source, rawOpts = {}) {
     antiDebug: rawOpts.antiDebug !== undefined ? rawOpts.antiDebug : undefined,
     protectionLevel: rawOpts.protectionLevel !== undefined ? rawOpts.protectionLevel : undefined,
     vmLevel: rawOpts.vmLevel !== undefined ? rawOpts.vmLevel : undefined,
+    bytecodeVM: rawOpts.bytecodeVM !== undefined ? rawOpts.bytecodeVM : undefined,
+    strictHooks: rawOpts.strictHooks !== undefined ? rawOpts.strictHooks : undefined,
   });
 
   const seed = rawOpts.seed === undefined || rawOpts.seed === null ? null : Number(rawOpts.seed);
@@ -215,6 +218,7 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
       secretValue: protEnabled ? ctx.secretValue : 0,
       antiHook: !!opts.antiHook,
       antiDebug: !!opts.antiDebug,
+      strictHooks: !!opts.strictHooks,
     });
     poolCode = emitted.code;
     stats.stringPool = { count: lexed.pool.meta.count, variant: lexed.pool.meta.variant, bytes: lexed.pool.enc.length, checksum: emitted.checksum };
@@ -277,26 +281,57 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
   // 6c. Program VM — the whole program (secret + string pool + transformed code)
   // is encrypted into one blob and executed through loadstring at runtime.
   // A static analyser then sees no statements at all — only the blob + loader.
+  //
+  // The bytecode tier goes one step further: the program is compiled ahead of
+  // time and interpreted by the embedded VM. There is no source text at
+  // runtime at all, so a dumper hooking loadstring captures nothing.
   const vmLevel = Math.max(0, Math.min(5, Number(opts.vmLevel) || 0));
-  const plan = vmPlan({ vmLevel });
+  const plan = vmPlan({ vmLevel, bytecodeVM: !!opts.bytecodeVM });
   if (plan.note) stats.warnings.push(plan.note);
   let loaderCode = '';
-  if (vmLevel >= 1) {
-    const programText = protCode + poolCode + code;
-    const blob = stringvm.buildProgramBlob(programText, rng);
-    const loader = stringvm.emitProgramLoader(blob, rng, {
-      secretName: protEnabled ? ctx.secretName : null,
-      secretValue: protEnabled ? ctx.secretValue : 0,
-      antiHook: !!opts.antiHook,
-      antiDebug: !!opts.antiDebug,
-    });
-    code = loader.code;
-    loaderCode = loader.code;
-    stats.vm = 'program-vm';
-    stats.vmBytes = blob.enc.length;
-    stats.vmChecksum = loader.checksum;
-  } else {
-    stats.vm = plan.vm;
+  const programText = protCode + poolCode + code;
+  const useBytecode = vmLevel >= 1 && !!opts.bytecodeVM;
+  if (useBytecode) {
+    let built = null;
+    try {
+      built = vmbuild.buildVmChunk(programText, rng, {
+        secretName: protEnabled ? ctx.secretName : null,
+        secretValue: protEnabled ? ctx.secretValue : 0,
+      });
+    } catch (e) {
+      built = null;
+      stats.warnings.push('bytecode vm: ' + String(e && e.message ? e.message : e).slice(0, 160) + ' — fell back to the loadstring tier');
+    }
+    if (built) {
+      code = built.code;
+      loaderCode = built.code;
+      stats.vm = 'bytecode-vm';
+      stats.vmProtos = built.protos;
+      stats.vmBytes = built.imageBytes;
+      stats.vmGlobals = built.globals.length;
+      stats.vmVerified = false; // set by the verified wrapper (async)
+    } else {
+      stats.vm = 'program-vm';
+    }
+  }
+  if (!useBytecode || stats.vm !== 'bytecode-vm') {
+    if (vmLevel >= 1) {
+      const blob = stringvm.buildProgramBlob(programText, rng);
+      const loader = stringvm.emitProgramLoader(blob, rng, {
+        secretName: protEnabled ? ctx.secretName : null,
+        secretValue: protEnabled ? ctx.secretValue : 0,
+        antiHook: !!opts.antiHook,
+        antiDebug: !!opts.antiDebug,
+        strictHooks: !!opts.strictHooks,
+      });
+      code = loader.code;
+      loaderCode = loader.code;
+      stats.vm = 'program-vm';
+      stats.vmBytes = blob.enc.length;
+      stats.vmChecksum = loader.checksum;
+    } else {
+      stats.vm = plan.vm;
+    }
   }
   mark('vm');
 

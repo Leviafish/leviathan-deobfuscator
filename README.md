@@ -101,10 +101,11 @@ The setup wizard: installs dependencies (first time), validates your `.env`, gen
 **Obfuscation (same bot — protect clean code)**
 - `/obf` `file:` or `url:` — **auto mode**: strongest preset (`maximum`), random seed, nothing else to set — the result is **private** (ephemeral)
 - `/obfuscate` — manual control: `preset:` fast/balanced/strong/extreme/maximum · `seed:` reproducible builds · `name:` custom output
-- `strong`+ = **program VM**: the whole program is encrypted into one blob and executed through `loadstring` — a static analyser sees nothing, and even our own deobfuscator cannot rebuild a working script (`--acceptance`: 48/48 neutralised)
-- Plus: pooled string VM (long strings split into parts), secret blending (strip the secret → the script breaks), opcode-keyed cipher, runtime pool checksum, anti-hook/anti-debug, randomized traps, richer junk code
+- `strong`/`extreme` = **program VM**: the whole program is encrypted into one blob and executed through `loadstring` — a static analyser sees nothing, and even our own deobfuscator cannot rebuild a working script (`--acceptance`)
+- `maximum` = **bytecode VM**: the program is *compiled ahead of time* to bytecode and interpreted by an embedded Luau VM — **no source text exists at runtime**, so a runtime dumper (TSB & co.) that hooks `loadstring` captures nothing. Every build is verified (original vs obfuscated stdout under Luau) and falls back to the loadstring tier if it ever mismatches
+- Plus: pooled string VM (long strings split into parts), secret blending (strip the secret → the script breaks), opcode-keyed cipher, runtime pool checksum, anti-hook/anti-debug + behavioural hook probes, randomized traps, richer junk code
 - Output carries no fingerprint comments — only the brand line
-- Verified by the correctness harness (240/240: syntax + Luau-run + stdout-identical)
+- Verified by the correctness harness (375/375: syntax + Luau-run + stdout-identical)
 - Round-trip: `/obfuscate` → `/detect` (self-check reads `leviathan`) → `/deobfuscate engine: leviathan` (transform tier) → `/duel` to race engines
 
 **Moderation (approval-based)**

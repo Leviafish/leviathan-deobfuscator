@@ -12,7 +12,7 @@ const PRESETS = {
     integrityHeader: false,
     ast: false, astSecretHook: false, antiHook: false, antiDebug: false, protectionLevel: 0,
     blendPerScope: 0, blendExtraRate: 0, splitStrings: false,
-    vmLevel: 0, outputFormat: 'compact',
+    vmLevel: 0, bytecodeVM: false, strictHooks: false, outputFormat: 'compact',
   },
   balanced: {
     label: 'balanced',
@@ -23,7 +23,7 @@ const PRESETS = {
     integrityHeader: false,
     ast: true, astSecretHook: true, antiHook: true, antiDebug: false, protectionLevel: 1,
     blendPerScope: 1, blendExtraRate: 0.25, splitStrings: true,
-    vmLevel: 0, outputFormat: 'compact',
+    vmLevel: 0, bytecodeVM: false, strictHooks: false, outputFormat: 'compact',
   },
   strong: {
     label: 'strong',
@@ -34,7 +34,7 @@ const PRESETS = {
     integrityHeader: false,
     ast: true, astSecretHook: true, antiHook: true, antiDebug: true, protectionLevel: 1,
     blendPerScope: 2, blendExtraRate: 0.45, splitStrings: true,
-    vmLevel: 1, outputFormat: 'compact', // vmLevel 1 = VM-ready layout, transforms carry it in v1
+    vmLevel: 1, bytecodeVM: false, strictHooks: false, outputFormat: 'compact', // vmLevel 1 = encrypted program blob
   },
   extreme: {
     label: 'extreme',
@@ -45,7 +45,7 @@ const PRESETS = {
     integrityHeader: false,
     ast: true, astSecretHook: true, antiHook: true, antiDebug: true, protectionLevel: 2,
     blendPerScope: 3, blendExtraRate: 0.6, splitStrings: true,
-    vmLevel: 2, outputFormat: 'compact',
+    vmLevel: 2, bytecodeVM: false, strictHooks: false, outputFormat: 'compact',
   },
   maximum: {
     label: 'maximum',
@@ -56,7 +56,7 @@ const PRESETS = {
     integrityHeader: false,
     ast: true, astSecretHook: true, antiHook: true, antiDebug: true, protectionLevel: 2,
     blendPerScope: 3, blendExtraRate: 0.7, splitStrings: true,
-    vmLevel: 3, outputFormat: 'compact',
+    vmLevel: 3, bytecodeVM: true, strictHooks: false, outputFormat: 'compact', // bytecode VM: no source text at runtime
   },
 };
 
@@ -75,7 +75,7 @@ function resolvePreset(name, overrides) {
   base.vmLevel = Math.max(0, Math.min(5, Number(base.vmLevel) || 0));
   base.protectionLevel = base.protectionLevel === undefined ? 0 : Math.max(0, Math.min(2, Number(base.protectionLevel) || 0));
   // keep booleans strict (resolvePreset overrides may pass strings from CLI/web)
-  for (const k of ['rename', 'stringEncryption', 'numericEncryption', 'constantFolding', 'deadCode', 'opaquePredicates', 'controlFlowFlatten', 'antiBeautify', 'antiTamper', 'typeArmor', 'integrityHeader', 'ast', 'astSecretHook', 'antiHook', 'antiDebug']) {
+  for (const k of ['rename', 'stringEncryption', 'numericEncryption', 'constantFolding', 'deadCode', 'opaquePredicates', 'controlFlowFlatten', 'antiBeautify', 'antiTamper', 'typeArmor', 'integrityHeader', 'ast', 'astSecretHook', 'antiHook', 'antiDebug', 'bytecodeVM', 'strictHooks']) {
     if (typeof base[k] === 'string') base[k] = base[k] === 'true' || base[k] === '1';
   }
   return base;

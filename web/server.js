@@ -142,7 +142,7 @@ app.get('/api/obfuscate/presets', (req, res) => {
 });
 
 // /api/obf — one-shot auto mode: strongest preset, random seed, no options needed.
-app.post('/api/obf', upload.single('file'), (req, res) => {
+app.post('/api/obf', upload.single('file'), async (req, res) => {
   const extracted = extractSource(req);
   if (!extracted) return res.status(400).json({ error: 'no input (attach a file or send source text)' });
   const limit = core.LIMITS.maxBytes + store.maxBytesForKey(req.get('x-api-key') || '');
@@ -152,7 +152,7 @@ app.post('/api/obf', upload.single('file'), (req, res) => {
   if (!q.ok) return res.status(429).json({ error: q.reason });
   let r;
   try {
-    r = core.obfuscate(extracted.source, { preset: 'maximum', seed: undefined });
+    r = await core.obfuscateVerified(extracted.source, { preset: 'maximum', seed: undefined });
   } catch (e) {
     return res.status(400).json({ error: e.message });
   }
@@ -164,7 +164,7 @@ app.post('/api/obf', upload.single('file'), (req, res) => {
   });
 });
 
-app.post('/api/obfuscate', upload.single('file'), (req, res) => {
+app.post('/api/obfuscate', upload.single('file'), async (req, res) => {
   const extracted = extractSource(req);
   if (!extracted) return res.status(400).json({ error: 'no input (attach a file or send source text)' });
   const limit = core.LIMITS.maxBytes + store.maxBytesForKey(req.get('x-api-key') || '');
@@ -189,7 +189,7 @@ app.post('/api/obfuscate', upload.single('file'), (req, res) => {
     protectionLevel: body.protectionLevel !== undefined ? parseInt(body.protectionLevel, 10) : undefined,
   };
   let r;
-  try { r = core.obfuscate(extracted.source, opts); } catch (e) { return res.status(400).json({ error: e.message }); }
+  try { r = await core.obfuscateVerified(extracted.source, opts); } catch (e) { return res.status(400).json({ error: e.message }); }
   if (!r.ok) return res.status(422).json({ error: r.error, stats: r.stats });
   const wantDownload = body.download === true || body.download === 'true' || req.query.download === '1';
   if (wantDownload) {

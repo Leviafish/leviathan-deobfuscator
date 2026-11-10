@@ -30,6 +30,21 @@ const CORPUS = [
   { name: 'long-script', source: (() => { let s = 'local total = 0\n'; for (let i = 0; i < 1200; i++) s += 'total = total + ' + (i % 7) + '\n'; s += 'print("total", total)\n'; return s; })() },
   // many top-level locals — guards the Luau local/register budget handling
   { name: 'many-locals', source: (() => { let s = ''; for (let i = 0; i < 180; i++) s += 'local v' + i + ' = ' + i + '\n'; s += 'print(' + Array.from({ length: 180 }, (_, i) => 'v' + i).join(',') + ')\n'; return s; })() },
+  // --- bytecode VM specific cases (the `maximum` tier interprets these) ---
+  // multi-value expansion: the last argument of a call expands to all results
+  { name: 'vm-multivalue', source: 'local function three() return 1, 2, 3 end\nprint(three())\nprint(select("#", three()))\nlocal t = {three()}\nprint(#t, t[1], t[3])' },
+  // varargs forwarded to another call
+  { name: 'vm-vararg-forward', source: 'local function f(...) return select("#", ...), ... end\nprint(f(1, 2, 3))\nlocal function g(...) return f(...) end\nprint(g("a", "b"))' },
+  // loop variable is a fresh binding per iteration (Luau 5.4 semantics)
+  { name: 'vm-loop-capture', source: 'local f = {}\nfor i = 1, 3 do f[i] = function() return i end end\nprint(f[1](), f[2](), f[3]())' },
+  // metatables: __index / __newindex / __add
+  { name: 'vm-metatables', source: 'local mt = {__index = function(t, k) return "d:" .. k end}\nlocal t = setmetatable({}, mt)\nprint(t.missing)\nlocal n = setmetatable({}, {__newindex = function(tb, k, v) rawset(tb, k, v * 2) end})\nn.x = 21\nprint(n.x)\nprint(setmetatable({}, {__add = function() return 99 end}) + 1)' },
+  // nested closures over two levels of upvalues
+  { name: 'vm-upvalue-chain', source: 'local function outer() local a = 1 return function() local b = 2 return function() a = a + 1 b = b + 1 return a, b end end end\nlocal f = outer()()\nprint(f())\nprint(f())' },
+  // generic for over a table with a custom iterator
+  { name: 'vm-generic-for', source: 'local t = {a = 1, b = 2}\nlocal keys = {}\nfor k in pairs(t) do keys[#keys+1] = k end\ntable.sort(keys)\nprint(table.concat(keys, ","))\nfor i, v in ipairs({"x", "y"}) do print(i, v) end' },
+  // pcall / error inside the VM
+  { name: 'vm-pcall', source: 'local ok, err = pcall(function() error("boom") end)\nprint(ok, tostring(err):find("boom") ~= nil)\nprint(pcall(function() return 7 end))' },
 ];
 
 async function runCase(corpusItem, preset, seed, opts = {}) {
@@ -50,8 +65,8 @@ async function runCase(corpusItem, preset, seed, opts = {}) {
     if (sc && !sc.ok) { res.error = 'syntax: ' + sc.error; return res; }
   }
   if (opts.skipRun) return res;
-  const orig = await runLuau(corpusItem.source, opts.runTimeout || 3000);
-  const obfr = await runLuau(obf.output, opts.runTimeout || 3000);
+  const orig = await runLuau(corpusItem.source, opts.runTimeout || 10000);
+  const obfr = await runLuau(obf.output, opts.runTimeout || 10000);
   res.ran = { origOk: orig.ok, obfOk: obfr.ok, origMs: orig.ms, obfMs: obfr.ms, ratio: orig.ms ? +(obfr.ms / orig.ms).toFixed(2) : null };
   if (!orig.ok) { res.error = 'original does not run (corpus bug): ' + orig.error; return res; }
   if (!obfr.ok) { res.error = 'obfuscated does not run: ' + obfr.error; return res; }

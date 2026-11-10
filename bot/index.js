@@ -651,7 +651,10 @@ function panelInfoEmbed(client, kind) {
   if (kind === 'protection') {
     return ui.brandEmbed(client, '🛡️ Protection layers', ui.COLORS.info).setDescription(
       [
-        '**Program-VM tier** (`strong` / `extreme` / `maximum`)',
+        '**Bytecode-VM tier** (`maximum`)',
+        'The program is **compiled ahead of time** to bytecode and interpreted by an embedded Luau VM. **No source text exists at runtime** — a dumper that hooks `loadstring` captures nothing. Every build is verified (original vs obfuscated stdout) and falls back to the loadstring tier if it ever mismatches.',
+        '',
+        '**Program-VM tier** (`strong` / `extreme`)',
         'The whole program — secret anchor + string pool + transformed code — is encrypted into **one base64 blob** and executed through `loadstring`. A static analyser sees a blob and a loader: no statements, no strings, no control flow.',
         '',
         '**Transform tier** (`fast` / `balanced`)',
@@ -662,10 +665,10 @@ function panelInfoEmbed(client, kind) {
         '• secret blending — the secret is woven into the code\'s own constants (strip it → the script breaks)',
         '• opcode-keyed cipher — the variant is not a fixed 0/1/2',
         '• runtime pool checksum + length check — patching the blob trips the trap',
-        '• anti-hook — native identity + `debug.sethook` probe, inside the cipher block',
+        '• anti-hook — native identity + behavioural probes + `debug.sethook` probe, inside the cipher block',
         '• randomized traps — `error(<secret>)` / `while true do end` / silent `return`',
         '',
-        '**Verified:** harness 240/240 (syntax + run + stdout-identical) · acceptance 48/48 VM builds neutralised by our own deobfuscator.',
+        '**Verified:** harness 375/375 (syntax + run + stdout-identical) · acceptance 75/75 VM builds neutralised by our own deobfuscator.',
       ].join('\n')
     ).addFields(
       { name: '🔑 anchor', value: 'one file-scope local', inline: true },
@@ -887,7 +890,7 @@ async function handlePanelModal(interaction) {
     const preset = ['fast', 'balanced', 'strong', 'extreme', 'maximum'].includes(presetRaw) ? presetRaw : 'maximum';
     const t0 = Date.now();
     let r;
-    try { r = core.obfuscate(input.source, { preset }); } catch (e) { await interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); return; }
+    try { r = await core.obfuscateVerified(input.source, { preset }); } catch (e) { await interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); return; }
     if (!r.ok) { await interaction.editReply('⚠️ obfuscation failed: `' + String(r.error).slice(0, 180) + '`'); return; }
     let syntaxNote = '';
     try {
@@ -901,7 +904,7 @@ async function handlePanelModal(interaction) {
     const em = ui.brandEmbed(interaction.client, '🛡️ Leviathan obfuscated', ui.COLORS.ok).addFields(
       { name: '📥 input', value: '`' + input.filename + '` · ' + fmtBytes(input.source.length), inline: true },
       { name: '📤 output', value: fmtBytes(Buffer.byteLength(r.output, 'utf8')), inline: true },
-      { name: '⚙️ preset', value: '`' + preset + '` · ' + (r.stats.vm === 'program-vm' ? 'VM' : 'transform'), inline: true },
+      { name: '⚙️ preset', value: '`' + preset + '` · ' + (r.stats.vm === 'bytecode-vm' ? 'bytecode VM' : r.stats.vm === 'program-vm' ? 'VM' : 'transform'), inline: true },
       { name: '🎯 self-detect', value: det.engine ? '`' + det.engine + '` ' + Math.round(det.confidence * 100) + '%' : 'unknown', inline: true },
       { name: '⏱️ time', value: ui.fmtDur(Date.now() - t0), inline: true }
     );
@@ -953,7 +956,7 @@ async function doObfuscate(interaction, opts) {
   guard.bumpQuota(interaction.user.id, 'obf');
   const t0 = Date.now();
   let r;
-  try { r = core.obfuscate(input.source, { preset, seed: seed === null || seed === undefined ? undefined : seed }); }
+  try { r = await core.obfuscateVerified(input.source, { preset, seed: seed === null || seed === undefined ? undefined : seed }); }
   catch (e) { return interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); }
   if (!r.ok) return interaction.editReply('⚠️ obfuscation failed: `' + String(r.error).slice(0, 180) + '`');
   // syntax check (advisory, does not block)
@@ -966,7 +969,7 @@ async function doObfuscate(interaction, opts) {
   const base = (outName || input.filename.replace(/\.(lua|luau|txt)$/i, '') || 'obfuscated').replace(/[^\w.-]/g, '_').slice(0, 60) || 'obfuscated';
   const files = [new AttachmentBuilder(Buffer.from(r.output, 'utf8'), { name: base.endsWith('.lua') ? base : base + '.lua' })];
   const det = core.detect(r.output);
-  const vmNote = r.stats.vm === 'program-vm' ? ' · VM' : '';
+  const vmNote = r.stats.vm === 'bytecode-vm' ? ' · bytecode VM' : r.stats.vm === 'program-vm' ? ' · VM' : '';
   const em = ui.brandEmbed(interaction.client, '🛡️ Leviathan obfuscated', ui.COLORS.ok).addFields(
     { name: '📥 input', value: '`' + input.filename + '` · ' + fmtBytes(input.source.length), inline: true },
     { name: '📤 output', value: fmtBytes(Buffer.byteLength(r.output, 'utf8')) + ' · ×' + (Buffer.byteLength(r.output, 'utf8') / Math.max(1, input.source.length)).toFixed(1), inline: true },

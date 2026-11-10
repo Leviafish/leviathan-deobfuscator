@@ -11,6 +11,15 @@
 const { obfuscate } = require('./index');
 const { CORPUS } = require('./harness');
 
+// Canonical form of a script: comments removed, whitespace collapsed. Used to
+// tell "the deobfuscator produced new source" from "the deobfuscator returned
+// the input (reformatted)".
+function canonical(src) {
+  let s = String(src || '');
+  try { s = require('./lexer').stripCommentsCheck(s).code; } catch {}
+  return s.replace(/\s+/g, ' ').trim();
+}
+
 async function acceptanceTest(opts = {}) {
   const presets = opts.presets || ['balanced', 'strong', 'extreme', 'maximum'];
   const seeds = opts.seeds || [42];
@@ -30,7 +39,7 @@ async function acceptanceTest(opts = {}) {
           results.push({ preset, seed, case: item.name, ok: false, error: obf.error });
           continue;
         }
-        const isVm = obf.stats.vm === 'program-vm';
+        const isVm = obf.stats.vm === 'program-vm' || obf.stats.vm === 'bytecode-vm';
         let recovered = null, deobfError = null;
         if (core && typeof core.deobfuscate === 'function') {
           try {
@@ -40,14 +49,15 @@ async function acceptanceTest(opts = {}) {
             deobfError = String(e.message || e).slice(0, 160);
           }
         }
-        const orig = await runLuau(item.source, opts.runTimeout || 3000);
+        const orig = await runLuau(item.source, opts.runTimeout || 10000);
         let recoveredWorks = false;
         if (recovered) {
           // "cracked" = the deobfuscator produced NEW source that still behaves
-          // like the original. Returning the input unchanged is not a crack.
-          const changed = recovered.trim() !== obf.output.trim();
+          // like the original. Returning the input unchanged (or merely
+          // reformatting it) is not a crack — compare the canonical forms.
+          const changed = canonical(recovered) !== canonical(obf.output);
           if (changed) {
-            const rec = await runLuau(recovered, opts.runTimeout || 3000);
+            const rec = await runLuau(recovered, opts.runTimeout || 10000);
             recoveredWorks = !!(rec.ok && normalize(orig.stdout) === normalize(rec.stdout));
           }
         }

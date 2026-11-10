@@ -36,12 +36,13 @@ samples/sample-clean.lua   clean input fixture
 
 Python `D:\Main Scripts\Obfuscator\Leviathan Obfuscator` is now **reference/legacy** — do not extend it. New work lands in `core/obfuscate/`.
 
-## Two tiers
+## Three tiers
 
 | Tier | Presets | What the file contains | Our own deobfuscator |
 |---|---|---|---|
 | **Transform tier** | `fast`, `balanced` | visible statements + encrypted string pool | **recovers it** (the dedicated engine handles it) |
-| **Program-VM tier** | `strong`, `extreme`, `maximum` | the *entire program* (secret + string pool + transformed code) encrypted into ONE blob (base64), executed through `loadstring` | **cannot recover it** — there is no static surface |
+| **Program-VM tier** | `strong`, `extreme` | the *entire program* (secret + string pool + transformed code) encrypted into ONE blob (base64), executed through `loadstring` | **cannot recover it** — there is no static surface |
+| **Bytecode-VM tier** | `maximum` | the program **compiled to bytecode** and encrypted; an embedded interpreter runs it — **no source text exists at runtime** | **cannot recover it**, and a runtime dumper cannot capture it either |
 
 Program-VM tier layout:
 
@@ -61,10 +62,53 @@ do local src = <D>(1) local f = loadstring(src) if not f then <trap> end f() end
 A static analyser sees a base64 blob and a loader — no statements, no strings, no control flow.
 Only execution (a tracer/emulator) can see the program.
 
+## The bytecode VM — why it exists (runtime dumpers)
+
+A **runtime** dumper (TSB and friends) does not read the file: it instruments the running
+script. With the program-VM tier the dumper simply hooks `loadstring` and captures the
+argument — the *plaintext program* — which is exactly what the dump in the issue showed:
+
+```
+local v2 = loadstring(code)() -- Anti Tamper Detected Here
+```
+
+The bytecode tier removes that surface completely:
+
+* the program is **compiled ahead of time** (`core/obfuscate/vm/compiler.js` → stack machine
+  bytecode, `core/obfuscate/vm/serialize.js` → binary image)
+* the image is **encrypted** with the same rolling cipher the string pool uses and shipped
+  as base64
+* the file embeds a **Luau interpreter** (`core/obfuscate/vm/runtime.js`) that executes the
+  bytecode — `loadstring` is never called, so there is no source string to capture
+
+What the dumper can still see is the script's *behaviour* (it hooks the natives the script
+calls: `game:GetService("RunService")` etc.). That is inherent to a script that really calls
+those natives — no obfuscation can hide a call that has to happen. What it can no longer do
+is read, dump or replay the program.
+
+Language coverage of the VM (everything the compiler does not understand falls back to the
+loadstring tier automatically, so an unsupported construct can never break a script):
+
+| Supported | Notes |
+|---|---|
+| locals, globals, tables, functions, closures, upvalues | closures share cells (Lua 5.4 per-iteration loop bindings included) |
+| `if` / `while` / `repeat` / numeric `for` / generic `for` / `break` | |
+| arithmetic, comparison, concat, length, `and`/`or` (short circuit) | metamethods `__index`, `__newindex`, `__call`, `__eq`, `__lt`, `__le`, `__concat`, `__len`, `__unm`, `__add`… and Luau's `__namecall` |
+| multi-value returns, `select`, varargs, `...` forwarding | the last argument of a call expands to all results (Lua rule) |
+| compound assignment (`x += 1`) | |
+| `pcall` / `error` / `xpcall` | VM functions are real Lua functions, so `pcall` and `coroutine` work |
+
+**Correctness safety net.** The bytecode tier is verified before it is handed out
+(`core/obfuscate/verified.js`): the original and the obfuscated build are both run under the
+vendored Luau and their stdout must match. On a mismatch the build is **rebuilt with the
+loadstring tier** — the user always gets a script that works. When the source cannot run
+under plain Luau (a Roblox-only script) the build is shipped unverified and the bot/CLI
+report `vmVerified: false`.
+
 **Bot:** `/obf` = auto (strongest preset + random seed, no options). `/obfuscate` = manual control.
 
 **Acceptance gate** (`node cli-obfuscate.js --acceptance`): obfuscate → deobfuscate with our own
-engine → the recovered script must **not** run. Current verdict: **48/48 VM builds neutralised**,
+engine → the recovered script must **not** run. Current verdict: **all VM builds neutralised**,
 transform tier fully recoverable (by design).
 
 ## Protection model (stealth by construction)
@@ -80,7 +124,8 @@ There is **no visible guard** in the output. The old `if secret ~= x then while 
 | **Pool checksum** | the decoder verifies a 16-bit sum of the decrypted blob; the expected value is blended with the secret (`(<base> - <secret>)`) | one comparison inside the cipher block |
 | **Opcode-keyed cipher** | the cipher variant is not `0/1/2` any more — it is selected through a per-build key derived from the pool secret (`(secret%3)+1`) | no fixed variant signature |
 | **String splitting** | long strings are cut into 2–6 parts and re-joined at the call site — the pool never holds a long contiguous run | `D(a)..D(b)..D(c)` |
-| **Anti-hook** | inside the cipher block: `string.char` / `table.concat` / `bit32.bxor` identity + `debug.sethook` probe | buried in the decrypt loop |
+| **Anti-hook** | inside the cipher block: `string.char` / `table.concat` / `bit32.bxor` identity + behavioural probes (`string.char(65)=="A"`, `table.concat({"a","b"})=="ab"`) + a `debug.sethook` probe | buried in the decrypt loop |
+| **Strict hook probes** (opt-in, `strictHooks`) | additionally checks `debug.getinfo(<native>).source ~= "=[C]"` — catches a *read-only* logger wrapper around `string.char` / `loadstring`. Needs an environment that exposes `debug.getinfo`; where it is missing the probe is skipped (no false positives) | one `getinfo` call |
 | **Randomized traps** | the failure mode is picked per build (`error(<secret>)`, `while true do end`, or a silent `return`) | no fixed trap signature |
 
 Consequences:
@@ -152,7 +197,8 @@ const rep = await core.selfTestObfuscation(src, { preset: 'strong', tryDeobf: tr
 
 - **Phase 1 (done)**: transforms pipeline — rename (hex/soup only — dictionary words leak strings), pooled string VM, numeric masking, junk + opaque predicates, control-flow flatten (local-hoisting, scope-safe), wrappers, anti-beautify, per-build header.
 - **Phase 1.5**: stealth protection — secret anchor + constant blending + pool index blending + runtime pool checksum + anti-hook/anti-debug (see *Protection model* above). No guard statements in the output.
-- **Phase 2 (shipped, statement-level)**: the program VM — the whole program is encrypted into one blob and executed through `loadstring`. Static recovery needs execution, so even our own engine cannot rebuild it (`--acceptance` proves it). A full expression-level bytecode VM (opcode dispatch, virtual registers) is the next step if deeper protection is needed.
+- **Phase 2 (shipped, statement-level)**: the program VM — the whole program is encrypted into one blob and executed through `loadstring`. Static recovery needs execution, so even our own engine cannot rebuild it (`--acceptance` proves it).
+- **Phase 3 (shipped, bytecode level)**: the bytecode VM — the program is compiled to stack-machine bytecode ahead of time and interpreted by an embedded VM (`core/obfuscate/vm/`). No source text exists at runtime, so runtime dumpers lose the `loadstring` capture as well. Build-time verification with an automatic fallback to the loadstring tier keeps correctness at 100 %.
 
 ## Correctness on long scripts
 
@@ -177,13 +223,13 @@ Verified: 4 KB → 352 KB scripts, 40 → 250 top-level locals, all presets, all
 
 | Check | Result |
 |---|---|
-| Harness (18 pure-Lua corpus × 5 presets × 3 seeds) | **270/270 pass** — luau-ast syntax OK, obfuscated code runs, stdout identical to the original |
+| Harness (25 pure-Lua corpus × 5 presets × 3 seeds) | **375/375 pass** — luau-ast syntax OK, obfuscated code runs, stdout identical to the original |
 | Long scripts | 4 KB → **352 KB** sources, all presets, all MATCH (identical stdout) |
 | Local/register pressure | 40 → **250** top-level locals, all presets, all MATCH (the protection scales itself down instead of breaking the script) |
-| Runtime overhead | avg **1.10×**, median 1.03× |
-| Obfuscation speed (corpus avg) | fast 4.4 ms · balanced 16 ms · strong 16 ms · extreme 20 ms · maximum 20 ms (the corpus now includes a 1200-statement and a 180-local case) |
-| Acceptance (our own deobf vs our own obf) | **54/54 VM builds neutralised** — the deobfuscated script does not run |
-| Round-trip on the transform tier | **18/18** recovered code produces identical output |
+| Runtime overhead | transform tiers avg **1.02–1.17×** · bytecode VM (`maximum`) avg **1.91×**, median 1.62× |
+| Obfuscation speed (corpus avg) | fast 4.4 ms · balanced 16 ms · strong 16 ms · extreme 20 ms · maximum 40 ms (the corpus includes a 1200-statement and a 180-local case) |
+| Acceptance (our own deobf vs our own obf) | **75/75 VM builds neutralised** — the deobfuscated script does not run (25 of them are bytecode-VM builds) |
+| Round-trip on the transform tier | **25/25** recovered code produces identical output |
 | Red team (22 engines vs a build) | **0/11 generic engines** recover any string; the dedicated engine recovers the transform tier only |
 | Reproducibility | same `--seed` → byte-identical output (per-build reserved names are scoped, never leaked between builds) |
 
@@ -193,3 +239,5 @@ Verified: 4 KB → 352 KB scripts, 40 → 250 top-level locals, all presets, all
 - The string cipher is byte-wise with a UTF-8 rebuild path (Luau `utf8.char`).
 - `bit32` is required at runtime (standard on Roblox/Luau).
 - The wrapper/flatten layers are recoverable by the dedicated engine — by design that is the cat-and-mouse game.
+- The bytecode VM runs the program in a pure-Lua interpreter: ~1.9× the native runtime on average, and it cannot `yield` across the interpreter boundary in every case. `extreme` (program VM) stays ~1.1× when speed matters more than the extra anti-dump layer.
+- The bytecode VM needs `getfenv` (or an executor that provides it) to resolve globals without revealing their names. Without it the VM falls back to per-name accessors — the *names* of the globals become visible in the file (the logic stays hidden).

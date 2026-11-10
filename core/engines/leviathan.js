@@ -182,6 +182,13 @@ function isProgramVm(src) {
   return false;
 }
 
+// Bytecode-VM build: the program is compiled to bytecode and interpreted by an
+// embedded VM. There is no source text in the file at all (not even at runtime)
+// — recovery would need a full devirtualiser.
+function isBytecodeVm(src) {
+  return /bad vm image/.test(src) || /_OPNAMES/.test(src) || /LVB1/.test(src);
+}
+
 async function run(source, opts, onProgress) {
   onProgress && onProgress({ stage: 'leviathan', note: 'fingerprinting Leviathan build', pct: 10 });
   const src = String(source || '');
@@ -195,6 +202,13 @@ async function run(source, opts, onProgress) {
       ok: false,
       rejected: true,
       error: 'leviathan program-VM build: the entire program is encrypted into one blob and executed via loadstring — there is no static surface to recover (needs execution / devirtualization)',
+    };
+  }
+  if (isBytecodeVm(src)) {
+    return {
+      ok: false,
+      rejected: true,
+      error: 'leviathan bytecode-VM build: the program is compiled to bytecode and interpreted by an embedded VM — no source text exists in the file (needs a full devirtualiser)',
     };
   }
 
@@ -340,4 +354,4 @@ function unmaskNumbers(src) {
   return { code: out, unmasked };
 }
 
-module.exports = { run, label: 'Leviathan (JS obfuscator)', id: 'leviathan', parsePool, inlineStrings, unflatten, isProgramVm };
+module.exports = { run, label: 'Leviathan (JS obfuscator)', id: 'leviathan', parsePool, inlineStrings, unflatten, isProgramVm, isBytecodeVm };

@@ -152,7 +152,7 @@
 
   // ---------------------------------------------------------- mode (deobf/obf)
   const PRESETS = [
-    { id: "maximum", label: "🛡️ Maximum", desc: "program VM · strongest" },
+    { id: "maximum", label: "🛡️ Maximum", desc: "bytecode VM · no source at runtime" },
     { id: "extreme", label: "🛡️ Extreme", desc: "program VM" },
     { id: "strong", label: "🔒 Strong", desc: "program VM" },
     { id: "balanced", label: "⚖️ Balanced", desc: "transform tier" },

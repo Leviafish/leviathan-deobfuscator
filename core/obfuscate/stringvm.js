@@ -201,6 +201,8 @@ function emitPool(pool, opts = {}) {
   if (opts.antiHook) {
     guard.push(`local c1=string.char local c2=table.concat local c3=bit32 and bit32.bxor`);
     guard.push(`if string.char~=c1 or table.concat~=c2 or bit32.bxor~=c3 then ${trap} end`);
+    // behavioural probes: a dumper that wraps the natives is caught here
+    guard.push(hookProbes(opts, rng, secretName));
   }
   if (opts.antiDebug) {
     guard.push(`if debug and debug.sethook then local ok,h=pcall(function() return debug.sethook() end) if ok and h then ${trap} end end`);
@@ -223,6 +225,25 @@ function buildTrap(opts, rng, secretName) {
   if (kind === 0) return 'error("' + (secretName || 'L') + '")';
   if (kind === 1) return 'while true do end';
   return 'return';
+}
+
+// Anti-dump / anti-hook probes.
+// A runtime dumper (TSB & co.) instruments the script's natives. We verify the
+// natives we depend on still behave like the originals — a *modifying* hook is
+// caught immediately, and in strict mode even a read-only wrapper is.
+function hookProbes(opts, rng, secretName) {
+  const trap = buildTrap(opts, rng, secretName);
+  const probes = [
+    `if string.char(65)~="A" then ${trap} end`,
+    `if table.concat({"a","b"})~="ab" then ${trap} end`,
+    `if type(string.char)~="function" or type(table.concat)~="function" then ${trap} end`,
+  ];
+  if (opts.strictHooks) {
+    // a Lua-level wrapper (a logger) has a source; the native one is "=[C]"
+    probes.push(`if debug and debug.getinfo then local i=debug.getinfo(string.char) if i and i.source and i.source~="=[C]" then ${trap} end end`);
+    probes.push(`if debug and debug.getinfo then local i=debug.getinfo(loadstring) if i and i.source and i.source~="=[C]" then ${trap} end end`);
+  }
+  return probes.join(' ');
 }
 
 // runtime checksum over the decrypted blob: 16-bit sum (mirrors the Lua code exactly)
@@ -319,6 +340,7 @@ function emitProgramLoader(blob, rng, opts = {}) {
   if (opts.antiHook) {
     guard.push(`local c1=string.char local c2=loadstring local c3=bit32 and bit32.bxor`);
     guard.push(`if string.char~=c1 or loadstring~=c2 or bit32.bxor~=c3 then ${trap} end`);
+    guard.push(hookProbes(opts, rng, secretName));
   }
   if (opts.antiDebug) {
     guard.push(`if debug and debug.sethook then local ok,h=pcall(function() return debug.sethook() end) if ok and h then ${trap} end end`);

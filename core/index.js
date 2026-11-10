@@ -483,6 +483,7 @@ module.exports = {
   detect, deobfuscate, createJob, getJob, getJobFull, listHistory, stats, onEvent, engines, LIMITS, MEM_TOTAL, LOW_MEM,
   // Unified obfuscator (JS port of Leviathan) — same process, same bot/web/CLI
   obfuscate: require('./obfuscate').obfuscate,
+  obfuscateVerified: require('./obfuscate/verified').obfuscateVerified,
   obfuscatePresets: require('./obfuscate/presets').PRESETS,
   selfTestObfuscation: require('./obfuscate/selftest').selfTest,
   verifyIntegrity: require('./obfuscate/digest').verifyIntegrity,
