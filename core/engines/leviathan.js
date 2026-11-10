@@ -173,6 +173,13 @@ async function beautifyCode(code) {
   return code;
 }
 
+// Program-VM build: the whole program is encrypted into one blob and executed
+// through loadstring at runtime. There is nothing to statically recover.
+function isProgramVm(src) {
+  if (!/loadstring\s*\(/.test(src)) return false;
+  return /local\s+[A-Za-z_]\w*\s*=\s*\{[\d,\sxa-fA-F]{200,}\}/.test(src);
+}
+
 async function run(source, opts, onProgress) {
   onProgress && onProgress({ stage: 'leviathan', note: 'fingerprinting Leviathan build', pct: 10 });
   const src = String(source || '');
@@ -181,40 +188,47 @@ async function run(source, opts, onProgress) {
   if (!isLevi) {
     return { ok: false, rejected: true, error: 'input is not a Leviathan build (no pool / no decoder) — try auto mode' };
   }
+  if (isProgramVm(src)) {
+    return {
+      ok: false,
+      rejected: true,
+      error: 'leviathan program-VM build: the entire program is encrypted into one blob and executed via loadstring — there is no static surface to recover (needs execution / devirtualization)',
+    };
+  }
 
   onProgress && onProgress({ stage: 'leviathan', note: 'decoding string pool', pct: 30 });
   let code = stripHeaders(src);
-  const pool = parsePool(code);
-  let stringsDecoded = 0;
-  if (pool) {
-    const inlined = inlineStrings(code, pool);
-    code = inlined.code;
-    stringsDecoded = inlined.count;
-    code = removePool(code, pool);
-  } else {
-    // legacy inline decryptor format
-    const ds = decodeLegacyStrings(code);
-    code = ds.code;
-    stringsDecoded = ds.decoded;
-  }
+  const stats = { stringsDecoded: 0, numbersUnmasked: 0, unflattened: false, junkRemoved: 0, pool: false };
+  let strings = null;
 
-  onProgress && onProgress({ stage: 'leviathan', note: 'unflattening control flow', pct: 50 });
-  const poolRemoved = pool ? removePoolText(code, pool) : code;
-  const rec = recover(poolRemoved);
-  let stats = { stringsDecoded: 0, numbersUnmasked: 0, unflattened: false, junkRemoved: 0, pool: !!pool };
+  // AST-first recovery (pool decode + structure restore in one pass)
+  const rec = recover(code);
   if (rec.ok) {
     code = rec.code;
-    stats = Object.assign(stats, {
-      stringsDecoded,
-      unflattened: rec.stats.unflattened > 0,
-      junkRemoved: rec.stats.junkRemoved + rec.stats.protectionRemoved,
-      protectionRemoved: rec.stats.protectionRemoved,
-      unwrapped: rec.stats.unwrapped,
-      opaqueResolved: rec.stats.opaqueResolved,
-      astRecovery: true,
-    });
+    strings = rec.strings || null;
+    stats.stringsDecoded = rec.stats.stringsDecoded || 0;
+    stats.unflattened = rec.stats.unflattened > 0;
+    stats.junkRemoved = rec.stats.junkRemoved + rec.stats.protectionRemoved;
+    stats.protectionRemoved = rec.stats.protectionRemoved;
+    stats.unwrapped = rec.stats.unwrapped;
+    stats.opaqueResolved = rec.stats.opaqueResolved;
+    stats.astRecovery = true;
+    stats.pool = !!strings;
   } else {
-    // AST recovery failed — fall back to the text heuristics
+    // AST recovery failed — fall back to the legacy text heuristics
+    const pool = parsePool(code);
+    if (pool) {
+      const inlined = inlineStrings(code, pool);
+      code = inlined.code;
+      stats.stringsDecoded = inlined.count;
+      code = removePoolText(code, pool);
+      stats.pool = true;
+      strings = pool.strings;
+    } else {
+      const ds = decodeLegacyStrings(code);
+      code = ds.code;
+      stats.stringsDecoded = ds.decoded;
+    }
     const uf = unflatten(code);
     code = uf.code;
     const junk = luastruct.stripJunk(code);
@@ -240,15 +254,15 @@ async function run(source, opts, onProgress) {
     partial,
     output: code,
     log: [
-      'leviathan engine: decoded pooled string VM (' + stringsDecoded + ' call site(s))',
-      pool ? 'pool cipher variant ' + pool.params.nums[2] + ', ' + pool.count + ' string(s)' : 'legacy inline decryptor format',
+      'leviathan engine: decoded pooled string VM (' + stats.stringsDecoded + ' call site(s))',
+      stats.pool ? 'pool cipher recovered (variant + salt blended indices)' : 'no string pool found (legacy/plain build)',
       stats.unflattened ? 'control flow unflattened (AST)' : 'no dispatcher shape found (kept as-is)',
       'removed ' + stats.junkRemoved + ' junk/protection block(s)',
       un.unmasked + ' numeric literal(s) unmasked',
       stats.astRecovery === false ? 'AST recovery failed: ' + (stats.recoveryError || '') : '',
     ].filter(Boolean),
     stats,
-    artifacts: pool && pool.strings.length ? [{ name: 'strings.txt', content: pool.strings.join('\n') }] : [],
+    artifacts: strings && strings.length ? [{ name: 'strings.txt', content: strings.join('\n') }] : [],
   };
 }
 
@@ -324,4 +338,4 @@ function unmaskNumbers(src) {
   return { code: out, unmasked };
 }
 
-module.exports = { run, label: 'Leviathan (JS obfuscator)', id: 'leviathan', parsePool, inlineStrings, unflatten };
+module.exports = { run, label: 'Leviathan (JS obfuscator)', id: 'leviathan', parsePool, inlineStrings, unflatten, isProgramVm };

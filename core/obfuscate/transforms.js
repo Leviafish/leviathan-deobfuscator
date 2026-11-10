@@ -11,10 +11,16 @@ const { tokenize, significantTokens } = lexer;
 const LUA_KEYWORDS = lexer.LUA_KEYWORDS;
 
 // Per-build reserved names (protection secret/checker + already-used names).
-// obfuscate() is synchronous, so a module-scoped set is safe.
+// The set is scoped to a single obfuscate() call — a module-level set would leak
+// between builds and break reproducibility.
 let RESERVED_NAMES = new Set();
 function setReservedNames(names) {
+  const previous = RESERVED_NAMES;
   RESERVED_NAMES = new Set(names || []);
+  return previous;
+}
+function restoreReservedNames(previous) {
+  RESERVED_NAMES = previous || new Set();
 }
 function isReserved(name) { return RESERVED_NAMES.has(name); }
 
@@ -342,7 +348,15 @@ function applyLexedPasses(source, rng, opts) {
       if (plain === null || plain.length === 0) { out.push(value); continue; }
       const idx = poolIndex.get(plain);
       if (idx === undefined) { out.push(value); continue; }
-      let call = pool.names.D + '(' + (idx + 1) + ')';
+      // pool index is blended with the per-build pool salt: the pool is unusable
+      // without the secret (and the call site carries no recognisable index)
+      let call;
+      if (opts.poolSaltName && opts.poolSaltValue !== undefined) {
+        const k = opts.poolSaltValue - (idx + 1);
+        call = pool.names.D + '(' + opts.poolSaltName + (k >= 0 ? '-' + k : '+' + (-k)) + ')';
+      } else {
+        call = pool.names.D + '(' + (idx + 1) + ')';
+      }
       if (opts.constantMutation) call = '(' + call + '..' + '""' + ')';
       out.push(call); continue;
     }
@@ -449,8 +463,11 @@ function flattenStatementList(statementList, rng) {
   body += `local ${stateVar}=${branchIds[0]} while true do `;
   rewritten.forEach((stmt, idx) => {
     const cur = branchIds[idx];
-    if (idx + 1 < rewritten.length) body += `if ${stateVar}==${cur} then ${stmt} ${stateVar}=${branchIds[idx + 1]} else `;
-    else body += `if ${stateVar}==${cur} then ${stmt} break end `;
+    // terminate every branch statement with ';' — otherwise a statement ending in
+    // ')' followed by one starting with '(' is parsed as a call chain (Lua ambiguity)
+    const safe = /;\s*$/.test(stmt) ? stmt : stmt + ';';
+    if (idx + 1 < rewritten.length) body += `if ${stateVar}==${cur} then ${safe} ${stateVar}=${branchIds[idx + 1]} else `;
+    else body += `if ${stateVar}==${cur} then ${safe} break end `;
   });
   for (let i = 0; i < rewritten.length - 1; i++) body += 'end ';
   body += 'end';
@@ -578,7 +595,7 @@ function constantFoldSource(source) {
 }
 
 module.exports = {
-  friendlyName, makeNameFactory, genObfuscatedIdentifier, setReservedNames, isReserved, opaqueTrue, opaqueFalse,
+  friendlyName, makeNameFactory, genObfuscatedIdentifier, setReservedNames, restoreReservedNames, isReserved, opaqueTrue, opaqueFalse,
   junkLocalBlock, deadBranch, opaqueWrapper, junkDispatchArm, injectJunkBetweenStatements,
   randomizeEncryptionParams, encryptTextToBytes, encodeStringValue, encryptStringToken,
   maskNumberValue, maskIntegerToken, applyLexedPasses, minifyLua, flattenStatementList,

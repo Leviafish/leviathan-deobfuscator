@@ -53,7 +53,7 @@ const engines = {
 };
 
 const HEAVY = new Set(['luraph', 'luraph15', 'moonveil', 'phosphor', 'moonsec']);
-const JOB_DEADLINE_MS = parseInt(process.env.JOB_TIMEOUT_MS || '', 10) || 12 * 60 * 1000;
+const JOB_DEADLINE_MS = parseInt(process.env.JOB_TIMEOUT_MS || '', 10) || 20 * 60 * 1000;
 const HEAVY_QUEUE = new JobQueue('heavy', parseInt(process.env.HEAVY_CONCURRENCY || '', 10) || (LOW_MEM ? 1 : 4), 0);
 const FAST_QUEUE = new JobQueue('fast', parseInt(process.env.FAST_CONCURRENCY || '', 10) || (LOW_MEM ? 2 : Math.max(2, Math.min(4, (require('os').cpus() || [{ length: 4 }]).length))), 0);
 
@@ -232,7 +232,7 @@ function looksUnchanged(source, output) {
 function attemptBudget(engineId, fast, deadline) {
   const left = deadline - Date.now() - 2000;
   if (left <= 0) return 0;
-  const cap = fast ? 75000 : engineId === 'luraph' || engineId === 'luraph15' || engineId === 'moonveil' ? 480000 : engineId === 'phosphor' ? 300000 : engineId === 'emulator' ? 60000 : 240000;
+  const cap = fast ? 75000 : engineId === 'luraph' || engineId === 'luraph15' || engineId === 'moonveil' ? 900000 : engineId === 'phosphor' ? 300000 : engineId === 'emulator' ? 60000 : 240000;
   return Math.max(15000, Math.min(cap, left));
 }
 

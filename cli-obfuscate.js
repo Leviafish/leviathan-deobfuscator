@@ -12,11 +12,12 @@ function printUsage() {
   console.log('       node cli-obfuscate.js --harness [--presets fast,balanced,strong] [--seeds 42,7]');
   console.log('       node cli-obfuscate.js --bench --preset strong');
   console.log('       node cli-obfuscate.js --redteam <file.lua> [--preset strong]');
+  console.log('       node cli-obfuscate.js --acceptance   (our own deobf must NOT rebuild a working script)');
   console.log('extra: --anti-hook 0|1 --anti-tamper 0|1 --anti-debug 0|1 --ast 0|1 --ast-hook 0|1 --protection 0|1|2');
   console.log('presets: ' + Object.keys(core.obfuscatePresets || {}).join(', '));
   console.log('example: node cli-obfuscate.js script.lua --preset strong -o script.obfuscated.lua');
 }
-const flags = { preset: 'strong', seed: null, out: null, selftest: false, verify: null, harness: false, bench: false, redteam: false, presets: null, seeds: null, antiHook: undefined, antiTamper: undefined, antiDebug: undefined, ast: undefined, astHook: undefined, protection: undefined };
+const flags = { preset: 'strong', seed: null, out: null, selftest: false, verify: null, harness: false, bench: false, redteam: false, acceptance: false, presets: null, seeds: null, antiHook: undefined, antiTamper: undefined, antiDebug: undefined, ast: undefined, astHook: undefined, protection: undefined };
 const positional = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -28,6 +29,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--harness') flags.harness = true;
   else if (a === '--bench') flags.bench = true;
   else if (a === '--redteam') flags.redteam = true;
+  else if (a === '--acceptance') flags.acceptance = true;
   else if (a === '--presets') flags.presets = String(args[++i]).split(',').map((s) => s.trim()).filter(Boolean);
   else if (a === '--seeds') flags.seeds = String(args[++i]).split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !Number.isNaN(n));
   else if (a === '--anti-hook') flags.antiHook = args[++i] === '1';
@@ -67,6 +69,15 @@ async function main() {
       console.log('[bench] preset=' + p, 'totalMs=' + b.totalMs, 'avgMs=' + b.avgMs);
     }
     process.exit(0);
+  }
+  if (flags.acceptance) {
+    const { acceptanceTest } = require('./core/obfuscate/acceptance');
+    console.log('[acceptance] obfuscate -> our own deobfuscator -> can the recovered script still run?');
+    const rep = await acceptanceTest({ presets: flags.presets || ['balanced', 'strong', 'extreme', 'maximum'], seeds: flags.seeds || [42] });
+    console.log('[acceptance] ' + rep.summary);
+    console.log('[acceptance] VM builds still crackable:', rep.vmLeaked, rep.vmLeaked === 0 ? '-> PASS' : '-> FAIL');
+    for (const r of rep.results.filter((x) => x.isVm && x.recoveredWorks)) console.log('  LEAK', r.preset, r.case, 'seed=' + r.seed);
+    process.exit(rep.ok ? 0 : 1);
   }
   if (flags.redteam) {
     const { redTeam } = require('./core/obfuscate/redteam');

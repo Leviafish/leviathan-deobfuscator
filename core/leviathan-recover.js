@@ -6,6 +6,7 @@
 
 const parser = require('./lua-parser');
 const gen = require('./lua-gen');
+const { mapAst } = require('./obfuscate/astpass');
 
 function isNum(n) { return n && n.type === 'NumericLiteral'; }
 function isId(n, name) { return n && n.type === 'Identifier' && n.name === name; }
@@ -99,32 +100,38 @@ function bodyOf(fn) {
 
 // ---------------------------------------------------------------- unwrap shell
 function unwrapTopLevel(chunk, stats) {
-  const body = chunk.body;
-  const out = [];
-  for (let i = 0; i < body.length; i++) {
-    const st = body[i];
-    // (function() ... end)()
-    if (st.type === 'ExpressionStatement' && st.expression && st.expression.type === 'CallExpression') {
-      const call = st.expression;
-      const base = call.base;
-      if (base && base.type === 'FunctionExpression' && (!call.arguments || !call.arguments.length)) {
-        const inner = bodyOf(base);
-        if (inner && inner.length) { out.push(...inner); stats.unwrapped++; continue; }
-      }
-      // NAME() where NAME was declared as a local function above
-      if (base && base.type === 'Identifier') {
-        const declIdx = out.findIndex((s) => s.type === 'LocalFunctionDeclaration' && s.identifier === base.name);
-        if (declIdx !== -1) {
-          const decl = out[declIdx];
-          const inner = bodyOf(decl);
-          out.splice(declIdx, 1);
-          if (inner && inner.length) { out.push(...inner); stats.unwrapped++; continue; }
+  // repeat until stable — wrappers nest (wrapDepth > 1)
+  for (let pass = 0; pass < 6; pass++) {
+    const body = chunk.body;
+    const out = [];
+    let changed = false;
+    for (let i = 0; i < body.length; i++) {
+      const st = body[i];
+      // (function() ... end)()  — the parser wraps the callee in a ParenExpression
+      if (st.type === 'ExpressionStatement' && st.expression && st.expression.type === 'CallExpression') {
+        const call = st.expression;
+        let base = call.base;
+        if (base && base.type === 'ParenExpression' && base.expression && base.expression.type === 'FunctionExpression') base = base.expression;
+        if (base && base.type === 'FunctionExpression' && (!call.arguments || !call.arguments.length)) {
+          const inner = bodyOf(base);
+          if (inner && inner.length) { out.push(...inner); stats.unwrapped++; changed = true; continue; }
+        }
+        // NAME() where NAME was declared as a local function above
+        if (base && base.type === 'Identifier') {
+          const declIdx = out.findIndex((s) => s.type === 'LocalFunctionDeclaration' && s.identifier === base.name);
+          if (declIdx !== -1) {
+            const decl = out[declIdx];
+            const inner = bodyOf(decl);
+            out.splice(declIdx, 1);
+            if (inner && inner.length) { out.push(...inner); stats.unwrapped++; changed = true; continue; }
+          }
         }
       }
+      out.push(st);
     }
-    out.push(st);
+    chunk.body = out;
+    if (!changed) break;
   }
-  chunk.body = out;
   return chunk;
 }
 
@@ -196,6 +203,23 @@ function removeIntegrityJunk(chunk, stats) {
 }
 
 // ------------------------------------------------------------ dispatcher restore
+// The dispatcher is written as `if S==1 then ... else if S==2 then ... else ... end`,
+// which the parser represents as IfStatement{clauses:[c1], elseBody:[IfStatement{...}]}.
+// Collect the whole chain.
+function collectIfChain(ifStmt) {
+  const out = [];
+  let cur = ifStmt;
+  let tail = null;
+  while (cur) {
+    for (const c of cur.clauses || []) out.push(c);
+    const eb = cur.elseBody;
+    if (eb && eb.length === 1 && eb[0].type === 'IfStatement') { cur = eb[0]; continue; }
+    if (eb && eb.length) tail = eb;
+    break;
+  }
+  return { clauses: out, tail };
+}
+
 function findDispatcher(node) {
   let found = null;
   walkTree(node, (n) => {
@@ -203,10 +227,10 @@ function findDispatcher(node) {
     if (n.type !== 'WhileStatement' || !isTrue(n.condition)) return;
     const b = n.body || [];
     if (b.length !== 1 || b[0].type !== 'IfStatement') return;
-    const clauses = b[0].clauses || [];
+    const { clauses } = collectIfChain(b[0]);
     if (clauses.length < 2) return;
     if (!clauses.every((c) => c.condition && c.condition.type === 'BinaryExpression' && c.condition.operator === '==' && isNum(c.condition.right))) return;
-    found = { whileStmt: n, ifStmt: b[0] };
+    found = { whileStmt: n, ifStmt: b[0], chain: clauses };
     return false;
   });
   return found;
@@ -215,10 +239,11 @@ function findDispatcher(node) {
 function unflatten(chunk, stats) {
   const found = findDispatcher(chunk);
   if (!found) return chunk;
-  const { whileStmt, ifStmt } = found;
-  const stateName = ifStmt.clauses[0].condition.left && ifStmt.clauses[0].condition.left.name;
+  const { whileStmt, chain } = found;
+  const stateName = chain[0].condition.left && chain[0].condition.left.name;
   const restored = [];
-  for (const clause of ifStmt.clauses) {
+  const branches = chain.slice();
+  for (const clause of branches) {
     const cond = clause.condition;
     if (!cond || cond.type !== 'BinaryExpression' || cond.operator !== '==' || !isId(cond.left, stateName)) continue;
     const body = (clause.body || []).slice();
@@ -346,15 +371,127 @@ function stripJunk(chunk, stats) {
   return chunk;
 }
 
+// ------------------------------------------------------------------ pool decode
+// The string pool lives at file scope: a big numeric table (blob), a 6-entry
+// parameter table and a decoder function with one parameter. Pool indices may be
+// blended with a salt local (`D(SALT - k)`) — resolve both forms.
+function decodePoolAst(ast, stats) {
+  const top = ast.body;
+  const numericLocals = new Map();
+  const tables = [];
+  for (const st of top) {
+    if (st.type !== 'LocalStatement' || st.init.length !== 1) continue;
+    const init = st.init[0];
+    if (init.type === 'NumericLiteral') { numericLocals.set(st.names[0], init.value); continue; }
+    if (init.type !== 'TableConstructorExpression') continue;
+    const fields = init.fields;
+    if (!fields.length) { tables.push({ stmt: st, nums: [], empty: true }); continue; }
+    if (!fields.every((f) => f.type === 'Value' && f.value && f.value.type === 'NumericLiteral')) continue;
+    tables.push({ stmt: st, nums: fields.map((f) => f.value.value) });
+  }
+  const params = tables.find((t) => t.nums.length === 6);
+  if (!params) return null;
+  const blob = tables.filter((t) => t !== params && t.nums.length).sort((a, b) => b.nums.length - a.nums.length)[0];
+  if (!blob) return null;
+  let decoder = null;
+  for (const st of top) {
+    if (st.type === 'LocalFunctionDeclaration' && st.params.length === 1) { decoder = st; break; }
+  }
+  if (!decoder) return null;
+
+  const [count, secret, variant, mult, add, rot] = params.nums;
+  let decoded = null;
+  try {
+    const { decodePool, decodeString } = require('./obfuscate/stringvm');
+    decoded = decodePool({ enc: blob.nums, secret, variant, mult, add, rot }, count).map(decodeString);
+  } catch { return null; }
+
+  const resolveIndex = (expr) => {
+    if (!expr) return null;
+    if (expr.type === 'NumericLiteral') return expr.value;
+    if (expr.type === 'ParenExpression') return resolveIndex(expr.expression);
+    if (expr.type === 'BinaryExpression' && expr.left && expr.left.type === 'Identifier' && expr.right && expr.right.type === 'NumericLiteral') {
+      const base = numericLocals.get(expr.left.name);
+      if (base === undefined) return null;
+      if (expr.operator === '-') return base - expr.right.value;
+      if (expr.operator === '+') return base + expr.right.value;
+    }
+    return null;
+  };
+
+  let inlined = 0;
+  mapAst(ast, (node) => {
+    if (node.type !== 'CallExpression') return undefined;
+    const base = node.base;
+    if (!base || base.type !== 'Identifier' || base.name !== decoder.identifier) return undefined;
+    const idx = resolveIndex(node.arguments && node.arguments[0]);
+    if (idx === null || idx < 1 || idx > decoded.length) return undefined;
+    inlined++;
+    return { type: 'StringLiteral', value: decoded[idx - 1], raw: JSON.stringify(decoded[idx - 1]) };
+  });
+
+  // remove the pool: blob + params + empty tables + the decrypt/check do-blocks + decoder
+  const remove = new Set([blob.stmt, params.stmt, decoder]);
+  for (const t of tables) if (t.empty) remove.add(t.stmt);
+  const poolNames = new Set();
+  for (const t of tables) if (t.stmt.names && t.stmt.names[0]) poolNames.add(t.stmt.names[0]);
+  for (const st of top) {
+    if (st.type !== 'DoStatement') continue;
+    let refs = false;
+    walkTree(st, (n) => { if (n.type === 'Identifier' && poolNames.has(n.name)) refs = true; });
+    if (refs) remove.add(st);
+  }
+  ast.body = ast.body.filter((st) => !remove.has(st));
+  stats.poolRemoved = remove.size;
+  return { strings: decoded, inlined, count };
+}
+
+// Lua/Luau ambiguity: a statement starting with '(' (or '{') right after an
+// expression statement is parsed as a call on that expression. The obfuscated
+// build contains such lines, so the source is disambiguated with ';' before parsing.
+function disambiguate(src) {
+  const lines = String(src || '').split('\n');
+  const out = [];
+  let prev = '';
+  const balanced = (line) => {
+    let depth = 0;
+    let inStr = null;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (inStr) { if (c === '\\') i++; else if (c === inStr) inStr = null; continue; }
+      if (c === '"' || c === "'") { inStr = c; continue; }
+      if (c === '(' || c === '{' || c === '[') depth++;
+      else if (c === ')' || c === '}' || c === ']') depth--;
+    }
+    return depth === 0;
+  };
+  for (const line of lines) {
+    const t = line.trim();
+    if ((t.startsWith('(') || t.startsWith('{')) && prev.trim()) {
+      const p = prev.trim();
+      const endsKeyword = /\b(end|then|else|elseif|until|do|repeat|local|if|while|for|return|function|break|continue|goto)\b$/.test(p);
+      const endsOp = /[=+\-*\/%^#<>~,({\[]$/.test(p);
+      if (!endsKeyword && !endsOp && balanced(prev) && /[)\]}"']$/.test(p)) {
+        out[out.length - 1] = out[out.length - 1] + ';';
+      }
+    }
+    out.push(line);
+    if (t) prev = line;
+  }
+  return out.join('\n');
+}
+
 function recover(source) {
-  const stats = { unwrapped: 0, protectionRemoved: 0, junkRemoved: 0, opaqueResolved: 0, unflattened: 0 };
+  const stats = { unwrapped: 0, protectionRemoved: 0, junkRemoved: 0, opaqueResolved: 0, unflattened: 0, blended: 0 };
   let ast;
   try {
-    ast = parser.parse(source);
+    ast = parser.parse(disambiguate(source));
   } catch (e) {
     return { ok: false, error: 'parse failed: ' + String(e && e.message || e).slice(0, 160), stats };
   }
   try {
+    const pool = decodePoolAst(ast, stats);
+    if (pool) stats.stringsDecoded = pool.inlined;
     ast = unwrapTopLevel(ast, stats);
     ast = peelDoBlocks(ast, stats);
     ast = removeProtection(ast, stats);
@@ -363,10 +500,10 @@ function recover(source) {
     ast = stripJunk(ast, stats);
     ast = peelDoBlocks(ast, stats);
     const code = gen.generate(ast);
-    return { ok: true, code, stats };
+    return { ok: true, code, stats, strings: pool ? pool.strings : null };
   } catch (e) {
     return { ok: false, error: 'recovery failed: ' + String(e && e.message || e).slice(0, 160), stats };
   }
 }
 
-module.exports = { recover, evalConst, unwrapTopLevel, removeProtection, unflatten, stripJunk, walkTree, filterTree, findParentList };
+module.exports = { recover, decodePoolAst, evalConst, unwrapTopLevel, removeProtection, unflatten, stripJunk, walkTree, filterTree, findParentList, mapAst };

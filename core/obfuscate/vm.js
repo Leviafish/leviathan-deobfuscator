@@ -1,20 +1,17 @@
 'use strict';
-// VM layer — Phase 2 stub (by design).
-// Phase 1 ships the transform pipeline; vmLevel > 0 is accepted in presets/API now
-// so the Bot/Web/CLI contract is stable, but honestly reports fallback.
-// No marker comment is emitted: a `-- vm:...` line is a free fingerprint for every
-// deobfuscator, so the level is reported through stats/API only.
-// When the bytecode VM lands, this module becomes the real emitter:
-//   compile AST -> proto tree -> opcode shuffle -> encrypted consts -> Levititas runtime.
+// VM layer — the program VM lives in stringvm.js (buildProgramBlob / emitProgramLoader).
+// This module only reports the level: index.js decides whether to wrap the program
+// into the VM. No marker comment is ever emitted (a `-- vm:...` line is a free
+// fingerprint for every scanner).
 
-function applyVmLayer(code, rng, opts) {
+function vmPlan(opts) {
   const level = Math.max(0, Math.min(5, Number(opts.vmLevel) || 0));
-  if (level === 0) return { code, note: null, vm: 'none' };
+  if (level === 0) return { level: 0, note: null, vm: 'none' };
   return {
-    code,
-    note: 'vmLevel ' + level + ' accepted (API ready) — Phase 1 builds with transforms; full bytecode VM is Phase 2. Output is transform output (no fake VM, no marker comment).',
-    vm: 'transforms-fallback',
+    level,
+    note: 'vmLevel ' + level + ' — the program is encrypted into a single blob and executed through loadstring (static recovery needs execution).',
+    vm: 'program-vm',
   };
 }
 
-module.exports = { applyVmLayer };
+module.exports = { vmPlan };

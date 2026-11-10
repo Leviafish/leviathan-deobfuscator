@@ -57,7 +57,11 @@ function chunk(input) {
       continue;
     }
     if (c === 59 && depth === 0) {
-      res += '\n';
+      // keep the ';' when the next statement starts with '(' — otherwise Lua/Luau
+      // reads it as a call on the previous expression ("ambiguous syntax")
+      let j = i + 1;
+      while (j < s.length && (s[j] === ' ' || s[j] === '\t' || s[j] === '\n' || s[j] === '\r')) j++;
+      res += (s[j] === '(') ? ';\n' : '\n';
       i++;
       continue;
     }

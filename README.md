@@ -77,9 +77,11 @@ The setup wizard: installs dependencies (first time), validates your `.env`, gen
 
 **Obfuscation (same bot — protect clean code)**
 - `/obfuscate` `file:` or `url:` — Leviathan (JS) protects a clean script · `preset:` fast/balanced/strong/extreme/maximum · `seed:` reproducible builds · `name:` custom output · returns `.obfuscated.lua`
-- Strong+ = pooled string VM (no literal in the file) + AST secret-hook guards + anti-tamper / anti-hook / anti-debug checks · output carries no fingerprint comments
-- Verified by the correctness harness (240/240: syntax + Luau-run + stdout-identical) and the red-team loop (0/12 generic engines recover any string)
-- Round-trip: `/obfuscate` → `/detect` (self-check reads `leviathan`) → `/deobfuscate engine: leviathan` (full AST recovery) → `/duel` to race engines
+- `strong`+ = **program VM**: the whole program is encrypted into one blob and executed through `loadstring` — a static analyser sees nothing, and even our own deobfuscator cannot rebuild a working script (`--acceptance`: 48/48 neutralised)
+- Plus: pooled string VM, secret blending (strip the secret and the script breaks), runtime pool checksum, anti-hook/anti-debug
+- Output carries no fingerprint comments — only the brand line
+- Verified by the correctness harness (240/240: syntax + Luau-run + stdout-identical)
+- Round-trip: `/obfuscate` → `/detect` (self-check reads `leviathan`) → `/deobfuscate engine: leviathan` (transform tier) → `/duel` to race engines
 
 **Moderation (approval-based)**
 - `/modsetup` — admin channel + mod role. Automod flags rude words → bot posts **Mute / Kick / Dismiss** buttons in the admin channel — **it never punishes until an admin confirms** (falls back to DMing the server owner)

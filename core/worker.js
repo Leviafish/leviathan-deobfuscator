@@ -8,7 +8,11 @@ const REUSE_LIMIT = 10;
 const READY_TIMEOUT_MS = 3000;
 
 let entry = null;
-try { entry = require('./worker-child-source'); } catch {}
+// The embedded worker bundle is a build artifact — it can lag behind core/beautify.js
+// and core/lua-gen.js. Prefer the live sources unless we are running from a bundle.
+if (globalThis.__LEVIATHAN_BUNDLED__) {
+  try { entry = require('./worker-child-source'); } catch {}
+}
 
 const pool = [];
 let liveCount = 0;

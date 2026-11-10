@@ -151,12 +151,20 @@ function generateExpr(node, parentPrec, ind) {
       return '(' + generateExpr(node.expression, 0, level) + ')';
     case 'FunctionExpression':
       return 'function' + genParams(node) + '\n' + genBody(node.body, level + 1) + '\n' + '    '.repeat(level) + 'end';
-    case 'CallExpression':
-      return generateExpr(node.base, 0, level) + '(' + node.arguments.map((a) => generateExpr(a, 0, level)).join(', ') + ')';
+    case 'CallExpression': {
+      // a function expression base must be parenthesised: `function() end()` is invalid Lua
+      const base = node.base;
+      const baseStr = (base && base.type === 'FunctionExpression')
+        ? '(' + generateExpr(base, 0, level) + ')'
+        : generateExpr(base, 0, level);
+      return baseStr + '(' + node.arguments.map((a) => generateExpr(a, 0, level)).join(', ') + ')';
+    }
     case 'TableCallExpression':
-      return generateExpr(node.base, 0, level) + generateExpr(node.arguments[0], 0, level);
+      // Luau rejects `f{...}` as ambiguous — always parenthesise the table argument
+      return generateExpr(node.base, 999, level) + '(' + generateExpr(node.arguments[0], 0, level) + ')';
     case 'StringCallExpression':
-      return generateExpr(node.base, 0, level) + ' ' + generateExpr(node.argument, 0, level);
+      // `f "str"` is ambiguous in Luau — always use the call syntax
+      return generateExpr(node.base, 999, level) + '(' + generateExpr(node.argument, 0, level) + ')';
     case 'MemberExpression':
       return generateExpr(node.base, 999, level) + node.indexer + node.identifier;
     case 'IndexExpression':
@@ -177,8 +185,12 @@ function generateExpr(node, parentPrec, ind) {
     case 'LogicalExpression':
     case 'BinaryExpression': {
       const prec = PREC[node.operator] || 0;
+      // `..` and `^` are right-associative; everything else is left-associative.
+      // For a left-associative operator the right operand needs parentheses when it
+      // has the same precedence (a - (b - c) must not become a - b - c).
+      const rightAssoc = node.operator === '..' || node.operator === '^';
       const left = generateExpr(node.left, prec, level);
-      const right = generateExpr(node.right, prec, level);
+      const right = generateExpr(node.right, rightAssoc ? prec : prec + 1, level);
       const str = left + ' ' + node.operator + ' ' + right;
       return parentPrec > prec ? '(' + str + ')' : str;
     }
