@@ -489,4 +489,5 @@ module.exports = {
   runHarness: require('./obfuscate/harness').runHarness,
   runBench: require('./obfuscate/harness').bench,
   runLuau: require('./obfuscate/runner').runLuau,
+  redTeam: require('./obfuscate/redteam').redTeam,
 };

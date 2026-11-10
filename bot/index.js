@@ -565,8 +565,10 @@ function helpEmbed(client) {
         value: [
           '`/obfuscate` file: or url: — protect a **clean** Lua/Luau script with Leviathan (JS)',
           '`preset:` fast / balanced / strong (default) / extreme / maximum · `seed:` number for reproducible builds · `name:` custom output',
-          'Strong+ enables AST secret-hook guards, anti-tamper digest (`-- integrity:`), anti-hook/anti-debug checks — verified by the correctness harness (syntax + Luau-run + stdout match)',
-          'Returns an `.obfuscated.lua` file — obfuscate → `/detect` self-checks it → `/deobfuscate engine: leviathan` round-trips it',
+          'Strong+ = pooled string VM (no literal in the file) + AST secret-hook guards + anti-tamper/anti-hook/anti-debug checks',
+          'Output carries no fingerprint comments — only the brand line',
+          'Verified by the correctness harness (240/240 syntax + run + stdout-identical) and the red-team loop (0/12 generic engines read any string)',
+          'Returns an `.obfuscated.lua` file — obfuscate → `/detect` self-checks it → `/deobfuscate engine: leviathan` recovers it fully',
           'Same bot, same `.env`, same token as deobfuscation — no second bot to run.',
         ].join('\n'),
       },

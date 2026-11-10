@@ -152,7 +152,11 @@ app.post('/api/obfuscate', upload.single('file'), (req, res) => {
     return res.send(r.output);
   }
   const integrity = r.stats && r.stats.integrity ? core.verifyIntegrity(r.output) : null;
-  res.json({ ok: true, output: r.output, stats: r.stats, preset: r.preset, detected: detect(r.output), integrity });
+  res.json({
+    ok: true, output: r.output, stats: r.stats, preset: r.preset,
+    detected: detect(r.output),
+    integrity: integrity && integrity.expected ? integrity : { digest: r.stats.integrity, embedded: false },
+  });
 });
 
 app.get('/api/jobs/:id', (req, res) => {

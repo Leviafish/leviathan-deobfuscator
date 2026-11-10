@@ -5,6 +5,7 @@
 // except optional constant folding which safely no-ops on parse failure.
 
 const lexer = require('./lexer');
+const stringvm = require('./stringvm');
 const { tokenize, significantTokens } = lexer;
 
 const LUA_KEYWORDS = lexer.LUA_KEYWORDS;
@@ -17,6 +18,10 @@ function setReservedNames(names) {
 }
 function isReserved(name) { return RESERVED_NAMES.has(name); }
 
+// Friendly word pairs are intentionally NOT used for generated identifiers by default:
+// dictionary words leak (a user string containing "Player" would match the identifier
+// "PlayerPeace42"), which hands string-hunting engines a free dictionary attack.
+// The 'branded' style keeps them as an explicit opt-in.
 const FRIENDLY_PAIRS = [
   ['Happy','Apple'],['Sunny','River'],['Blue','Smile'],['Green','Friend'],['Red','Garden'],
   ['Golden','Star'],['Silver','Moon'],['Bright','Cat'],['Kind','Dog'],['Brave','Bird'],
@@ -37,18 +42,18 @@ function friendlyName(rng) {
 
 function makeNameFactory(rng, style, reserved) {
   const used = new Set([...RESERVED_NAMES, ...(reserved || [])]);
-  let counter = 0;
+  const counter = [0];
   const hexDigits = '0123456789abcdef';
   const soupFirst = 'abcdefghijklmnopqrstuvwxyz_';
   const soupChars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   function hexName() {
-    counter++;
+    counter[0]++;
     let body = '';
     for (let i = 0; i < 6; i++) body += hexDigits[rng.randint(0, 15)];
     return '_0x' + body;
   }
   function soupName() {
-    counter++;
+    counter[0]++;
     const len = 6 + rng.randint(0, 3);
     let body = soupFirst[rng.randint(0, soupFirst.length - 1)];
     for (let i = 1; i < len; i++) body += soupChars[rng.randint(0, soupChars.length - 1)];
@@ -59,19 +64,20 @@ function makeNameFactory(rng, style, reserved) {
     for (let attempt = 0; attempt < 1000; attempt++) {
       const roll = rng.randint(0, 99);
       let candidate;
-      if (roll < 70) candidate = friendlyName(rng);
-      else if (st === 'hex' || roll < 80) candidate = hexName();
-      else if (st === 'soup' || roll < 90) candidate = soupName();
-      else candidate = friendlyName(rng);
-      // numbered suffix collision guard like python counter>1 chance
+      // 'branded' keeps the friendly dictionary style (opt-in), everything else is hex/soup
+      if (st === 'branded') candidate = friendlyName(rng);
+      else if (roll < 35) candidate = hexName();
+      else if (roll < 80) candidate = soupName();
+      else candidate = hexName();
       if (candidate.length < 3) continue;
-      if (candidate[0] >= '0' && candidate[0] <= '9') continue;
+      if (candidate[0] >= '0' && candidate[0] <= '9') continue; // never start with a digit
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(candidate)) continue;
       if (LUA_KEYWORDS.has(candidate)) continue;
       if (used.has(candidate)) continue;
       used.add(candidate);
       return candidate;
     }
-    const fallback = 'KindFriend' + rng.randint(0, 9999);
+    const fallback = '_0x' + rng.randint(0, 999999).toString(16);
     used.add(fallback);
     return fallback;
   };
@@ -86,25 +92,25 @@ function genObfuscatedIdentifier(rng) {
 }
 
 function genObfuscatedIdentifierOnce(rng) {
-  try {
-    if (rng.randint(0, 99) < 75) {
-      const c = friendlyName(rng);
-      if (!LUA_KEYWORDS.has(c) && c.length >= 3 && !(c[0] >= '0' && c[0] <= '9')) return c;
-    }
-  } catch {}
-  const pick = rng.randint(0, 2);
+  // hex / soup only — dictionary words would leak user strings (dictionary attack)
   const hexDigits = '0123456789abcdef';
+  const soupFirst = 'abcdefghijklmnopqrstuvwxyz_';
   const soupChars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const pick = rng.randint(0, 2);
   if (pick === 0) {
     let body = '';
     for (let i = 0; i < 6; i++) body += hexDigits[rng.randint(0, 15)];
     return '_0x' + body;
   }
-  if (pick === 1) return friendlyName(rng);
-  const first = 'abcdefghijklmnopqrstuvwxyz_';
-  let body = first[rng.randint(0, first.length - 1)];
-  const extra = 6 + rng.randint(0, 3) - 1;
-  for (let i = 0; i < extra; i++) body += soupChars[rng.randint(0, soupChars.length - 1)];
+  if (pick === 1) {
+    let body = soupFirst[rng.randint(0, soupFirst.length - 1)];
+    const extra = 6 + rng.randint(0, 3) - 1;
+    for (let i = 0; i < extra; i++) body += soupChars[rng.randint(0, soupChars.length - 1)];
+    return body;
+  }
+  // mixed — must not start with a digit
+  let body = soupFirst[rng.randint(0, soupFirst.length - 1)];
+  for (let i = 0; i < 6; i++) body += soupChars[rng.randint(0, soupChars.length - 1)];
   return body;
 }
 
@@ -277,7 +283,9 @@ function maskIntegerToken(tokenText, rng) {
   return maskNumberValue(v, rng);
 }
 
-// applyLexedPasses — rename + string encryption + numeric masking in one token pass
+// applyLexedPasses — rename + pooled string encryption + numeric masking in one token pass
+// Strings go through the pooled String VM (core/obfuscate/stringvm.js) instead of inline
+// per-string decryptors — inline decoders are a known signature for every deobfuscator.
 function applyLexedPasses(source, rng, opts) {
   const styleName = opts.nameStyle || 'random';
   const tokens = tokenize(source);
@@ -287,7 +295,34 @@ function applyLexedPasses(source, rng, opts) {
   const mapping = {};
   for (const orig of declared) mapping[orig] = nextId(effectiveStyle);
 
-  const pooled = {};
+  // --- collect strings for the pool (plain values, before encryption) ---
+  const poolEntries = [];
+  const poolIndex = new Map();
+  let pool = null;
+  const plainOf = (t) => {
+    if (t.kind === 'longstring') {
+      const [content] = lexer.longStringContent(t.value);
+      return content;
+    }
+    return lexer.interpretShortString(t.value);
+  };
+  if (opts.stringEncryption) {
+    for (const t of tokens) {
+      if (t.kind !== 'string' && t.kind !== 'longstring') continue;
+      const plain = plainOf(t);
+      if (plain === null || plain.length === 0) continue;
+      if (!poolIndex.has(plain)) {
+        poolIndex.set(plain, poolEntries.length);
+        poolEntries.push({ value: plain });
+      }
+    }
+    if (poolEntries.length) {
+      // pool locals live at file scope — they must not collide with any user name
+      const forbidden = new Set(Object.values(mapping).concat(declared, Object.keys(mapping)));
+      pool = stringvm.buildPool(poolEntries, rng, forbidden);
+    }
+  }
+
   const out = [];
   let curlyDepth = 0;
   for (let position = 0; position < tokens.length; position++) {
@@ -303,14 +338,13 @@ function applyLexedPasses(source, rng, opts) {
         else out.push(value);
         continue;
       }
-      if (opts.stringPooling && pooled[value]) { out.push(pooled[value]); continue; }
-      const enc = encryptStringToken(value, rng);
-      if (enc === null) { out.push(value); continue; }
-      let wrapped = enc;
-      if (opts.lazyDecode) wrapped = '(function() return ' + wrapped + ' end)()';
-      if (opts.constantMutation) wrapped = '(' + wrapped + '..' + '""' + ')';
-      if (opts.stringPooling) pooled[value] = wrapped;
-      out.push(wrapped); continue;
+      const plain = plainOf({ kind, value });
+      if (plain === null || plain.length === 0) { out.push(value); continue; }
+      const idx = poolIndex.get(plain);
+      if (idx === undefined) { out.push(value); continue; }
+      let call = pool.names.D + '(' + (idx + 1) + ')';
+      if (opts.constantMutation) call = '(' + call + '..' + '""' + ')';
+      out.push(call); continue;
     }
     if (kind === 'number_int') {
       if (!opts.numericEncryption) {
@@ -341,7 +375,7 @@ function applyLexedPasses(source, rng, opts) {
     }
     out.push(value);
   }
-  return { code: out.join(''), mapping };
+  return { code: out.join(''), mapping, pool };
 }
 
 function minifyLua(source, rng) {

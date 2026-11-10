@@ -11,11 +11,12 @@ function printUsage() {
   console.log('       node cli-obfuscate.js --verify <obfuscated.lua>');
   console.log('       node cli-obfuscate.js --harness [--presets fast,balanced,strong] [--seeds 42,7]');
   console.log('       node cli-obfuscate.js --bench --preset strong');
+  console.log('       node cli-obfuscate.js --redteam <file.lua> [--preset strong]');
   console.log('extra: --anti-hook 0|1 --anti-tamper 0|1 --anti-debug 0|1 --ast 0|1 --ast-hook 0|1 --protection 0|1|2');
   console.log('presets: ' + Object.keys(core.obfuscatePresets || {}).join(', '));
   console.log('example: node cli-obfuscate.js script.lua --preset strong -o script.obfuscated.lua');
 }
-const flags = { preset: 'strong', seed: null, out: null, selftest: false, verify: null, harness: false, bench: false, presets: null, seeds: null, antiHook: undefined, antiTamper: undefined, antiDebug: undefined, ast: undefined, astHook: undefined, protection: undefined };
+const flags = { preset: 'strong', seed: null, out: null, selftest: false, verify: null, harness: false, bench: false, redteam: false, presets: null, seeds: null, antiHook: undefined, antiTamper: undefined, antiDebug: undefined, ast: undefined, astHook: undefined, protection: undefined };
 const positional = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -26,6 +27,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--verify') flags.verify = args[++i];
   else if (a === '--harness') flags.harness = true;
   else if (a === '--bench') flags.bench = true;
+  else if (a === '--redteam') flags.redteam = true;
   else if (a === '--presets') flags.presets = String(args[++i]).split(',').map((s) => s.trim()).filter(Boolean);
   else if (a === '--seeds') flags.seeds = String(args[++i]).split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !Number.isNaN(n));
   else if (a === '--anti-hook') flags.antiHook = args[++i] === '1';
@@ -66,6 +68,23 @@ async function main() {
     }
     process.exit(0);
   }
+  if (flags.redteam) {
+    const { redTeam } = require('./core/obfuscate/redteam');
+    const target = positional[0] || path.join(__dirname, 'samples', 'sample-clean.lua');
+    const p = path.isAbsolute(target) ? target : path.join(process.cwd(), target);
+    if (!fs.existsSync(p)) { console.error('[redteam] file not found: ' + p); process.exit(1); }
+    const source = fs.readFileSync(p, 'utf8');
+    for (const preset of (flags.presets || [flags.preset])) {
+      const rep = await redTeam(source, { preset, seed: flags.seeds ? flags.seeds[0] : 42, engineTimeout: 30000 });
+      console.log('===== ' + preset + ' | generic engines recovered ' + rep.staticEnginesRecovered + '/' + rep.staticEnginesTested +
+        ' | resistance ' + rep.resistanceScore + ' | dedicated engine leak ' + rep.dedicatedRecovered + ' =====');
+      for (const r of rep.results) {
+        const tag = r.ok ? (r.semantic && r.semantic.same ? 'FULL ' : r.partial ? 'PART ' : 'WEAK ') : r.rejected ? 'SKIP ' : 'FAIL ';
+        console.log(' ', tag, r.kind.padEnd(7), r.engine.padEnd(13), 'leak', String(r.leakRatio).padEnd(6), 'bytes', String(r.outputBytes).padEnd(7), (r.error || '').slice(0, 60));
+      }
+    }
+    process.exit(0);
+  }
   if (!positional.length) { printUsage(); process.exit(1); }
   const input = positional[0];
   const p = path.isAbsolute(input) ? input : path.join(process.cwd(), input);
@@ -90,7 +109,11 @@ async function main() {
   console.log('[obfuscate] stats:', JSON.stringify(r.stats));
   if (r.stats && r.stats.integrity) {
     const v = core.verifyIntegrity(r.output);
-    console.log('[verify] integrity ' + r.stats.integrity + ' -> ' + (v.ok ? 'OK' : 'MISMATCH ' + JSON.stringify(v)));
+    if (v.error === 'no integrity header') {
+      console.log('[verify] digest ' + r.stats.integrity + ' computed (not embedded — no fingerprint comment in the file)');
+    } else {
+      console.log('[verify] integrity ' + r.stats.integrity + ' -> ' + (v.ok ? 'OK' : 'MISMATCH ' + JSON.stringify(v)));
+    }
   }
   const det = core.detect(r.output);
   console.log('[obfuscate] self-detect: ' + (det.engine || 'unknown') + ' ' + Math.round((det.confidence || 0) * 100) + '%');

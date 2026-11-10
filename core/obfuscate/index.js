@@ -14,6 +14,7 @@ const { applyVmLayer } = require('./vm');
 const protections = require('./protections');
 const astpass = require('./astpass');
 const digest = require('./digest');
+const stringvm = require('./stringvm');
 
 function validateSource(source) {
   if (typeof source !== 'string' || !source.trim()) return 'empty input';
@@ -58,6 +59,7 @@ function obfuscate(source, rawOpts = {}) {
     antiBeautify: rawOpts.antiBeautify !== undefined ? rawOpts.antiBeautify : undefined,
     antiTamper: rawOpts.antiTamper !== undefined ? rawOpts.antiTamper : undefined,
     typeArmor: rawOpts.typeArmor !== undefined ? rawOpts.typeArmor : undefined,
+    integrityHeader: rawOpts.integrityHeader !== undefined ? rawOpts.integrityHeader : undefined,
     ast: rawOpts.ast !== undefined ? rawOpts.ast : undefined,
     astSecretHook: rawOpts.astSecretHook !== undefined ? rawOpts.astSecretHook : undefined,
     antiHook: rawOpts.antiHook !== undefined ? rawOpts.antiHook : undefined,
@@ -106,10 +108,17 @@ function obfuscate(source, rawOpts = {}) {
     stats.folded = folded.folded || 0;
   }
 
-  // 3. Lexed passes: rename + string encrypt + number mask
+  // 3. Lexed passes: rename + pooled string encryption + number mask
   const lexed = transforms.applyLexedPasses(code, rng, { ...opts, reservedNames: [ctx.secretName, ctx.checkerName] });
   code = lexed.code;
   stats.renamed = Object.keys(lexed.mapping || {}).length;
+  // pool code (string VM) is emitted at the very top of the final file
+  let poolCode = '';
+  if (lexed.pool) {
+    const emitted = stringvm.emitPool(lexed.pool);
+    poolCode = emitted.code;
+    stats.stringPool = { count: lexed.pool.meta.count, variant: lexed.pool.meta.variant, bytes: lexed.pool.enc.length };
+  }
 
   // 4. Junk/opaque injection between top-level statements
   if (opts.deadCode || opts.opaquePredicates || opts.junkLevel > 0) {
@@ -149,21 +158,24 @@ function obfuscate(source, rawOpts = {}) {
     code = transforms.buildOuterShell(current, rng, { wrapDepth: depth, armorLevel: opts.armorLevel });
   }
 
-  // 6. Type armor + header + file integrity digest
+  // 6. Header — brand only. No fingerprint comments (no -- integrity:, no -- vm:,
+  // no --!strict/--!native/--!optimize type armor) unless explicitly requested.
   if (opts.typeArmor) code = transforms.buildTypeArmor(code, rng);
   const header = generateHeaderComment(rng);
-  // VM layer first (marker), then integrity over the final body (headers excluded)
   const vmRes = applyVmLayer(code, rng, opts);
   code = vmRes.code;
   stats.vm = vmRes.vm;
   if (vmRes.note) stats.warnings.push(vmRes.note);
   let integrityLine = '';
-  if (opts.antiTamper) {
+  if (opts.antiTamper && opts.integrityHeader) {
     const h = digest.hashCode(code);
     integrityLine = '-- integrity:' + h + '\n';
     stats.integrity = h;
+  } else if (opts.antiTamper) {
+    // digest still computed (API/telemetry), but never written as a comment
+    stats.integrity = digest.hashCode(code);
   }
-  code = header + '\n' + integrityLine + code;
+  code = header + '\n' + integrityLine + poolCode + code;
 
   // 8. Validate: balanced + separator hygiene (flatten/wrappers can emit "end if", ";;")
   code = code
