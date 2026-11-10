@@ -53,7 +53,7 @@ function tokenLooksValid(t) {
 }
 
 async function main() {
-  console.log('\n  Leviathan Deobfuscator — setup\n  =========================\n');
+  console.log('\n  Leviathan — setup (one bot: deobf + obf)\n  ======================================\n');
 
   if (!nodeModulesOk()) {
     console.log('[1/4] installing dependencies (one time, ~30s)…');
@@ -127,7 +127,7 @@ async function main() {
   }
 
   console.log('[4/4] pick what to start:');
-  console.log('      1) Discord bot');
+  console.log('      1) Discord bot (THE single bot — does BOTH /deobfuscate and /obfuscate)');
   console.log('      2) Web studio (http://localhost:' + (env.WEB_PORT || '3000') + ')');
   console.log('      3) Both');
   const rl2 = readline.createInterface({ input: process.stdin, output: process.stdout });

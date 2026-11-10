@@ -1,11 +1,14 @@
-# Leviathan Deobfuscator
+# Leviathan — Deobfuscator + Obfuscator (ONE bot)
 
-One unified deobfuscation core — **two versions**:
+One Discord bot + one web studio + CLI, all JS (`core/`), Lua/Luau in/out:
+`/deobfuscate` un-does protections · `/obfuscate` protects clean code. No second obfuscator bot, no Python server — single `.env`, single `DISCORD_TOKEN`.
+
+**Two versions, both already synced:**
 
 | Version | Path | What |
 |---|---|---|
-| **1 — Discord bot** | `bot/index.js` (or `start-bot.bat`) | Slash commands + auto file processing |
-| **2 — Web studio** | `web/server.js` (or `start-web.bat`) | Animated pro frontend + API + admin panel |
+| **1 — Discord bot (the single bot)** | `bot/index.js` (or `start-bot.bat`) | Slash commands + auto file processing — **both directions**: `/deobfuscate` *and* `/obfuscate` |
+| **2 — Web studio** | `web/server.js` (or `start-web.bat`) | Animated pro frontend + API (deobf jobs + `POST /api/obfuscate`) + admin panel |
 
 ## Supported protections (all engines bundled — nothing external needed)
 
@@ -63,14 +66,18 @@ The setup wizard: installs dependencies (first time), validates your `.env`, gen
 1. Run `start-web.bat` (or `node web/server.js`)
 2. Open http://localhost:3000 · admin panel at http://localhost:3000/admin
 
-## Commands (Discord) — 59 total
+## Commands (Discord)
 
 **Deobfuscation**
 - `/deobfuscate` `file:` or `url:` — auto-detect + run · `name:` custom output name · `fast:` trace-only (outputs are always **files**, never laggy code blocks)
 - `/detect` `file:`/`url:` — which obfuscator is this? (signature report + confidence)
 - `/getsource` `url:` `then_deobfuscate:` — fetch source from a link: raw.github / pastebin / gist / hastebin auto-unwrap, HTML Lua extraction, embedded loadstring follow. Third-party protection pages that embed the source get copied whole.
 - `/engines` · `/status` · `/help`
-- Sending any `.lua/.luau/.txt` attachment in chat triggers auto mode
+- Sending any `.lua/.luau/.txt` attachment in chat triggers auto mode (deobfuscate)
+
+**Obfuscation (same bot — protect clean code)**
+- `/obfuscate` `file:` or `url:` — Leviathan (JS) protects a clean script · `preset:` fast/balanced/strong/extreme/maximum · `seed:` reproducible builds · `name:` custom output · returns `.obfuscated.lua`
+- Round-trip: `/obfuscate` → `/detect` (self-check reads `leviathan`) → `/deobfuscate engine: leviathan` (static recovery) → `/duel` to race engines
 
 **Moderation (approval-based)**
 - `/modsetup` — admin channel + mod role. Automod flags rude words → bot posts **Mute / Kick / Dismiss** buttons in the admin channel — **it never punishes until an admin confirms** (falls back to DMing the server owner)

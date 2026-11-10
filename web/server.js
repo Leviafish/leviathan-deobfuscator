@@ -113,6 +113,48 @@ app.post('/api/jobs', upload.single('file'), (req, res) => {
   res.status(201).json({ id: job.id, job: job.job });
 });
 
+// ---- Obfuscate (JS Leviathan, unified) ----
+app.get('/api/obfuscate/presets', (req, res) => {
+  res.json({ presets: core.obfuscatePresets || {} });
+});
+
+app.post('/api/obfuscate', upload.single('file'), (req, res) => {
+  const extracted = extractSource(req);
+  if (!extracted) return res.status(400).json({ error: 'no input (attach a file or send source text)' });
+  const limit = core.LIMITS.maxBytes + store.maxBytesForKey(req.get('x-api-key') || '');
+  const size = Buffer.byteLength(extracted.source, 'utf8');
+  if (size > limit) return res.status(413).json({ error: `file too large: ${(size / 1048576).toFixed(2)} MB` });
+  const body = req.body || {};
+  // multipart fields come as strings; coerce booleans/ints
+  const bool = (v) => v === true || v === 'true' || v === '1';
+  const opts = {
+    preset: body.preset || req.query.preset || 'strong',
+    seed: body.seed !== undefined && body.seed !== '' ? parseInt(body.seed, 10) : undefined,
+    stringEncryption: body.stringEncryption !== undefined ? bool(body.stringEncryption) : undefined,
+    numericEncryption: body.numericEncryption !== undefined ? bool(body.numericEncryption) : undefined,
+    junkLevel: body.junkLevel !== undefined ? parseInt(body.junkLevel, 10) : undefined,
+    wrapDepth: body.wrapDepth !== undefined ? parseInt(body.wrapDepth, 10) : undefined,
+    vmLevel: body.vmLevel !== undefined ? parseInt(body.vmLevel, 10) : undefined,
+    ast: body.ast !== undefined ? bool(body.ast) : undefined,
+    astSecretHook: body.astSecretHook !== undefined ? bool(body.astSecretHook) : undefined,
+    antiHook: body.antiHook !== undefined ? bool(body.antiHook) : undefined,
+    antiTamper: body.antiTamper !== undefined ? bool(body.antiTamper) : undefined,
+    antiDebug: body.antiDebug !== undefined ? bool(body.antiDebug) : undefined,
+    protectionLevel: body.protectionLevel !== undefined ? parseInt(body.protectionLevel, 10) : undefined,
+  };
+  let r;
+  try { r = core.obfuscate(extracted.source, opts); } catch (e) { return res.status(400).json({ error: e.message }); }
+  if (!r.ok) return res.status(422).json({ error: r.error, stats: r.stats });
+  const wantDownload = body.download === true || body.download === 'true' || req.query.download === '1';
+  if (wantDownload) {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="obfuscated.lua"`);
+    return res.send(r.output);
+  }
+  const integrity = r.stats && r.stats.integrity ? core.verifyIntegrity(r.output) : null;
+  res.json({ ok: true, output: r.output, stats: r.stats, preset: r.preset, detected: detect(r.output), integrity });
+});
+
 app.get('/api/jobs/:id', (req, res) => {
   const job = core.getJob(req.params.id);
   if (!job) return res.status(404).json({ error: 'unknown job' });

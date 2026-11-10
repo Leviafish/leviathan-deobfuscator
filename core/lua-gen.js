@@ -121,7 +121,10 @@ function generate(node, indentLevel = 0, indentUnit = '    ') {
 }
 
 function genParams(node) {
-  return '(' + node.params.join(', ') + (node.isVararg ? (node.params.length ? ', ' : '') + '...' : '') + ')';
+  // Methods (`function T:foo(...)`) imply `self` — parser adds it to params, don't print it twice.
+  let params = node.params || [];
+  if (node.isMethod && params.length && params[0] === 'self') params = params.slice(1);
+  return '(' + params.join(', ') + (node.isVararg ? (params.length ? ', ' : '') + '...' : '') + ')';
 }
 
 function genBody(body, level, unit) {
@@ -161,7 +164,10 @@ function generateExpr(node, parentPrec, ind) {
     case 'TableConstructorExpression': {
       if (!node.fields.length) return '{}';
       const parts = node.fields.map((f) => {
-        if (f.type === 'KeyValue') return '[' + generateExpr(f.key, 0, level + 1) + '] = ' + generateExpr(f.value, 0, level + 1);
+        if (f.type === 'KeyValue') {
+          if (f.shorthand && f.key && f.key.type === 'Identifier') return f.key.name + ' = ' + generateExpr(f.value, 0, level + 1);
+          return '[' + generateExpr(f.key, 0, level + 1) + '] = ' + generateExpr(f.value, 0, level + 1);
+        }
         return generateExpr(f.value, 0, level + 1);
       });
       const single = node.fields.length === 1 && !parts[0].includes('\n');

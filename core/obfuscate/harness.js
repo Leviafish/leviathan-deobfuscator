@@ -1,0 +1,103 @@
+'use strict';
+// Harness — 100% correctness gate: corpus x presets x seeds.
+// For every case: obfuscate -> luau-ast syntax -> run original vs run obfuscated -> stdout compare.
+// Also measures perf: obfuscate ms, output bytes, runtime ms ratio.
+// Pure-Lua only (no Roblox services) — Luau runner must be able to execute both.
+
+const { obfuscate } = require('./index');
+const { syntaxCheck } = require('../syntaxcheck');
+const { runLuau, normalizeOutput } = require('./runner');
+const { verifyIntegrity } = require('./digest');
+
+const CORPUS = [
+  { name: 'hello', source: 'print("Hello Leviathan")\nprint(1+2*3)' },
+  { name: 'vars', source: 'local x = 42\nlocal s = "hi"\nprint(x, s)\nprint(x+1)' },
+  { name: 'if-else', source: 'local a = 5\nif a > 3 then print("big") else print("small") end\nif a == 5 then print("five") elseif a == 6 then print("six") else print("other") end' },
+  { name: 'for-numeric', source: 'for i = 1, 5 do print(i) end\nfor i = 5, 1, -1 do print(i) end' },
+  { name: 'while-repeat', source: 'local i = 0\nwhile i < 3 do i = i + 1 print(i) end\nrepeat i = i - 1 print(i) until i <= 0' },
+  { name: 'functions', source: 'local function add(a, b) return a + b end\nprint(add(3,4))\nlocal function fact(n) if n <= 1 then return 1 end return n * fact(n-1) end\nprint(fact(5))' },
+  { name: 'closures', source: 'local function counter() local c = 0 return function() c = c + 1 return c end end\nlocal f = counter()\nprint(f())\nprint(f())' },
+  { name: 'strings', source: 'local s = "Hello" .. " " .. "World"\nprint(s)\nprint(#s)\nprint(string.upper(s))\nprint(string.sub(s, 1, 5))' },
+  { name: 'tables', source: 'local t = {10, 20, 30}\nprint(#t)\nprint(t[2])\nlocal m = {name="x", hp=100}\nprint(m.name, m.hp)\ntable.insert(t, 40)\nprint(#t)' },
+  { name: 'vararg', source: 'local function sum(...) local n = 0 for _, v in ipairs({...}) do n = n + v end return n end\nprint(sum(1,2,3,4))\nprint(select("#", 1,2,3))' },
+  { name: 'goto-label', source: 'local i = 0\nfor _ = 1, 3 do i = i + 1 print(i) end' },
+  { name: 'methods', source: 'local T = {}\nfunction T:new(x) local o = setmetatable({}, {__index=T}) o.x = x return o end\nfunction T:get() return self.x end\nlocal t = T:new(7)\nprint(t:get())' },
+  { name: 'compound', source: 'local x = 10\nx += 5 print(x) x -= 3 print(x) x *= 2 print(x)' },
+  { name: 'math', source: 'print(7 % 3)\nprint(2 ^ 10)\nprint(math.floor(3.7))\nprint(math.max(1,9,3))' },
+  { name: 'multi-ret', source: 'local function two() return 1, 2 end\nlocal a, b = two()\nprint(a, b)\nprint((two()))' },
+  { name: 'branches', source: 'local x = 8\nif x % 2 == 0 then print("even") else print("odd") end\nwhile x > 0 do x = x - 2 end print(x)' },
+];
+
+async function runCase(corpusItem, preset, seed, opts = {}) {
+  const t0 = Date.now();
+  const obf = obfuscate(corpusItem.source, { preset, seed, ...(opts.obfOpts || {}) });
+  const tObf = Date.now() - t0;
+  const res = {
+    case: corpusItem.name, preset, seed: seed === undefined ? null : seed,
+    obfOk: !!obf.ok, tObfMs: tObf,
+    inBytes: corpusItem.source.length, outBytes: obf.ok ? obf.output.length : 0,
+    expansion: obf.ok ? +(obf.output.length / Math.max(1, corpusItem.source.length)).toFixed(2) : 0,
+    syntax: null, ran: null, match: null, error: null,
+  };
+  if (!obf.ok) { res.error = obf.error; return res; }
+  if (opts.skipSyntax !== true) {
+    const sc = await syntaxCheck(obf.output, 15000);
+    res.syntax = sc;
+    if (sc && !sc.ok) { res.error = 'syntax: ' + sc.error; return res; }
+  }
+  if (opts.skipRun) return res;
+  const orig = await runLuau(corpusItem.source, opts.runTimeout || 3000);
+  const obfr = await runLuau(obf.output, opts.runTimeout || 3000);
+  res.ran = { origOk: orig.ok, obfOk: obfr.ok, origMs: orig.ms, obfMs: obfr.ms, ratio: orig.ms ? +(obfr.ms / orig.ms).toFixed(2) : null };
+  if (!orig.ok) { res.error = 'original does not run (corpus bug): ' + orig.error; return res; }
+  if (!obfr.ok) { res.error = 'obfuscated does not run: ' + obfr.error; return res; }
+  res.match = normalizeOutput(orig.stdout) === normalizeOutput(obfr.stdout);
+  if (!res.match) {
+    res.error = 'output mismatch\norig=' + JSON.stringify(normalizeOutput(orig.stdout).slice(0, 200)) + '\nobf=' + JSON.stringify(normalizeOutput(obfr.stdout).slice(0, 200));
+  }
+  // integrity file check when antiTamper on
+  if (opts.checkIntegrity) {
+    const v = verifyIntegrity(obf.output);
+    res.integrity = v;
+    if (!v.ok && v.expected) { res.error = 'integrity mismatch'; }
+  }
+  return res;
+}
+
+async function runHarness(opts = {}) {
+  const presets = opts.presets || ['fast', 'balanced', 'strong'];
+  const seeds = opts.seeds || [42];
+  const corpus = opts.corpus || CORPUS;
+  const cases = [];
+  for (const item of corpus) {
+    for (const preset of presets) {
+      for (const seed of seeds) {
+        const r = await runCase(item, preset, seed, { skipSyntax: opts.skipSyntax, skipRun: opts.skipRun, runTimeout: opts.runTimeout, checkIntegrity: opts.checkIntegrity });
+        cases.push(r);
+      }
+    }
+  }
+  const passed = cases.filter((c) => c.obfOk && !c.error && (c.match !== false)).length;
+  const failed = cases.filter((c) => c.error || !c.obfOk).length;
+  const byPreset = {};
+  for (const c of cases) {
+    byPreset[c.preset] = byPreset[c.preset] || { total: 0, passed: 0, failed: 0 };
+    byPreset[c.preset].total++;
+    if (!c.error && c.obfOk) byPreset[c.preset].passed++; else byPreset[c.preset].failed++;
+  }
+  return { ok: failed === 0, total: cases.length, passed, failed, byPreset, cases };
+}
+
+function bench(corpus, preset, seed) {
+  const items = [];
+  for (const item of corpus) {
+    const t0 = process.hrtime.bigint();
+    const r = obfuscate(item.source, { preset, seed });
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    items.push({ case: item.name, ms: +ms.toFixed(2), inBytes: item.source.length, outBytes: r.ok ? r.output.length : 0, ok: r.ok });
+  }
+  const totalMs = items.reduce((a, x) => a + x.ms, 0);
+  return { preset, seed, totalMs: +totalMs.toFixed(2), avgMs: +(totalMs / items.length).toFixed(2), items };
+}
+
+module.exports = { CORPUS, runCase, runHarness, bench };

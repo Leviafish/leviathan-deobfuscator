@@ -1,5 +1,5 @@
 @echo off
-title OMNI Deobfuscator - All
+title Leviathan - All
 cd /d "%~dp0"
 
 where node >nul 2>nul
@@ -20,9 +20,9 @@ if not exist "node_modules\discord.js" (
     )
 )
 
-echo [ok] launching bot + web in separate windows...
-start "OMNI Bot" cmd /k call "%~dp0start-bot.bat"
+echo [ok] launching ONE Leviathan bot (deobf + obf) + web in separate windows...
+start "Leviathan Bot" cmd /k call "%~dp0start-bot.bat"
 timeout /t 2 /nobreak >nul
-start "OMNI Web" cmd /k call "%~dp0start-web.bat"
+start "Leviathan Web" cmd /k call "%~dp0start-web.bat"
 echo [done] both windows opened - you can close this one.
 timeout /t 3 /nobreak >nul

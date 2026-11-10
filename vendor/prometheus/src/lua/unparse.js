@@ -175,7 +175,7 @@ class Printer {
         this.push(`goto ${node.label}`);
         return;
       case Kind.Label:
-        this.push(`::${node.name}::`);
+        this.push(`;::${node.name}::`);
         return;
       case Kind.Do:
         this.push('do');

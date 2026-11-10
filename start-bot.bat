@@ -1,5 +1,5 @@
 @echo off
-title OMNI Deobfuscator - Discord Bot
+title Leviathan - Discord Bot (deobf + obf, one bot)
 cd /d "%~dp0"
 
 where node >nul 2>nul

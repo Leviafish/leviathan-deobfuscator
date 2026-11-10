@@ -7,6 +7,7 @@ const COLORS = { ok: 0x8b5cf6, bad: 0xef4444, info: 0x22d3ee, warn: 0xf59e0b, go
 const EMOJI = {
   panel: '\u{1F6F0}\uFE0F',
   deobfuscate: '\u{1F9EC}',
+  obfuscate: '\u{1F6E1}\uFE0F',
   detect: '\u{1F50D}',
   getsource: '\u{1F4E5}',
   engines: '\u{1F9E9}',
@@ -102,9 +103,9 @@ function brandEmbed(client, title, color) {
     const av = client.user.displayAvatarURL({ size: 128 });
     em.setAuthor({ name: client.user.username + ' control center', iconURL: av });
     em.setThumbnail(av);
-    em.setFooter({ text: 'Leviathan Deobfuscator \u00B7 /panel opens the control center', iconURL: av });
+    em.setFooter({ text: 'Leviathan \u00B7 /panel opens the control center', iconURL: av });
   } else {
-    em.setFooter({ text: 'Leviathan Deobfuscator' });
+    em.setFooter({ text: 'Leviathan' });
   }
   return em;
 }
@@ -119,9 +120,10 @@ function panelRows() {
   return [
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('panel:deobf').setLabel('Deobfuscate').setEmoji('\u{1F9EC}').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('panel:obfuscate').setLabel('Obfuscate').setEmoji('\u{1F6E1}\uFE0F').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('panel:detect').setLabel('Detect').setEmoji('\u{1F50D}').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId('panel:beautify').setLabel('Beautify').setEmoji('\u{1F9F9}').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('panel:correct').setLabel('Correct').setEmoji('\u{1FA7A}').setStyle(ButtonStyle.Primary)
+      new ButtonBuilder().setCustomId('panel:correct').setLabel('Correct').setEmoji('\u{1FA7A}').setStyle(ButtonStyle.Secondary)
     ),
     new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('panel:engines').setLabel('Engines').setEmoji('\u{1F9E9}').setStyle(ButtonStyle.Secondary),

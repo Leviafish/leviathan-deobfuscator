@@ -1,0 +1,105 @@
+'use strict';
+// Leviathan Obfuscator CLI (JS) — node cli-obfuscate.js <file.lua> [--preset strong] [--seed 123] [-o out.lua] [--selftest]
+const fs = require('fs');
+const path = require('path');
+const core = require('./core');
+
+const args = process.argv.slice(2);
+function printUsage() {
+  console.log('Leviathan Obfuscator (JS) CLI');
+  console.log('usage: node cli-obfuscate.js <file.lua> [--preset fast|balanced|strong|extreme|maximum] [--seed N] [-o out.lua] [--selftest]');
+  console.log('       node cli-obfuscate.js --verify <obfuscated.lua>');
+  console.log('       node cli-obfuscate.js --harness [--presets fast,balanced,strong] [--seeds 42,7]');
+  console.log('       node cli-obfuscate.js --bench --preset strong');
+  console.log('extra: --anti-hook 0|1 --anti-tamper 0|1 --anti-debug 0|1 --ast 0|1 --ast-hook 0|1 --protection 0|1|2');
+  console.log('presets: ' + Object.keys(core.obfuscatePresets || {}).join(', '));
+  console.log('example: node cli-obfuscate.js script.lua --preset strong -o script.obfuscated.lua');
+}
+const flags = { preset: 'strong', seed: null, out: null, selftest: false, verify: null, harness: false, bench: false, presets: null, seeds: null, antiHook: undefined, antiTamper: undefined, antiDebug: undefined, ast: undefined, astHook: undefined, protection: undefined };
+const positional = [];
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === '--preset') flags.preset = args[++i] || 'strong';
+  else if (a === '--seed') flags.seed = parseInt(args[++i], 10);
+  else if (a === '-o' || a === '--out') flags.out = args[++i];
+  else if (a === '--selftest') flags.selftest = true;
+  else if (a === '--verify') flags.verify = args[++i];
+  else if (a === '--harness') flags.harness = true;
+  else if (a === '--bench') flags.bench = true;
+  else if (a === '--presets') flags.presets = String(args[++i]).split(',').map((s) => s.trim()).filter(Boolean);
+  else if (a === '--seeds') flags.seeds = String(args[++i]).split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !Number.isNaN(n));
+  else if (a === '--anti-hook') flags.antiHook = args[++i] === '1';
+  else if (a === '--anti-tamper') flags.antiTamper = args[++i] === '1';
+  else if (a === '--anti-debug') flags.antiDebug = args[++i] === '1';
+  else if (a === '--ast') flags.ast = args[++i] === '1';
+  else if (a === '--ast-hook' || a === '--ast-secret-hook') flags.astHook = args[++i] === '1';
+  else if (a === '--protection') flags.protection = parseInt(args[++i], 10);
+  else if (a === '--help' || a === '-h') { printUsage(); process.exit(0); }
+  else positional.push(a);
+}
+
+async function main() {
+  if (flags.verify) {
+    const p = path.isAbsolute(flags.verify) ? flags.verify : path.join(process.cwd(), flags.verify);
+    if (!fs.existsSync(p)) { console.error('[verify] file not found: ' + p); process.exit(1); }
+    const code = fs.readFileSync(p, 'utf8');
+    const v = core.verifyIntegrity(code);
+    console.log('[verify] ' + p);
+    console.log(JSON.stringify(v, null, 2));
+    process.exit(v.ok ? 0 : 1);
+  }
+  if (flags.harness) {
+    console.log('[harness] corpus x presets x seeds (syntax + luau run + stdout compare)…');
+    const rep = await core.runHarness({ presets: flags.presets || ['fast', 'balanced', 'strong'], seeds: flags.seeds || [42], checkIntegrity: true });
+    console.log(JSON.stringify({ ok: rep.ok, total: rep.total, passed: rep.passed, failed: rep.failed, byPreset: rep.byPreset }, null, 2));
+    for (const c of rep.cases.filter((x) => x.error)) console.log('FAIL', c.case, c.preset, c.seed, c.error);
+    const out = process.env.HARNESS_OUT || 'harness-report.json';
+    fs.writeFileSync(out, JSON.stringify(rep, null, 2));
+    console.log('[harness] full report -> ' + out);
+    process.exit(rep.ok ? 0 : 1);
+  }
+  if (flags.bench) {
+    const { CORPUS } = require('./core/obfuscate/harness');
+    for (const p of (flags.presets || [flags.preset])) {
+      const b = core.runBench(CORPUS, p, flags.seeds ? flags.seeds[0] : 42);
+      console.log('[bench] preset=' + p, 'totalMs=' + b.totalMs, 'avgMs=' + b.avgMs);
+    }
+    process.exit(0);
+  }
+  if (!positional.length) { printUsage(); process.exit(1); }
+  const input = positional[0];
+  const p = path.isAbsolute(input) ? input : path.join(process.cwd(), input);
+  if (!fs.existsSync(p)) { console.error('[obfuscate] file not found: ' + p); process.exit(1); }
+  const source = fs.readFileSync(p, 'utf8');
+  console.log('[obfuscate] input: ' + path.basename(p) + ' (' + source.length + ' bytes, preset=' + flags.preset + ')');
+  const opts = { preset: flags.preset, seed: flags.seed === null ? undefined : flags.seed };
+  if (flags.antiHook !== undefined) opts.antiHook = flags.antiHook;
+  if (flags.antiTamper !== undefined) opts.antiTamper = flags.antiTamper;
+  if (flags.antiDebug !== undefined) opts.antiDebug = flags.antiDebug;
+  if (flags.ast !== undefined) opts.ast = flags.ast;
+  if (flags.astHook !== undefined) opts.astSecretHook = flags.astHook;
+  if (flags.protection !== undefined) opts.protectionLevel = flags.protection;
+  const r = core.obfuscate(source, opts);
+  if (!r.ok) { console.error('[obfuscate] FAILED: ' + r.error); process.exit(1); }
+  const outFile = flags.out
+    ? path.resolve(flags.out)
+    : path.join(process.cwd(), path.basename(p).replace(/\.(lua|luau|txt)$/i, '') + '.obfuscated.lua');
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(outFile, r.output);
+  console.log('[obfuscate] DONE -> ' + outFile + ' (' + r.output.length + ' bytes, seed=' + (flags.seed === null ? 'random' : flags.seed) + ')');
+  console.log('[obfuscate] stats:', JSON.stringify(r.stats));
+  if (r.stats && r.stats.integrity) {
+    const v = core.verifyIntegrity(r.output);
+    console.log('[verify] integrity ' + r.stats.integrity + ' -> ' + (v.ok ? 'OK' : 'MISMATCH ' + JSON.stringify(v)));
+  }
+  const det = core.detect(r.output);
+  console.log('[obfuscate] self-detect: ' + (det.engine || 'unknown') + ' ' + Math.round((det.confidence || 0) * 100) + '%');
+  if (flags.selftest) {
+    const rep = await core.selfTestObfuscation(source, { preset: flags.preset, seed: flags.seed, tryDeobf: true, tryDeobfEngine: 'leviathan' });
+    console.log('[selftest]', JSON.stringify(rep.resistance || rep, null, 2));
+    if (rep.deobfAttempt) console.log('[selftest] deobf attempt:', JSON.stringify(rep.deobfAttempt));
+  }
+  // exit promptly (core job queues keep loop alive otherwise)
+  setTimeout(() => process.exit(0), 200);
+}
+main().catch((e) => { console.error('[obfuscate] error:', e && e.message || e); process.exit(1); });

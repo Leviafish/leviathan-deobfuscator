@@ -1,8 +1,9 @@
 ﻿FROM node:24-trixie-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 python3-minimal ca-certificates curl \
+ && apt-get install -y --no-install-recommends python3 python3-minimal python3-pip ca-certificates curl default-jre-headless \
  && rm -rf /var/lib/apt/lists/* \
+ && (pip3 install --break-system-packages 'luaparser>=4.0.0' 2>/dev/null || echo '[docker] luaparser not installed — ironbrew2 python lane disabled') \
  && (curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && bash /tmp/dotnet-install.sh --channel 9.0 --runtime dotnet --install-dir /usr/share/dotnet --no-path \
  && ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet \

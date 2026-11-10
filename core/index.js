@@ -45,6 +45,9 @@ const engines = {
   goofyscator: require('./engines/goofyscator'),
   luast: require('./engines/luast'),
   hercules: require('./engines/hercules'),
+  ironbrew2: require('./engines/ironbrew2'),
+  moonsecv2: require('./engines/moonsecv2'),
+  leviathan: require('./engines/leviathan'),
   emulator: require('./engines/emulator'),
   generic: require('./engines/generic'),
 };
@@ -349,6 +352,16 @@ async function processJob(job, originalSource, opts) {
             }
           }
         } catch {}
+        try {
+          if (typeof res.output === 'string' && res.output.length > 0) {
+            const inSize = source.length;
+            const outSize = res.output.length;
+            if (!res.partial && inSize > 10000 && outSize < inSize * 0.05) {
+              res.semanticWarning = 'output is only ' + outSize + ' bytes from a ' + inSize + '-byte input (' + Math.round((outSize / inSize) * 100) + '%) — possible content loss';
+              console.log('[core] job ' + job.id + ' semantic warning (' + engineId + '): ' + res.semanticWarning);
+            }
+          }
+        } catch {}
         if (typeof res.output === 'string' && res.output.length && !res.output.startsWith('--Deobfuscated by Leviathan')) {
           res.output = '--Deobfuscated by Leviathan\n' + res.output;
         }
@@ -416,7 +429,7 @@ function buildOrder(det, requested, fast) {
 }
 
 function fallbackOrder(det) {
-  const base = ['prometheus', 'luaobfuscator', 'luraph15', 'f77', 'tsb', 'sourcelua', 'kryptic', 'phosphor', 'moonsec', 'clyde', 'ironveil', 'goofyscator', 'luast', 'luraph', 'moonveil', 'emulator', 'refine', 'generic'];
+  const base = ['leviathan', 'prometheus', 'luaobfuscator', 'luraph15', 'f77', 'tsb', 'sourcelua', 'kryptic', 'phosphor', 'moonsec', 'clyde', 'ironveil', 'goofyscator', 'luast', 'luraph', 'moonveil', 'emulator', 'refine', 'generic'];
   if (det.engine) {
     const idx = base.indexOf(det.engine);
     if (idx > 0) return [...base.slice(idx), ...base.slice(0, idx)];
@@ -466,4 +479,14 @@ function stats() {
   };
 }
 
-module.exports = { detect, deobfuscate, createJob, getJob, getJobFull, listHistory, stats, onEvent, engines, LIMITS, MEM_TOTAL, LOW_MEM };
+module.exports = {
+  detect, deobfuscate, createJob, getJob, getJobFull, listHistory, stats, onEvent, engines, LIMITS, MEM_TOTAL, LOW_MEM,
+  // Unified obfuscator (JS port of Leviathan) — same process, same bot/web/CLI
+  obfuscate: require('./obfuscate').obfuscate,
+  obfuscatePresets: require('./obfuscate/presets').PRESETS,
+  selfTestObfuscation: require('./obfuscate/selftest').selfTest,
+  verifyIntegrity: require('./obfuscate/digest').verifyIntegrity,
+  runHarness: require('./obfuscate/harness').runHarness,
+  runBench: require('./obfuscate/harness').bench,
+  runLuau: require('./obfuscate/runner').runLuau,
+};

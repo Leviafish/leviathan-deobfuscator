@@ -22,6 +22,8 @@ deploy/freehost/leviathan-deploy.zip
 !vendor/ironveil
 !vendor/luaobfuscator
 !vendor/clyde
+!vendor/ironbrew2
+!vendor/luadeob
 !vendor/moonsec/
 vendor/moonsec/*
 !vendor/moonsec/bin/

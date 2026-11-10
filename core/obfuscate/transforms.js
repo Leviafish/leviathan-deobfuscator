@@ -1,0 +1,552 @@
+'use strict';
+// Transforms — JS port of Leviathan leviathan_stable.py transforms (Phase 1)
+// Covers: rename, string encryption, numeric masking, junk/opaque, flatten, wrappers, armor.
+// VM (bytecode) is phase 2 — see vm.js. This file is token/string based, no AST needed
+// except optional constant folding which safely no-ops on parse failure.
+
+const lexer = require('./lexer');
+const { tokenize, significantTokens } = lexer;
+
+const LUA_KEYWORDS = lexer.LUA_KEYWORDS;
+
+// Per-build reserved names (protection secret/checker + already-used names).
+// obfuscate() is synchronous, so a module-scoped set is safe.
+let RESERVED_NAMES = new Set();
+function setReservedNames(names) {
+  RESERVED_NAMES = new Set(names || []);
+}
+function isReserved(name) { return RESERVED_NAMES.has(name); }
+
+const FRIENDLY_PAIRS = [
+  ['Happy','Apple'],['Sunny','River'],['Blue','Smile'],['Green','Friend'],['Red','Garden'],
+  ['Golden','Star'],['Silver','Moon'],['Bright','Cat'],['Kind','Dog'],['Brave','Bird'],
+  ['Calm','Fish'],['Clever','Tree'],['Gentle','Flower'],['Honest','Cloud'],['Lucky','Rain'],
+  ['Merry','Berry'],['Apple','Melon'],['Mango','Honey'],['Banana','Cookie'],['River','Player'],
+  ['Mountain','Winner'],['Forest','Buddy'],['Ocean','Oak'],['Cloud','Pine'],['Friend','Ruby'],
+  ['Family','Pearl'],['Buddy','Comet'],['Garden','Planet'],['Flower','Spring'],['Tree','Summer'],
+  ['Bird','Winter'],['Fish','Morning'],['Cat','Evening'],['Dog','Brook'],['Star','Meadow'],
+  ['Moon','Joy'],['Game','Hope'],['Player','Peace'],['Team','Cake'],['Maple','Bread'],
+  ['Oak','Juice'],['Ruby','Trail'],['Pearl','Park'],['Cookie','Grace'],['Honey','Bliss'],
+];
+
+// Cap extra pairs deterministically (python file has long generated tails)
+function friendlyName(rng) {
+  const pair = rng.choice(FRIENDLY_PAIRS);
+  return pair[0] + pair[1] + rng.randint(1, 99);
+}
+
+function makeNameFactory(rng, style, reserved) {
+  const used = new Set([...RESERVED_NAMES, ...(reserved || [])]);
+  let counter = 0;
+  const hexDigits = '0123456789abcdef';
+  const soupFirst = 'abcdefghijklmnopqrstuvwxyz_';
+  const soupChars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  function hexName() {
+    counter++;
+    let body = '';
+    for (let i = 0; i < 6; i++) body += hexDigits[rng.randint(0, 15)];
+    return '_0x' + body;
+  }
+  function soupName() {
+    counter++;
+    const len = 6 + rng.randint(0, 3);
+    let body = soupFirst[rng.randint(0, soupFirst.length - 1)];
+    for (let i = 1; i < len; i++) body += soupChars[rng.randint(0, soupChars.length - 1)];
+    return body;
+  }
+  return function next(styleOverride) {
+    const st = styleOverride || style || 'random';
+    for (let attempt = 0; attempt < 1000; attempt++) {
+      const roll = rng.randint(0, 99);
+      let candidate;
+      if (roll < 70) candidate = friendlyName(rng);
+      else if (st === 'hex' || roll < 80) candidate = hexName();
+      else if (st === 'soup' || roll < 90) candidate = soupName();
+      else candidate = friendlyName(rng);
+      // numbered suffix collision guard like python counter>1 chance
+      if (candidate.length < 3) continue;
+      if (candidate[0] >= '0' && candidate[0] <= '9') continue;
+      if (LUA_KEYWORDS.has(candidate)) continue;
+      if (used.has(candidate)) continue;
+      used.add(candidate);
+      return candidate;
+    }
+    const fallback = 'KindFriend' + rng.randint(0, 9999);
+    used.add(fallback);
+    return fallback;
+  };
+}
+
+function genObfuscatedIdentifier(rng) {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const candidate = genObfuscatedIdentifierOnce(rng);
+    if (!isReserved(candidate)) return candidate;
+  }
+  return genObfuscatedIdentifierOnce(rng) + 'X';
+}
+
+function genObfuscatedIdentifierOnce(rng) {
+  try {
+    if (rng.randint(0, 99) < 75) {
+      const c = friendlyName(rng);
+      if (!LUA_KEYWORDS.has(c) && c.length >= 3 && !(c[0] >= '0' && c[0] <= '9')) return c;
+    }
+  } catch {}
+  const pick = rng.randint(0, 2);
+  const hexDigits = '0123456789abcdef';
+  const soupChars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  if (pick === 0) {
+    let body = '';
+    for (let i = 0; i < 6; i++) body += hexDigits[rng.randint(0, 15)];
+    return '_0x' + body;
+  }
+  if (pick === 1) return friendlyName(rng);
+  const first = 'abcdefghijklmnopqrstuvwxyz_';
+  let body = first[rng.randint(0, first.length - 1)];
+  const extra = 6 + rng.randint(0, 3) - 1;
+  for (let i = 0; i < extra; i++) body += soupChars[rng.randint(0, soupChars.length - 1)];
+  return body;
+}
+
+function opaqueTrue(rng) {
+  const pick = rng.randint(0, 2);
+  const base = rng.randint(4, 92);
+  if (pick === 0) return `((${base}*${base}-${base})%2==0)`;
+  if (pick === 1) return `((${base}*2)%2==0)`;
+  return `((${base}+${base})%2==0)`;
+}
+function opaqueFalse(rng) {
+  const pick = rng.randint(0, 2);
+  const base = rng.randint(4, 92);
+  if (pick === 0) return `((${base}*${base}-${base})%2==1)`;
+  if (pick === 1) return `((${base}*2+1)%2==0)`;
+  return `((${base}*2)%2==1)`;
+}
+
+function junkLocalBlock(rng) {
+  const hexDigits = '0123456789abcdef';
+  const junkName = genObfuscatedIdentifier(rng);
+  const choice = rng.randint(0, 5);
+  let value;
+  if (choice === 0) {
+    let h = '';
+    for (let i = 0; i < 8; i++) h += hexDigits[rng.randint(0, 15)];
+    value = '"d' + h + '"';
+  } else if (choice === 1) value = String(rng.randint(3, 5002));
+  else if (choice === 2) value = '{' + rng.randint(0, 255) + ',' + rng.randint(0, 255) + '}';
+  else if (choice === 3) value = '(function() return ' + rng.randint(0, 999) + ' end)()';
+  else if (choice === 4) {
+    value = '({[((' + rng.randint(1, 90) + '+1))]="' + rng.randint(0, 65535).toString(16) + '"})';
+  } else {
+    const a = rng.randint(0, 500), b = rng.randint(0, 500);
+    value = '(bit32.band(bit32.bxor(' + a + ',' + b + '),255))';
+  }
+  const wrapper = rng.randint(0, 2);
+  if (wrapper === 0) return `do local ${junkName}=${value};\nend;`;
+  if (wrapper === 1) return `do local ${junkName};\n${junkName}=${value};\nend;`;
+  const guard = opaqueTrue(rng);
+  return `if ${guard} then\nlocal ${junkName}=${value};\nend;`;
+}
+function deadBranch(rng) {
+  return `if ${opaqueFalse(rng)} then ${junkLocalBlock(rng)} end`;
+}
+function opaqueWrapper(rng, inner) {
+  return `if ${opaqueTrue(rng)} then ${inner} end`;
+}
+function junkDispatchArm(rng, opcodeVar) {
+  const bogus = 200 + rng.randint(0, 49);
+  const factor = rng.randint(2, 8);
+  const trap = genObfuscatedIdentifier(rng);
+  const idx = genObfuscatedIdentifier(rng);
+  return `if ${opcodeVar}==${bogus} then local ${trap}={} for ${idx}=1,2 do ${trap}[${idx}]=${idx}*${factor} end end`;
+}
+
+function injectJunkBetweenStatements(statementList, rng, junkRate) {
+  const rate = junkRate === undefined ? 24 : junkRate;
+  const out = [];
+  for (const stmt of statementList) {
+    out.push(stmt);
+    const trimmed = stmt.trim().toLowerCase();
+    const isTerm = trimmed.startsWith('return') || trimmed === 'break' || trimmed.startsWith('goto ');
+    if (!isTerm && rng.randint(0, 99) < rate) {
+      const kind = rng.randint(0, 2);
+      if (kind === 0) out.push(junkLocalBlock(rng));
+      else if (kind === 1) out.push(deadBranch(rng));
+      else out.push(opaqueWrapper(rng, junkLocalBlock(rng)));
+    }
+  }
+  return out;
+}
+
+function splitStringChunks(inner, rng) {
+  if (inner.length <= 4) return [inner];
+  const chunkCount = 2 + rng.randint(0, 1);
+  const chunkSize = Math.ceil(inner.length / chunkCount);
+  const chunks = [];
+  for (let i = 0; i < inner.length; i += chunkSize) chunks.push(inner.slice(i, i + chunkSize));
+  return chunks;
+}
+
+function randomizeEncryptionParams(rng) {
+  const multipliers = [17, 43, 69, 105, 131, 167, 193, 229];
+  const addends = [7, 19, 47, 81, 119, 155, 191, 227];
+  return {
+    crypt_multiplier: rng.choice(multipliers),
+    crypt_addend: rng.choice(addends),
+    key_variant: rng.randint(1, 3),
+    key_salt: rng.randint(0, 255),
+  };
+}
+
+function deriveConstantKey(variant, salt, depth, idx) {
+  const a = salt & 255, b = depth & 255, c = idx & 255;
+  if (variant === 2) return (a + b * 7 ^ (c * 13)) & 255; // eslint-disable-line no-bitwise
+  if (variant === 3) return (a * 3 ^ (b * 5) ^ (c * 11)) & 255; // eslint-disable-line no-bitwise
+  return (a ^ b ^ c) & 255; // eslint-disable-line no-bitwise
+}
+
+function encryptTextToBytes(text, keySeed, mult, add) {
+  const out = [];
+  let rk = keySeed & 255;
+  for (let i = 0; i < text.length; i++) {
+    const b = text.charCodeAt(i) & 255;
+    out.push(b ^ rk); // eslint-disable-line no-bitwise
+    rk = (rk * mult + b + add) & 255;
+  }
+  return out;
+}
+
+function encodeStringValue(text, rng) {
+  const params = randomizeEncryptionParams(rng);
+  const keySeed = params.key_salt;
+  const chunks = splitStringChunks(text, rng);
+  const chunkCalls = [];
+  chunks.forEach((chunkText, chunkIndex) => {
+    const chunkSalt = (keySeed + chunkIndex * 37 + rng.randint(0, 15)) & 255;
+    const encoded = encryptTextToBytes(chunkText, chunkSalt, params.crypt_multiplier, params.crypt_addend);
+    const byteParts = encoded.map((bv) => (rng.randint(0, 99) < 40 ? '0x' + bv.toString(16) : String(bv)));
+    const outName = genObfuscatedIdentifier(rng);
+    const keyName = genObfuscatedIdentifier(rng);
+    const srcName = genObfuscatedIdentifier(rng);
+    const idxName = genObfuscatedIdentifier(rng);
+    const valName = genObfuscatedIdentifier(rng);
+    const plainName = genObfuscatedIdentifier(rng);
+    chunkCalls.push(
+      `(function(${keyName}) local ${outName}={};\nlocal ${keyName}=${chunkSalt};\nlocal ${srcName}={${byteParts.join(',')}};\nfor ${idxName}=1,#${srcName} do\nlocal ${valName}=${srcName}[${idxName}];\nlocal ${plainName}=bit32.band(bit32.bxor(${valName},${keyName}),255);\n${outName}[${idxName}]=string.char(${plainName});\n${keyName}=bit32.band((${keyName}*${params.crypt_multiplier}+${plainName}+${params.crypt_addend}),255);\nend;\nreturn table.concat(${outName});\nend)(${chunkSalt})`
+    );
+  });
+  if (chunkCalls.length === 1) return chunkCalls[0];
+  return '(' + chunkCalls.join('..') + ')';
+}
+
+function encryptStringToken(tokenText, rng) {
+  if (tokenText.startsWith('[')) {
+    const [content] = lexer.longStringContent(tokenText);
+    if (content === null) return null;
+    if ([...content].some((c) => c.charCodeAt(0) > 255)) return null; // byte cipher is Latin-1 only; leave as-is to avoid corruption
+    return encodeStringValue(content, rng);
+  }
+  const value = lexer.interpretShortString(tokenText);
+  if (value === null) return null;
+  if ([...value].some((c) => c.charCodeAt(0) > 255)) return null; // byte cipher is Latin-1 only; leave as-is to avoid corruption
+  // Skip tiny strings (single char / empty) — encryption overhead > benefit
+  if (value.length <= 1) return null;
+  return encodeStringValue(value, rng);
+}
+
+function maskNumberValue(num, rng) {
+  const style = rng.randint(0, 3);
+  const maskKey = rng.randint(1, 65535);
+  const masked = ((Number(num) ^ maskKey) >>> 0); // eslint-disable-line no-bitwise
+  const useHex = rng.randint(0, 99) < 60;
+  const maskedText = useHex ? '0x' + masked.toString(16) : String(masked);
+  const keyText = useHex ? '0x' + maskKey.toString(16) : String(maskKey);
+  if (style === 0) return `(bit32.band(bit32.bxor(${maskedText},${keyText}),4294967295))`;
+  if (style === 1) {
+    const bias = rng.randint(7, 1006);
+    return `(bit32.band((bit32.bxor(${maskedText},${keyText})+${bias}-${bias}),4294967295))`;
+  }
+  if (style === 2) return `((bit32.bxor(${maskedText},${keyText})%4294967296))`;
+  return `(bit32.band(bit32.bxor((${maskedText}+0),(${keyText}+0)),4294967295))`;
+}
+
+function maskIntegerToken(tokenText, rng) {
+  let v;
+  try { v = parseInt(String(tokenText).replace(/_/g, ''), 10); } catch { return null; }
+  if (!Number.isFinite(v) || v < 0 || v > 4294967295 || v === 1 || v === 2) return null;
+  return maskNumberValue(v, rng);
+}
+
+// applyLexedPasses — rename + string encryption + numeric masking in one token pass
+function applyLexedPasses(source, rng, opts) {
+  const styleName = opts.nameStyle || 'random';
+  const tokens = tokenize(source);
+  const declared = lexer.collectDeclaredLocals(tokens);
+  const nextId = makeNameFactory(rng, styleName, opts.reservedNames || []);
+  const effectiveStyle = ['hex','soup','branded'].includes(styleName) ? styleName : 'random';
+  const mapping = {};
+  for (const orig of declared) mapping[orig] = nextId(effectiveStyle);
+
+  const pooled = {};
+  const out = [];
+  let curlyDepth = 0;
+  for (let position = 0; position < tokens.length; position++) {
+    const { kind, value } = tokens[position];
+    if (kind === 'symbol') {
+      if (value === '{') curlyDepth++;
+      else if (value === '}') curlyDepth = Math.max(0, curlyDepth - 1);
+      out.push(value); continue;
+    }
+    if (kind === 'string' || kind === 'longstring') {
+      if (!opts.stringEncryption) {
+        if (opts.constantMutation && kind === 'string' && value.length >= 4) out.push('(' + value + '..' + '""' + ')');
+        else out.push(value);
+        continue;
+      }
+      if (opts.stringPooling && pooled[value]) { out.push(pooled[value]); continue; }
+      const enc = encryptStringToken(value, rng);
+      if (enc === null) { out.push(value); continue; }
+      let wrapped = enc;
+      if (opts.lazyDecode) wrapped = '(function() return ' + wrapped + ' end)()';
+      if (opts.constantMutation) wrapped = '(' + wrapped + '..' + '""' + ')';
+      if (opts.stringPooling) pooled[value] = wrapped;
+      out.push(wrapped); continue;
+    }
+    if (kind === 'number_int') {
+      if (!opts.numericEncryption) {
+        if (opts.constantMutation) {
+          try {
+            const nv = parseInt(value.replace(/_/g, ''), 10);
+            if (nv >= 0 && nv <= 4294967295 && nv !== 1 && nv !== 2) { out.push('(' + value + '+0)'); continue; }
+          } catch {}
+        }
+        out.push(value); continue;
+      }
+      const masked = maskIntegerToken(value, rng);
+      if (masked === null) { out.push(value); continue; }
+      out.push(opts.constantMutation ? '((' + masked + ')+0-0)' : masked);
+      continue;
+    }
+    if (kind === 'name' && mapping[value]) {
+      // prev / next significant for guards
+      let prev = null, nextSig = null;
+      for (let b = position - 1; b >= 0; b--) { if (tokens[b].kind !== 'space' && tokens[b].kind !== 'comment') { prev = tokens[b]; break; } }
+      for (let f = position + 1; f < tokens.length; f++) { if (tokens[f].kind !== 'space' && tokens[f].kind !== 'comment') { nextSig = tokens[f]; break; } }
+      if (prev && prev.kind === 'symbol' && (prev.value === '.' || prev.value === ':')) { out.push(value); continue; }
+      if (prev && prev.value === '::') { out.push(value); continue; }
+      if (nextSig && nextSig.value === '::') { out.push(value); continue; }
+      if (prev && prev.kind === 'keyword' && prev.value === 'goto') { out.push(value); continue; }
+      if (curlyDepth > 0 && nextSig && nextSig.value === '=') { out.push(value); continue; }
+      out.push(mapping[value]); continue;
+    }
+    out.push(value);
+  }
+  return { code: out.join(''), mapping };
+}
+
+function minifyLua(source, rng) {
+  const noComments = lexer.stripComments(source);
+  let parts = lexer.splitTopLevelStatements(noComments);
+  parts = parts.map((p) => {
+    let s = p.replace(/[ \t]+/g, ' ').trim();
+    while (s.endsWith(';')) s = s.slice(0, -1).trim();
+    return s;
+  }).filter(Boolean);
+  if (!parts.length) return '';
+  return parts.join(';') + ';';
+}
+
+function joinLuaStatements(parts) {
+  return parts.map((s) => s.trim().replace(/;$/, '')).join('; ') + ';';
+}
+
+function normalizeLuauInner(s) { return s; }
+
+function flattenStatementList(statementList, rng) {
+  const plainJoin = () => statementList.map((s) => s.trim().replace(/;$/, '')).filter(Boolean).join('; ') + ';';
+  if (statementList.length < 3) return plainJoin();
+  // Bail on control flow that cannot be flattened safely (return/break/goto anywhere except
+  // a lone trailing return is risky inside a while-loop in some Luau versions — bail on all returns)
+  for (const stmt of statementList) {
+    const lowered = stmt.trim().toLowerCase();
+    if (lowered.startsWith('return ') || lowered === 'return' || lowered.startsWith('break') || lowered === 'break' || lowered.startsWith('goto ')) {
+      return plainJoin();
+    }
+  }
+  // Hoist top-level locals so they survive being moved into if-branches inside a while loop.
+  // Extract `local a, b = ...`, `local function f...`, `local a` per statement.
+  const hoisted = [];
+  const hoistedSeen = new Set();
+  const rewritten = statementList.map((raw) => {
+    let stmt = raw.trim().replace(/;$/, '').trim();
+    // local function f(...) ... end  ->  f = function(...) ... end  (anonymous!)
+    let m = /^local\s+function\s+([A-Za-z_]\w*)\s*(?=\()/.exec(stmt);
+    if (m) {
+      const name = m[1];
+      if (!hoistedSeen.has(name)) { hoistedSeen.add(name); hoisted.push(name); }
+      stmt = name + ' = function ' + stmt.slice(m[0].length);
+      return stmt;
+    }
+    // local a, b = ...  (single line leading local)
+    m = /^local\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(=|$)/.exec(stmt);
+    if (m) {
+      const names = m[1].split(',').map((s) => s.trim()).filter(Boolean);
+      for (const n of names) if (!hoistedSeen.has(n)) { hoistedSeen.add(n); hoisted.push(n); }
+      const rest = stmt.slice(m[0].length);
+      // `local a, b` with no init -> drop (hoisted declaration is enough, value nil)
+      if (!m[0].includes('=')) return '';
+      stmt = names.join(', ') + ' =' + rest;
+      return stmt;
+    }
+    return stmt;
+  }).filter((s) => s !== '');
+  if (rewritten.length < 3) return plainJoin(); // hoisting removed too much, fall back
+  // If any rewritten statement still declares a *nested* local at depth 0 that we missed
+  // (e.g. `local` inside a single-line `if ... then local` without spaces), fall back.
+  // Conservative: if original had `local` inside a statement that is not a simple leading
+  // local, the hoist is incomplete — but those locals are block-scoped to their own
+  // statement in both original and flattened form, so it is safe.
+  const stateVar = genObfuscatedIdentifier(rng);
+  const branchIds = [];
+  for (let i = 0; i < rewritten.length; i++) branchIds.push(rng.randint(1000, 900999) + i * 7919);
+  rng.shuffle(branchIds);
+  let body = '';
+  if (hoisted.length) body += `local ${hoisted.join(', ')}; `;
+  body += `local ${stateVar}=${branchIds[0]} while true do `;
+  rewritten.forEach((stmt, idx) => {
+    const cur = branchIds[idx];
+    if (idx + 1 < rewritten.length) body += `if ${stateVar}==${cur} then ${stmt} ${stateVar}=${branchIds[idx + 1]} else `;
+    else body += `if ${stateVar}==${cur} then ${stmt} break end `;
+  });
+  for (let i = 0; i < rewritten.length - 1; i++) body += 'end ';
+  body += 'end';
+  return body;
+}
+
+function applyArmorLayer(code, rng, armorLevel) {
+  // armorLevel 1: anti-beautify ;(function() end)() injections
+  // armorLevel 2+: loop armor + beautifier traps (light, token-safe)
+  let out = code;
+  const level = Math.max(0, Math.min(3, Number(armorLevel) || 0));
+  if (level >= 1) {
+    out = out.split(' end ').join(' end;');
+    if (rng.randint(0, 1) === 0) out = out.split(';do ').join(';(function() end)();do ');
+  }
+  if (level >= 2) {
+    const trapName = genObfuscatedIdentifier(rng);
+    out = `do (function() end)(); local ${trapName} = ${rng.randint(10, 500)} end;` + out;
+    const loopName = genObfuscatedIdentifier(rng);
+    out = `repeat local ${loopName} = ${rng.randint(10, 500)} until true;` + out;
+  }
+  if (level >= 3) {
+    const a = genObfuscatedIdentifier(rng);
+    out += `;do local ${a}={} for _i=1,2 do ${a}[_i]=_i end end`;
+  }
+  return out;
+}
+
+function buildTypeArmor(inner, rng) {
+  const t1 = genObfuscatedIdentifier(rng);
+  const check = genObfuscatedIdentifier(rng);
+  const pick = rng.randint(0, 2);
+  let prologue;
+  if (pick === 0) prologue = `--!strict\ntype ${t1}={[string]: any}\nlocal ${check}: ${t1}={}\n`;
+  else if (pick === 1) prologue = `--!native\ntype ${t1}={[number]: any}\nlocal ${check}: any={}\n`;
+  else prologue = `--!optimize 2\ntype ${t1}=any\nlocal ${check}: ${t1}={}\n`;
+  return prologue + inner;
+}
+
+function hardenedWrapper(inner, rng) {
+  const nextId = makeNameFactory(rng, 'random');
+  const wrapperFn = nextId();
+  const junkPrefix = junkLocalBlock(rng);
+  const junkSuffix = deadBranch(rng);
+  const noiseVar = nextId();
+  const dispatchNoise = junkDispatchArm(rng, noiseVar);
+  let safeBody = inner.trim();
+  if (!safeBody) {
+    const empty = genObfuscatedIdentifier(rng);
+    safeBody = `local ${empty}=0`;
+  }
+  const kind = rng.randint(0, 2);
+  let wrapped;
+  if (kind === 0) wrapped = `do ${junkPrefix} ${safeBody} ${junkSuffix} ${dispatchNoise} end`;
+  else if (kind === 1) wrapped = `(function() ${junkPrefix} ${safeBody} ${junkSuffix} end)()`;
+  else wrapped = `local function ${wrapperFn}() ${junkPrefix} ${safeBody} ${junkSuffix} end ${wrapperFn}()`;
+  return minifyLua(wrapped, rng);
+}
+
+function buildOuterShell(inner, rng, opts) {
+  const depth = Math.max(1, Math.min(3, Number(opts.wrapDepth) || 2));
+  let current = inner;
+  for (let i = 0; i < depth; i++) current = hardenedWrapper(current, rng);
+  current = applyArmorLayer(current, rng, opts.armorLevel || 1);
+  // light integrity check (from python outer shell) — value-checked, always passes
+  const integrityName = genObfuscatedIdentifier(rng);
+  const integrityValue = rng.randint(0, 4294967295);
+  const trapName = genObfuscatedIdentifier(rng);
+  const check = `local ${integrityName}=${integrityValue};\nlocal ${trapName}=0;\nif ${integrityName}~=${integrityValue} then\nwhile true do\n${trapName}=${trapName}+1;\nend;\nend;\n`;
+  return check + current;
+}
+
+// Constant folding via AST — best-effort, no-op (returns original) on parse failure.
+function constantFoldSource(source) {
+  try {
+    const parser = require('../lua-parser');
+    const gen = require('../lua-gen');
+    const ast = parser.parse(source);
+    let folded = 0;
+    function isLit(n) { return n && n.type === 'NumericLiteral'; }
+    function foldExpr(node) {
+      if (!node) return node;
+      if (node.type === 'BinaryExpression') {
+        node.left = foldExpr(node.left);
+        node.right = foldExpr(node.right);
+        if (isLit(node.left) && isLit(node.right)) {
+          const a = node.left.value, b = node.right.value, op = node.operator;
+          let r = null;
+          if (op === '+') r = a + b; else if (op === '-') r = a - b; else if (op === '*') r = a * b;
+          else if (op === '/') r = b === 0 ? null : a / b; else if (op === '%') r = b === 0 ? null : a % b;
+          else if (op === '^') r = Math.pow(a, b);
+          else if (op === '..') { /* string concat handled below if both strings */ }
+          if (r !== null && Number.isFinite(r)) { folded++; return { type: 'NumericLiteral', value: r, raw: String(r) }; }
+        }
+        if (node.operator === '..' && node.left.type === 'StringLiteral' && node.right.type === 'StringLiteral') {
+          folded++;
+          const v = node.left.value + node.right.value;
+          return { type: 'StringLiteral', value: v, raw: JSON.stringify(v) };
+        }
+        return node;
+      }
+      if (node.type === 'UnaryExpression') {
+        node.operand = foldExpr(node.operand);
+        if (isLit(node.operand) && node.operator === '-') {
+          folded++;
+          const v = -node.operand.value;
+          return { type: 'NumericLiteral', value: v, raw: '(' + v + ')' };
+        }
+        return node;
+      }
+      // recurse into common containers
+      for (const key of Object.keys(node)) {
+        const v = node[key];
+        if (Array.isArray(v)) node[key] = v.map((x) => (x && typeof x === 'object' && x.type) ? foldExpr(x) : x);
+        else if (v && typeof v === 'object' && v.type) node[key] = foldExpr(v);
+      }
+      return node;
+    }
+    // walk chunk body
+    ast.body = ast.body.map((st) => foldExpr(st));
+    return { code: gen.generate(ast), folded };
+  } catch {
+    return { code: source, folded: 0 };
+  }
+}
+
+module.exports = {
+  friendlyName, makeNameFactory, genObfuscatedIdentifier, setReservedNames, isReserved, opaqueTrue, opaqueFalse,
+  junkLocalBlock, deadBranch, opaqueWrapper, junkDispatchArm, injectJunkBetweenStatements,
+  randomizeEncryptionParams, encryptTextToBytes, encodeStringValue, encryptStringToken,
+  maskNumberValue, maskIntegerToken, applyLexedPasses, minifyLua, flattenStatementList,
+  applyArmorLayer, buildTypeArmor, hardenedWrapper, buildOuterShell, constantFoldSource,
+};

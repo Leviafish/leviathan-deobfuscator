@@ -27,12 +27,95 @@ function luaEscape(str) {
     + '"';
 }
 
+function luaEval(input) {
+  const s = String(input);
+  let i = 0;
+  const n = s.length;
+  const skip = () => {
+    while (i < n && /\s/.test(s[i])) i += 1;
+  };
+  const parseAtom = () => {
+    skip();
+    if (s[i] === '(') {
+      i += 1;
+      const v = parseExpr();
+      skip();
+      if (s[i] !== ')') throw new Error('bad paren');
+      i += 1;
+      return v;
+    }
+    const m = /^\d+(?:\.\d+)?/.exec(s.slice(i));
+    if (!m) throw new Error('bad number');
+    i += m[0].length;
+    return Number(m[0]);
+  };
+  const parsePower = () => {
+    const base = parseAtom();
+    skip();
+    if (s[i] === '^') {
+      i += 1;
+      return Math.pow(base, parseUnary());
+    }
+    return base;
+  };
+  const parseUnary = () => {
+    skip();
+    if (s[i] === '-') {
+      i += 1;
+      return -parseUnary();
+    }
+    if (s[i] === '+') {
+      i += 1;
+      return parseUnary();
+    }
+    return parsePower();
+  };
+  const parseTerm = () => {
+    let v = parseUnary();
+    for (;;) {
+      skip();
+      if (s[i] === '*') {
+        i += 1;
+        v *= parseUnary();
+      } else if (s[i] === '/') {
+        i += 1;
+        v /= parseUnary();
+      } else if (s[i] === '%') {
+        i += 1;
+        const r = parseUnary();
+        v -= Math.floor(v / r) * r;
+      } else {
+        return v;
+      }
+    }
+  };
+  const parseExpr = () => {
+    let v = parseTerm();
+    for (;;) {
+      skip();
+      if (s[i] === '+') {
+        i += 1;
+        v += parseTerm();
+      } else if (s[i] === '-') {
+        i += 1;
+        v -= parseTerm();
+      } else {
+        return v;
+      }
+    }
+  };
+  const v = parseExpr();
+  skip();
+  if (i !== n) throw new Error('trailing input');
+  return v;
+}
+
 function evalSimpleExpr(expr) {
   const e = String(expr).trim();
   if (/^-?\d+(\.\d+)?$/.test(e)) return Number(e);
   if (!/^[\d\s+\-*/%().^]+$/.test(e)) return null;
   try {
-    const v = Function('"use strict"; return (' + e + ');')();
+    const v = luaEval(e);
     return typeof v === 'number' && Number.isFinite(v) ? v : null;
   } catch {
     return null;
@@ -302,14 +385,25 @@ function inSpans(spans, idx) {
   return false;
 }
 
+function luaNumber(v) {
+  let text = String(v);
+  if (text.startsWith('0.') && text.length > 2) text = text.slice(1);
+  if (text.startsWith('-0.') && text.length > 3) text = '-' + text.slice(2);
+  return text;
+}
+
 function foldNumbers(source) {
   const steps = [];
   let code = String(source || '');
   let folded = 0;
   const foldExpr = (expr) => {
     if (!/^[\d\s+\-*/%().^]+$/.test(expr)) return null;
-    const v = evalSimpleExpr(expr);
-    return v === null ? null : String(v);
+    try {
+      const v = luaEval(expr);
+      return Number.isFinite(v) ? luaNumber(v) : null;
+    } catch {
+      return null;
+    }
   };
   let spans = stringSpans(code);
   code = code.replace(/\(([\d\s+\-*/%().^]{3,80})\)/g, (...args) => {
@@ -324,12 +418,12 @@ function foldNumbers(source) {
   });
   spans = stringSpans(code);
   code = code.replace(
-    /(?<![\w.])(\d+(?:\.\d+)?(?:\s*[+\-*/%]\s*[+-]?\d+(?:\.\d+)?){1,12})(?![\w.])/g,
+    /(?<![\w.])([-+]?\d+(?:\.\d+)?(?:\s*[+\-*/%^]\s*[+-]?\d+(?:\.\d+)?){1,12})(?![\w.])/g,
     (...args) => {
       const full = args[0];
       const offset = args[args.length - 2];
       if (inSpans(spans, offset)) return full;
-      if (!/[+\-*/%]/.test(full)) return full;
+      if (!/[+\-*/%^]/.test(full)) return full;
       const v = foldExpr(full);
       if (v === null || v === full.trim()) return full;
       folded += 1;
@@ -1091,12 +1185,19 @@ function decodeNumericEscapes(source) {
   return { code, steps };
 }
 
-function prePassPrometheus(source) {
+function prePassPrometheus(source, options = {}) {
+  const full = options.full === true || process.env.PROMETHEUS_PREPASS === 'full';
   const steps = [];
   let code = String(source || '');
-  let r = stripAntitamper(code);
+  let r = decodeNumericEscapes(code);
   code = r.code;
   steps.push(...r.steps);
+  r = foldConcats(code);
+  code = r.code;
+  steps.push(...r.steps);
+  if (!full) {
+    return { code, steps };
+  }
   r = foldNumbers(code);
   code = r.code;
   steps.push(...r.steps);
@@ -1107,9 +1208,6 @@ function prePassPrometheus(source) {
   code = r.code;
   steps.push(...r.steps);
   r = envNormalize(code);
-  code = r.code;
-  steps.push(...r.steps);
-  r = foldConcats(code);
   code = r.code;
   steps.push(...r.steps);
   r = undoSplitStrings(code);
@@ -1132,4 +1230,14 @@ function prePassPrometheus(source) {
   return { code, steps };
 }
 
-module.exports = { prePassPrometheus };
+module.exports = {
+  prePassPrometheus,
+  decodeNumericEscapes,
+  foldConcats,
+  foldNumbers,
+  stripAntitamper,
+  decodeConstantArray,
+  envNormalize,
+  undoSplitStrings,
+  cleanupScaffold,
+};

@@ -539,11 +539,11 @@ function parseChunk(src) {
         const key = parseExpression();
         expect('punct', ']');
         expect('punct', '=');
-        fields.push({ type: 'KeyValue', key, value: parseExpression() });
+        fields.push({ type: 'KeyValue', key, value: parseExpression(), computed: true });
       } else if (t.type === 'name' && tokens[pos + 1] && tokens[pos + 1].type === 'punct' && tokens[pos + 1].value === '=') {
         const key = { type: 'Identifier', name: next().value };
         next();
-        fields.push({ type: 'KeyValue', key, value: parseExpression() });
+        fields.push({ type: 'KeyValue', key, value: parseExpression(), shorthand: true });
       } else {
         fields.push({ type: 'Value', value: parseExpression() });
       }
