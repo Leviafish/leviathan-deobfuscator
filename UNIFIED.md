@@ -132,6 +132,22 @@ fastest of all tiers.
 | **Varint image format** | the bytecode is LEB128-encoded, so the image is ~3.5× smaller than fixed 32-bit words |
 | **Trap family** | `error(<secret>)`, `error(<secret>, 0)`, `while true do end`, `for _ = 1, 1e9 do end` (a slow hang), a disguised `local _t = 0 while _t == 0 do end`, or a silent `return` — the infinite-loop family is weighted highest (a hang tells a tamperer nothing) |
 
+**Anti-dumper hardening** (`maximum`, the `vmHarden` flag). A runtime dumper does not need to
+break the cipher — it only needs to *watch* the program. Three layers close that window:
+
+| Layer | How it works | What the dumper sees |
+|---|---|---|
+| **Native capture** | every library function the interpreter depends on is read **once**, at the very top of the runtime, into a local (`C_CHAR`, `C_BXOR`, …). The interpreter never touches the library tables again | a hook installed after the build starts observes **nothing** — the decryption calls never reach it |
+| **Anchor-keyed cipher** | the image key is mixed with the secret anchor (`key = cipherSecret ⊕ anchor`, `add = cipherAdd + ⌊anchor/256⌋`). The anchor is load-bearing for the **decryption**, not only for the checksum | without the anchor the image decrypts to **noise** — the checksum guard fires on garbage |
+| **Runtime checker** | the captured references are compared against the live library tables **before** the user code runs and **again after** it returns. The post-flight set is the interpreter's own machinery only (`string.*`, `table.concat/unpack`, `bit32.*`) so a script that wraps `print` for its own reasons never trips it | a replaced native is a **tamper**: the trap fires |
+| **Source identity** | `debug.getinfo(<native>, "S").source` must be `=[C]`. A Lua-level wrapper reports the chunk it came from | a read-only logger wrapper around `string.char` is caught even though it changes no behaviour |
+
+The identity checks alone cannot see a hook that was installed *before* the build (the runtime
+would capture the hook as its baseline) — that is exactly what the source-identity probe is
+for, and why both ship together. Verified live: wrapping `tonumber` in the client made the
+build die at the pre-flight check with its per-build random secret, and restoring the native
+made it run again.
+
 **Correctness safety net.** The bytecode tier is verified before it is handed out
 (`core/obfuscate/verified.js`): the original and the obfuscated build are both run under the
 vendored Luau and their stdout must match. On a mismatch the build is **rebuilt with the
@@ -169,8 +185,9 @@ There is **no visible guard** in the output. The old `if secret ~= x then while 
 
 Consequences:
 - **Strip the secret line** → every blended constant is wrong → the script computes garbage (no guard to remove, nothing to patch back).
+- **Strip the anchor in the bytecode tier** → the image decrypts to noise → the checksum guard fires on garbage.
 - **Patch pool bytes** → the runtime checksum mismatches → the trap fires.
-- **Hook the natives** → the identity check fires at load time.
+- **Hook the natives** → the identity check fires at load time; a Lua-level wrapper is caught by the source probe even when it lies about nothing.
 - A deobfuscator can still *read* the file (it has the secret) — but it cannot strip the protection without breaking the script.
 
 ## Output format (no fingerprints)
@@ -316,6 +333,7 @@ Verified: 4 KB → 352 KB scripts, 40 → 250 top-level locals, all presets, all
 | Check | Result |
 |---|---|
 | Harness (27 pure-Lua corpus × 5 presets × 3 seeds) | **405/405 pass** — luau-ast syntax OK, obfuscated code runs, stdout identical to the original |
+| Forced-fallback env gate | **15/15 pass** — the global-accessor path (no script environment) is forced on, because plain Luau always resolves an environment and would otherwise never exercise it |
 | Long scripts | 4 KB → **352 KB** sources, all presets, all MATCH (identical stdout) |
 | Local/register pressure | 40 → **250** top-level locals, all presets, all MATCH (the protection scales itself down instead of breaking the script) |
 | **Build speed (120 KB script)** | bytecode tier **~220 ms** · fast ~300 ms · strong ~295 ms · extreme ~265 ms · balanced ~440 ms |
@@ -324,6 +342,7 @@ Verified: 4 KB → 352 KB scripts, 40 → 250 top-level locals, all presets, all
 | Acceptance (our own deobf vs our own obf) | **81/81 VM builds neutralised** — the deobfuscated script does not run (27 of them are bytecode-VM builds) |
 | Round-trip on the transform tier | **27/27** recovered code produces identical output |
 | Red team (22 engines vs a build) | **0/11 generic engines** recover any string; the dedicated engine recovers the transform tier only |
+| Live client (place 10449761463, real 118 KB script) | obfuscated build: **no startup errors, no console problems**, one printed line — **byte-identical** to the original's; tampered build (wrapped `tonumber`): dies at the pre-flight check, prints nothing |
 | Reproducibility | same `--seed` → byte-identical output (every random draw comes from the seeded stream — the string splitter included) |
 
 ## Known limits

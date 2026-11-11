@@ -11,14 +11,24 @@
 const { obfuscate } = require('./index');
 const { CORPUS } = require('./harness');
 
-// Canonical form of a script: comments removed, separators dropped, whitespace
-// collapsed. Used to tell "the deobfuscator produced new source" from "the
-// deobfuscator returned the input (reformatted)" — a beautifier that adds
-// semicolons is not a crack.
+// Canonical form of a script: the *token stream* without comments, whitespace
+// and statement separators. Used to tell "the deobfuscator produced new
+// source" from "the deobfuscator returned the input (reformatted)" — a
+// beautifier that adds semicolons or spaces around `=` is not a crack.
+//
+// The token stream keeps string literals intact: the space in "hello world"
+// is data, not layout.
 function canonical(src) {
-  let s = String(src || '');
-  try { s = require('./lexer').stripCommentsCheck(s).code; } catch {}
-  return s.replace(/;/g, ' ').replace(/\s+/g, ' ').trim();
+  const lex = require('./lexer');
+  try {
+    const toks = lex.significantTokens(lex.tokenize(String(src || '')));
+    return toks
+      .filter((t) => t.value !== ';')
+      .map((t) => t.kind + '\u0001' + t.value)
+      .join('\u0002');
+  } catch (e) {
+    return String(src || '').replace(/;/g, ' ').replace(/\s+/g, ' ').trim();
+  }
 }
 
 async function acceptanceTest(opts = {}) {

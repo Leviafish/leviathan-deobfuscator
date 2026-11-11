@@ -567,8 +567,9 @@ function helpEmbed(client) {
           '`/obf` is the **only** obfuscation command: strongest tier (bytecode VM) + random seed + verified build. One path = no way to ship a weak build by accident.',
           '`/obf` = **bytecode VM** — the program is compiled ahead of time and interpreted by an embedded VM, so no source text exists at runtime; static analysis finds nothing and our own deobfuscator cannot rebuild it',
           'Plus: pooled string VM (long strings split into parts), secret blending (strip the secret and the script breaks), opcode-keyed cipher, pool checksum, anti-hook/anti-debug, randomized traps, junk code',
+          '**Anti-dumper:** native capture (the interpreter reads every library once, into a local — a later hook sees nothing), anchor-keyed cipher (strip the anchor and the image decrypts to noise), runtime checker (the captured natives are re-verified before and after your code runs), source identity (`debug.getinfo` proves the natives are still the engine\'s own)',
           'Output carries **no fingerprint comments at all** — no brand line, no integrity header, no loader banner: the build is a single ordinary statement',
-          'Verified by the correctness harness (405/405 syntax + run + stdout-identical) and the acceptance gate (81/81 VM builds neutralised, 0 crackable)',
+          'Verified by the correctness harness (405/405 syntax + run + stdout-identical), the forced-fallback env gate (15/15) and the acceptance gate (81/81 VM builds neutralised, 0 crackable)',
           'Returns an `.obfuscated.lua` file — obfuscate → `/detect` self-checks it → `/deobfuscate engine: leviathan` (transform tier) recovers it',
           'Same bot, same `.env`, same token as deobfuscation — no second bot to run.',
         ].join('\n'),
@@ -655,6 +656,12 @@ function panelInfoEmbed(client, kind) {
         'The program is **compiled ahead of time** to bytecode and interpreted by an embedded Luau VM. **No source text exists at runtime** — a dumper that hooks `loadstring` captures nothing. Every build is verified (original vs obfuscated stdout) and falls back to the loadstring tier if it ever mismatches.',
         'The whole build is **one ordinary statement** — no brand line, no integrity header, no loader banner at the top. The first line is **encrypted image data**, and the secret anchor is buried next to the checksum guard with a randomised syntax.',
         '',
+        '**Anti-dumper hardening** (`maximum`)',
+        '• **native capture** — every library function the interpreter needs is read **once**, at the very top, into a local. A hook installed afterwards cannot observe the decryption and cannot influence the interpreter.',
+        '• **anchor-keyed cipher** — the image key is mixed with the secret anchor. The anchor is not decoration: strip it and the image decrypts to **noise**, so the checksum guard fires on garbage.',
+        '• **runtime checker** — the captured references are compared against the live library tables **before** the user code runs and **again after** it returns. A replaced native is a tamper, not a style choice.',
+        '• **source identity** — `debug.getinfo` proves the natives are still the engine\'s own (`=[C]`). A Lua-level wrapper is not.',
+        '',
         '**Program-VM tier** (`strong` / `extreme`)',
         'The whole program — secret anchor + string pool + transformed code — is encrypted into **one base64 blob** and executed through `loadstring`. A static analyser sees a blob and a loader: no statements, no strings, no control flow.',
         '',
@@ -669,11 +676,12 @@ function panelInfoEmbed(client, kind) {
         '• runtime pool checksum + length check — patching the blob trips the trap',
         '• anti-hook — native identity + behavioural probes + `debug.sethook` probe, inside the cipher block',
         '• randomized traps — `error(<secret>)` / `while true do end` / silent `return`',
+        '• zero comment lines — no `--` survives into the output',
         '',
-        '**Verified:** harness 405/405 (syntax + run + stdout-identical) · acceptance 81/81 VM builds neutralised by our own deobfuscator (0 crackable).',
+        '**Verified:** harness 405/405 (syntax + run + stdout-identical) · forced-fallback env gate 15/15 · acceptance 81/81 VM builds neutralised by our own deobfuscator (0 crackable) · red-team dedicated-engine leak 0.',
       ].join('\n')
     ).addFields(
-      { name: '🔑 anchor', value: 'next to the guard', inline: true },
+      { name: '🔑 anchor', value: 'next to the guard + image key', inline: true },
       { name: '⏱️ build time', value: '~1–5 ms / file', inline: true },
       { name: '📦 output', value: '~2–3× input (VM: ~1.3×)', inline: true }
     );

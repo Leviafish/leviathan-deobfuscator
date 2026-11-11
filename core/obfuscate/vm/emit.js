@@ -148,7 +148,7 @@ function rewriteRuntime(opMap) {
 const RUNTIME_IDENTS = [
   'decode', 'exec', 'callvalue', 'makeclosure', 'getindex', 'setindex', 'arith2',
   'unm', 'eqv', 'less', 'leq', 'lenof', 'mmethod', 'pack', 'gget', 'gset',
-  'ENV', 'GGET', 'GSET', 'PROTOS', 'VMCLOSURES',
+  'ENV', 'GGET', 'GSET', 'PROTOS', 'VMCLOSURES', 'FORCEENV', 'PRECHECK', 'POSTCHECK',
   '__IMG', '__CIPHER', '__ALPHABET__', '__SECRETEXPR__',
   'b64decode', 'decryptimg', 'loadimage', 'sv',
   // the interpreter's own machinery — the classic VM locals were the most
@@ -158,7 +158,57 @@ const RUNTIME_IDENTS = [
   'protos', 'proto', 'ARITH_EVENT', 'lut', 'raw', 'uvarint', 'varint',
   'nproto', 'ncode', 'nconst', 'nslots', 'nctrl', 'nlabel', 'nup', 'ncell',
   'isvar', 'nargs',
+  // the captured natives — every one of them is a local the interpreter owns
+  'C_STRING', 'C_TABLE', 'C_MATH', 'C_BIT32', 'C_CHAR', 'C_BYTE', 'C_SUB',
+  'C_CONCAT', 'C_TUNPACK', 'C_UNPACK', 'C_BXOR', 'C_BAND', 'C_BOR', 'C_BNOT',
+  'C_LSHIFT', 'C_RSHIFT', 'C_FLOOR', 'C_TYPE', 'C_TONUM', 'C_TOSTR', 'C_SELECT',
+  'C_PCALL', 'C_ERROR', 'C_RAWGET', 'C_RAWSET', 'C_GETMT', 'C_SETMT',
+  'C_PRINT', 'C_GETGENV', 'C_GETFENV', 'C_DEBUG',
+  // NOTE: the library globals themselves are NOT renamed. A global reference
+  // cannot be renamed — only its *definition* can, and the engine owns these.
+  // Renaming `setmetatable` would point the runtime at an undefined global.
+  // The capture locals above are what hides the interpreter's shape: each
+  // global is read exactly once, at the top, and everything else uses the
+  // local.
 ];
+
+// The identity checks. Each entry compares a *live* library slot against the
+// reference the runtime captured at startup — a mismatch means somebody
+// replaced the native after the build began.
+//
+// CRYPTO checks the interpreter's own machinery (string/table/bit32): no
+// script replaces those, so a hit is always a tamper.
+// GLOBAL checks the standalone helpers: they run before the user code, so a
+// script cannot trip them by wrapping a helper for its own purposes.
+const CRYPTO_CHECKS = [
+  ['C_STRING.char', 'C_CHAR'],
+  ['C_STRING.byte', 'C_BYTE'],
+  ['C_STRING.sub', 'C_SUB'],
+  ['C_TABLE.concat', 'C_CONCAT'],
+  ['C_TABLE.unpack', 'C_TUNPACK'],
+  ['C_BIT32.bxor', 'C_BXOR'],
+  ['C_BIT32.band', 'C_BAND'],
+  ['C_BIT32.bor', 'C_BOR'],
+  ['C_BIT32.bnot', 'C_BNOT'],
+  ['C_BIT32.lshift', 'C_LSHIFT'],
+  ['C_BIT32.rshift', 'C_RSHIFT'],
+];
+const GLOBAL_CHECKS = [
+  ['select', 'C_SELECT'],
+  ['rawget', 'C_RAWGET'],
+  ['rawset', 'C_RAWSET'],
+  ['type', 'C_TYPE'],
+  ['tonumber', 'C_TONUM'],
+  ['tostring', 'C_TOSTR'],
+  ['pcall', 'C_PCALL'],
+  ['error', 'C_ERROR'],
+  ['getmetatable', 'C_GETMT'],
+  ['setmetatable', 'C_SETMT'],
+];
+
+function identityBody(list) {
+  return list.map(([live, held]) => `if ${live} ~= ${held} then __TRAP__ end`).join('\n');
+}
 
 const RUNTIME_STRINGS = [
   ['bad vm image', ['vm image rejected', 'image header mismatch', 'corrupt vm payload', 'bad container']],
@@ -284,7 +334,15 @@ function emitVmChunk(image, rng, opts = {}) {
   const mult = rng.choice([17, 43, 69, 105, 131, 167, 193, 229]);
   const add = rng.choice([7, 19, 47, 81, 119, 155, 191, 227]);
   const rot = rng.randint(0, 255);
-  const enc = encryptBytes(image, secret, variant, mult, add, rot);
+  const secretName = opts.secretName || null;
+  const secretValue = secretName ? (Number(opts.secretValue) || 0) : 0;
+  // The image key is mixed with the secret anchor, so the anchor is load
+  // bearing for the decryption itself — not only for the checksum guard.
+  // Strip the anchor and the image decrypts to noise, the guard fires on
+  // garbage and the build is dead.
+  const anchorByte = secretValue & 0xff;
+  const anchorHigh = Math.floor(secretValue / 256) & 0xff;
+  const enc = encryptBytes(image, (secret ^ anchorByte) & 0xff, variant, mult, (add + anchorHigh) & 0xff, rot);
   const alphabet = shuffledAlphabet(rng);
   const b64 = encodeB64(enc, alphabet);
 
@@ -296,8 +354,6 @@ function emitVmChunk(image, rng, opts = {}) {
 
   const trap = opts.trap || 'error("L")';
   const checksum = checksumBytes(image);
-  const secretName = opts.secretName || null;
-  const secretValue = opts.secretValue || 0;
 
   // global accessors — used only when the runtime cannot reach the script
   // environment (no getfenv): the names are visible, the logic is not.
@@ -314,13 +370,18 @@ function emitVmChunk(image, rng, opts = {}) {
   // 16-bit checksum never appears in the file, the expected value is keyed
   // with the cipher byte *and* with the secret anchor that lives at file
   // scope — so deleting or editing that anchor breaks the build.
+  // The comparison runs on the *captured* natives, so a hook installed before
+  // the guard cannot feed it a rigged result.
   let expected = checksum ^ secret;
-  let guardLhs = 'bit32.bxor(sum,__CIPHER[1])';
+  let guardLhs = 'C_BXOR(sum,__CIPHER[1])';
   if (secretName) {
     expected = expected ^ (secretValue & 0xffff);
-    guardLhs = 'bit32.bxor(' + guardLhs + ',bit32.band(sv,65535))';
+    guardLhs = 'C_BXOR(' + guardLhs + ',C_BAND(sv,65535))';
   }
   const guard = `if ${guardLhs}~=${expected} then ${trap} end`;
+  // the secret anchor and every global name are reserved: the runtime must
+  // never shadow them (it lives in a closure that sees the file scope).
+  const reserved = globals.concat(secretName ? [secretName] : []);
 
   let runtime = rewriteRuntime(opMap);
   // The secret anchor does NOT sit at the top of the file: it is injected
@@ -334,9 +395,39 @@ function emitVmChunk(image, rng, opts = {}) {
   // shadow it, and the guard must read the real local.
   runtime = runtime.replace('__SECRETEXPR__', secretName ? '__SECRETLOCAL__' : String(secretValue || 0));
   runtime = runtime.replace('__GUARD__', guard);
-  // the secret anchor and every global name are reserved: the runtime must
-  // never shadow them (it lives in a closure that sees the file scope).
-  const reserved = globals.concat(secretName ? [secretName] : []);
+  // The runtime checker. The pre-flight run proves the natives are still the
+  // engine's own before the user code runs; the post-flight run proves
+  // nobody replaced one while the program was executing (a runtime dumper
+  // hooks exactly then). The post-flight set is the interpreter's own
+  // machinery only — a script that wraps `print` or `tostring` for its own
+  // reasons must not trip the build.
+  const harden = !!opts.harden;
+  let preBody = '';
+  let postBody = '';
+  if (harden) {
+    preBody = identityBody(CRYPTO_CHECKS) + '\n' + identityBody(GLOBAL_CHECKS);
+    preBody += '\nif ENV then\nif ENV.string ~= C_STRING then __TRAP__ end\nif ENV.table ~= C_TABLE then __TRAP__ end\nif ENV.math ~= C_MATH then __TRAP__ end\nend';
+    if (opts.strictHooks) {
+      // The source probe: a native reports "=[C]", a Lua-level wrapper does
+      // not. The references are the CAPTURED ones, so a wrapper installed
+      // before the build cannot hide itself by being what we captured.
+      const li = newName(rng, null, reserved);
+      preBody += '\nif C_DEBUG and C_TYPE(C_DEBUG) == "table" and C_TYPE(C_DEBUG.getinfo) == "function" then';
+      let n = 0;
+      for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'C_BXOR', 'C_BAND', 'C_TONUM', 'C_TOSTR']) {
+        n += 1;
+        preBody += `\nlocal ${li}${n} = C_DEBUG.getinfo(${held}, "S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source ~= "=[C]" then __TRAP__ end`;
+      }
+      preBody += '\nend';
+      // A hook installed by a debugger shows up as an active debug hook.
+      preBody += '\nif C_DEBUG and C_TYPE(C_DEBUG) == "table" and C_TYPE(C_DEBUG.gethook) == "function" then if C_DEBUG.gethook() ~= nil then __TRAP__ end end';
+    }
+    postBody = identityBody(CRYPTO_CHECKS);
+  }
+  runtime = runtime.replace('__PRECHECKBODY__', preBody);
+  runtime = runtime.replace('__POSTCHECKBODY__', postBody);
+  runtime = runtime.split('__TRAP__').join(trap);
+  runtime = runtime.replace('__FORCEENV__', opts.forceFallbackEnv ? 'true' : 'false');
   const renamed = {};
   runtime = randomizeRuntime(runtime, rng, magic, reserved, renamed);
   // the global accessors reference the globals by name -> injected last
@@ -346,6 +437,17 @@ function emitVmChunk(image, rng, opts = {}) {
   // the dispatch chain is checked against the permutation AFTER the renaming
   // (the opcode variable itself is renamed per build)
   assertOpcodesInSync(opMap, runtime, renamed.op || 'op');
+  // A placeholder that survives the build is a silent, fatal bug: the runtime
+  // would evaluate an undefined global (the global-accessor table once did
+  // exactly that, and every global resolved to nil). Never ship one.
+  const leftover = runtime.match(/__[A-Z][A-Z0-9_]*__/);
+  if (leftover) throw new Error('vm runtime placeholder left in the build: ' + leftover[0]);
+  // the global accessors are the fallback path (no script environment): when
+  // the program uses globals, every one of them must have an accessor
+  const accessors = (runtime.match(/=function\(\) return /g) || []).length;
+  if (globals.length && accessors !== globals.length) {
+    throw new Error('vm runtime: ' + accessors + ' global accessor(s) for ' + globals.length + ' global(s)');
+  }
 
   const RUN = newName(rng, null, reserved);
   const lines = [];

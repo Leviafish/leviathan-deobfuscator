@@ -15,6 +15,7 @@ const protections = require('./protections');
 const astpass = require('./astpass');
 const digest = require('./digest');
 const stringvm = require('./stringvm');
+const traps = require('./traps');
 const vmbuild = require('./vm/build');
 
 function validateSource(source) {
@@ -101,6 +102,8 @@ function obfuscate(source, rawOpts = {}) {
     bytecodeVM: rawOpts.bytecodeVM !== undefined ? rawOpts.bytecodeVM : undefined,
     vmJunk: rawOpts.vmJunk !== undefined ? rawOpts.vmJunk : undefined,
     strictHooks: rawOpts.strictHooks !== undefined ? rawOpts.strictHooks : undefined,
+    vmHarden: rawOpts.vmHarden !== undefined ? rawOpts.vmHarden : undefined,
+    vmForceFallbackEnv: rawOpts.vmForceFallbackEnv !== undefined ? rawOpts.vmForceFallbackEnv : undefined,
     brandHeader: rawOpts.brandHeader !== undefined ? rawOpts.brandHeader : undefined,
   });
 
@@ -174,12 +177,20 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
     // INSIDE the interpreter function though — the file itself starts with a
     // single ordinary statement, nothing to fingerprint at the top.
     const prot = protections.buildPrologue(rng, opts, ctx);
+    const hasAnchor = !!(prot.code && prot.code.length);
     const probeSource = vmbuild.probePrelude(opts, rng, ctx.secretName);
     const built = vmbuild.buildVmChunk(probeSource ? probeSource + '\n' + code : code, rng, {
-      secretName: ctx.secretName,
-      secretValue: ctx.secretValue,
+      // The anchor and the cipher key are the same thing in the bytecode tier:
+      // the image is encrypted with a key mixed from the anchor, so the two
+      // must agree on whether an anchor exists at all.
+      secretName: hasAnchor ? ctx.secretName : null,
+      secretValue: hasAnchor ? ctx.secretValue : 0,
       prologue: prot.code || '',
       junkLevel: opts.vmJunk || 0,
+      trap: traps.buildTrap(opts, rng, ctx.secretName),
+      harden: !!opts.vmHarden,
+      strictHooks: !!opts.strictHooks,
+      forceFallbackEnv: !!opts.vmForceFallbackEnv,
     });
     if (built && built.ok) {
       code = built.code;
@@ -193,6 +204,7 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
       stats.vmVerified = false; // set by the verified wrapper (async)
       stats.protections.applied = true;
       stats.protections.secret = ctx.secretName;
+      stats.vmHardened = !!opts.vmHarden;
     } else {
       stats.warnings.push('bytecode vm: ' + String((built && built.error) || 'unknown error').slice(0, 160) + ' — fell back to the transform tier');
       stats.vm = 'program-vm';

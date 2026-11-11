@@ -59,18 +59,30 @@ function decodeB64(str, alphabet) {
 //   <name>()
 //
 // The build carries no opcode table and no standard names any more (the
-// interpreter's locals are renamed per build), so the fingerprint is the
-// *shape*: an IIFE + a cipher + an image + the vararg packer.
+// interpreter's locals are renamed per build, and every library call goes
+// through a captured local), so the fingerprint is the *shape*: an IIFE + a
+// cipher + an image + the vararg packer + the dispatch ladder.
+//
+// The markers must not depend on a literal library name — the runtime reads
+// each global exactly once (at the top, into a local) and never spells it
+// again, so `bit32.bxor` appears as a field access, not as `bit32.bxor`.
 function isBytecodeVm(src) {
   const s = String(src || '');
   if (!/\(function\(\)/.test(s)) return false;
-  // a program-VM build uses loadstring — that is a different (weaker) tier
+  // a program-VM build *calls* loadstring — that is a different (weaker) tier
   if (/loadstring\s*\(/.test(s)) return false;
-  if (!/bit32\.b(xor|and)/.test(s)) return false;
   // the encrypted image: a table of long base64 chunks
   if (!/"[A-Za-z0-9+/=]{200,}"/.test(s)) return false;
-  // the interpreter's vararg packer — only the VM runtime carries it
-  if (!/select\('#'/.test(s)) return false;
+  // the interpreter's vararg packer — the ('#', ...) count idiom
+  if (!/\(\s*'#'\s*,/.test(s)) return false;
+  // the rolling cipher — a xor/band pair on the image bytes. The runtime
+  // reads the library once and calls the captured local, so the cipher shows
+  // up as a field access, not as `bit32.bxor(...)`.
+  if (!/\.b(xor|and)\b/.test(s)) return false;
+  // the dispatch chain: a long comparison ladder over one operand. The VM
+  // has ~60 branches; a pooled string decoder has two or three.
+  const ladder = s.match(/(?:if|elseif)\s+[A-Za-z_]\w*\s*==\s*\d+\s+then/g) || [];
+  if (ladder.length < 12) return false;
   return true;
 }
 

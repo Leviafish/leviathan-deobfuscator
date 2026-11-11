@@ -59,10 +59,15 @@ async function main() {
     const rep = await core.runHarness({ presets: flags.presets || ['fast', 'balanced', 'strong'], seeds: flags.seeds || [42], checkIntegrity: true });
     console.log(JSON.stringify({ ok: rep.ok, total: rep.total, passed: rep.passed, failed: rep.failed, byPreset: rep.byPreset }, null, 2));
     for (const c of rep.cases.filter((x) => x.error)) console.log('FAIL', c.case, c.preset, c.seed, c.error);
+    // the global-accessor fallback path is forced on: it never runs on a
+    // normal build, so without this it would never be tested
+    const fb = await core.runFallbackEnvGate({ preset: 'maximum', seeds: flags.seeds || [42] });
+    console.log('[harness] forced-fallback env:', fb.passed + '/' + fb.total, fb.ok ? 'PASS' : 'FAIL');
+    for (const c of fb.cases.filter((x) => x.error)) console.log('FAIL fallback', c.case, c.seed, c.error);
     const out = process.env.HARNESS_OUT || 'harness-report.json';
-    fs.writeFileSync(out, JSON.stringify(rep, null, 2));
+    fs.writeFileSync(out, JSON.stringify({ ...rep, fallbackEnv: fb }, null, 2));
     console.log('[harness] full report -> ' + out);
-    process.exit(rep.ok ? 0 : 1);
+    process.exit(rep.ok && fb.ok ? 0 : 1);
   }
   if (flags.bench) {
     const { CORPUS } = require('./core/obfuscate/harness');

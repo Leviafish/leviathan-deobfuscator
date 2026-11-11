@@ -123,4 +123,40 @@ function bench(corpus, preset, seed) {
   return { preset, seed, totalMs: +totalMs.toFixed(2), avgMs: +(totalMs / items.length).toFixed(2), items };
 }
 
-module.exports = { CORPUS, runCase, runHarness, bench };
+// The global-accessor fallback path (no script environment: the runtime reads
+// the globals through the injected accessor table) is never taken on a normal
+// run — plain Luau always resolves an environment. So it is exercised on
+// purpose: the same corpus, built with the environment forced off.
+const FALLBACK_CASES = [
+  { name: 'fallback-hello', source: 'print("Hello Leviathan")\nprint(1+2*3)' },
+  { name: 'fallback-vars', source: 'local x = 42\nlocal s = "hi"\nprint(x, s)\nprint(x+1)' },
+  { name: 'fallback-strings', source: 'local s = "abc"\nprint(string.upper(s), #s, s:sub(2,2))' },
+  { name: 'fallback-math', source: 'print(math.floor(7.9), math.max(3,9), math.min(3,9))' },
+  { name: 'fallback-table', source: 'local t = {1,2,3}\ntable.insert(t, 4)\nprint(#t, table.concat(t, "-"))' },
+];
+
+async function runFallbackEnvGate(opts = {}) {
+  const preset = opts.preset || 'maximum';
+  const seeds = opts.seeds || [42];
+  const cases = [];
+  for (const item of FALLBACK_CASES) {
+    for (const seed of seeds) {
+      const r = await runCase(item, preset, seed, {
+        obfOpts: { vmForceFallbackEnv: true },
+        runTimeout: opts.runTimeout || 10000,
+      });
+      r.mode = 'forced-fallback-env';
+      cases.push(r);
+    }
+  }
+  const failed = cases.filter((c) => c.error || !c.obfOk).length;
+  return {
+    ok: failed === 0,
+    total: cases.length,
+    passed: cases.length - failed,
+    failed,
+    cases,
+  };
+}
+
+module.exports = { CORPUS, runCase, runHarness, bench, runFallbackEnvGate, FALLBACK_CASES };

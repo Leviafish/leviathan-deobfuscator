@@ -488,6 +488,7 @@ module.exports = {
   selfTestObfuscation: require('./obfuscate/selftest').selfTest,
   verifyIntegrity: require('./obfuscate/digest').verifyIntegrity,
   runHarness: require('./obfuscate/harness').runHarness,
+  runFallbackEnvGate: require('./obfuscate/harness').runFallbackEnvGate,
   runBench: require('./obfuscate/harness').bench,
   runLuau: require('./obfuscate/runner').runLuau,
   redTeam: require('./obfuscate/redteam').redTeam,

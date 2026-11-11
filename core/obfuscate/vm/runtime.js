@@ -6,6 +6,23 @@
 // source string to capture — the program only exists as bytecode inside the
 // encrypted blob.
 //
+// Hardening (this file carries no Lua comments on purpose — every `--` line
+// in the output is a fingerprint, and the emitter asserts there are none):
+//
+//   * NATIVE CAPTURE — every library function the interpreter depends on is
+//     captured into a local at the very top of the runtime. A hook installed
+//     *after* the build starts therefore cannot observe the decryption, and
+//     cannot influence the interpreter: the captured references are the
+//     originals, the live table entries are the attacker's.
+//   * ANCHOR-KEYED CIPHER — the image key is mixed with the secret anchor.
+//     The anchor is not decoration any more: remove it and the image decrypts
+//     to noise, so the checksum guard fires on garbage.
+//   * IDENTITY CHECKER — the captured references are compared against the live
+//     library tables before the user code runs and again after it returns. A
+//     replaced native is a tamper, not a style choice.
+//   * SOURCE CHECK — `debug.getinfo` proves the natives are still the engine's
+//     own (`=[C]`), not Lua-level wrappers.
+//
 // The opcode mirror below is cross-checked against core/obfuscate/vm/opcodes.js
 // by the emitter, so the two can never drift apart.
 
@@ -14,42 +31,72 @@ local __IMG = __IMAGECHUNKS__
 local __CIPHER = __CIPHER__
 local __ALPHABET = "__ALPHABET__"
 
-local unpack = table.unpack or unpack
+local C_STRING = string
+local C_TABLE = table
+local C_MATH = math
+local C_BIT32 = bit32
+local C_CHAR = C_STRING.char
+local C_BYTE = C_STRING.byte
+local C_SUB = C_STRING.sub
+local C_CONCAT = C_TABLE.concat
+local C_TUNPACK = C_TABLE.unpack
+local C_UNPACK = C_TUNPACK or unpack
+local C_BXOR = C_BIT32.bxor
+local C_BAND = C_BIT32.band
+local C_BOR = C_BIT32.bor
+local C_BNOT = C_BIT32.bnot
+local C_LSHIFT = C_BIT32.lshift
+local C_RSHIFT = C_BIT32.rshift
+local C_FLOOR = C_MATH.floor
+local C_TYPE = type
+local C_TONUM = tonumber
+local C_TOSTR = tostring
+local C_SELECT = select
+local C_PCALL = pcall
+local C_ERROR = error
+local C_RAWGET = rawget
+local C_RAWSET = rawset
+local C_GETMT = getmetatable
+local C_SETMT = setmetatable
+local C_PRINT = print
+local C_GETGENV = getgenv
+local C_GETFENV = getfenv
+local C_DEBUG = debug
 
-local function pack(...) return {n = select('#', ...), ...} end
+local function pack(...) return {n = C_SELECT('#', ...), ...} end
 
 local function b64decode(s)
   local lut = {}
-  for i = 0, 63 do lut[string.byte(__ALPHABET, i+1)] = i end
+  for i = 0, 63 do lut[C_BYTE(__ALPHABET, i+1)] = i end
   local o = {}
   local n = 0
   local i = 1
   local t = s:gsub("=+$", "")
   local len = #t
   while i + 3 <= len do
-    local a = lut[string.byte(t,i)] local b = lut[string.byte(t,i+1)] local c = lut[string.byte(t,i+2)] local d = lut[string.byte(t,i+3)]
+    local a = lut[C_BYTE(t,i)] local b = lut[C_BYTE(t,i+1)] local c = lut[C_BYTE(t,i+2)] local d = lut[C_BYTE(t,i+3)]
     local v = a*262144 + b*4096 + c*64 + d
-    o[n+1] = math.floor(v/65536)%256 o[n+2] = math.floor(v/256)%256 o[n+3] = v%256
+    o[n+1] = C_FLOOR(v/65536)%256 o[n+2] = C_FLOOR(v/256)%256 o[n+3] = v%256
     n = n + 3 i = i + 4
   end
   local rem = len - i + 1
   if rem == 3 then
-    local a = lut[string.byte(t,i)] local b = lut[string.byte(t,i+1)] local c = lut[string.byte(t,i+2)]
+    local a = lut[C_BYTE(t,i)] local b = lut[C_BYTE(t,i+1)] local c = lut[C_BYTE(t,i+2)]
     local v = a*4096 + b*64 + c
-    o[n+1] = math.floor(v/1024)%256 o[n+2] = math.floor(v/4)%256 n = n + 2
+    o[n+1] = C_FLOOR(v/1024)%256 o[n+2] = C_FLOOR(v/4)%256 n = n + 2
   elseif rem == 2 then
-    local a = lut[string.byte(t,i)] local b = lut[string.byte(t,i+1)]
+    local a = lut[C_BYTE(t,i)] local b = lut[C_BYTE(t,i+1)]
     local v = a*64 + b
-    o[n+1] = math.floor(v/16)%256 n = n + 1
+    o[n+1] = C_FLOOR(v/16)%256 n = n + 1
   end
   return o
 end
 
-local function decryptimg(raw)
-  local secret = __CIPHER[1]
+local function decryptimg(raw, anchor)
+  local secret = C_BXOR(__CIPHER[1], C_BAND(anchor, 255))
+  local add = C_BAND(__CIPHER[4] + C_FLOOR(anchor / 256), 255)
   local variant = __CIPHER[2]
   local mult = __CIPHER[3]
-  local add = __CIPHER[4]
   local rot = __CIPHER[5]
   local k1 = ((secret % 3) + 1)
   local k2 = ((secret % 3) + 2)
@@ -58,23 +105,31 @@ local function decryptimg(raw)
   for j = 1, #raw do
     local b = raw[j]
     local p
-    if variant == k1 then p = bit32.bxor(b, k) k = bit32.band(k*mult + b + add, 255)
-    elseif variant == k2 then p = bit32.band(b - k, 255) k = bit32.band(k*mult + p + add, 255)
-    else p = bit32.band(bit32.bxor(b, k) + rot, 255) k = bit32.band(k + b, 255) end
+    if variant == k1 then p = C_BXOR(b, k) k = C_BAND(k*mult + b + add, 255)
+    elseif variant == k2 then p = C_BAND(b - k, 255) k = C_BAND(k*mult + p + add, 255)
+    else p = C_BAND(C_BXOR(b, k) + rot, 255) k = C_BAND(k + b, 255) end
     out[j] = p
   end
   return out
 end
 
 local ENV
+local FORCEENV = __FORCEENV__
 do
-  local ok, e = pcall(function()
-    if type(getfenv) == "function" then return getfenv(0) end
-    if type(getgenv) == "function" then return getgenv() end
-    if type(_G) == "table" then return _G end
-    return nil
-  end)
-  if ok and type(e) == "table" and e.print == print then ENV = e end
+  local function tryenv(f) local ok, e = C_PCALL(f) if ok and C_TYPE(e) == "table" then return e end return nil end
+  local candidates = {}
+  if not FORCEENV then
+    if C_TYPE(C_GETGENV) == "function" then candidates[#candidates+1] = tryenv(function() return C_GETGENV() end) end
+    if C_TYPE(C_GETFENV) == "function" then candidates[#candidates+1] = tryenv(function() return C_GETFENV(0) end) end
+    if C_TYPE(_G) == "table" then candidates[#candidates+1] = _G end
+  end
+  for i = 1, #candidates do
+    local e = candidates[i]
+    if e.string == C_STRING and e.table == C_TABLE and e.math == C_MATH then
+      ENV = e
+      break
+    end
+  end
 end
 
 local GGET, GSET
@@ -95,102 +150,108 @@ end
 local ARITH_EVENT = {["+"]="__add",["-"]="__sub",["*"]="__mul",["/"]="__div",["//"]="__idiv",["%"]="__mod",["^"]="__pow",[".."]="__concat"}
 
 local function mmethod(a, b, ev)
-  local mt = getmetatable(a)
-  if type(mt) == "table" then
-    local h = rawget(mt, ev)
+  local mt = C_GETMT(a)
+  if C_TYPE(mt) == "table" then
+    local h = C_RAWGET(mt, ev)
     if h ~= nil then return h end
   end
-  mt = getmetatable(b)
-  if type(mt) == "table" then
-    local h = rawget(mt, ev)
+  mt = C_GETMT(b)
+  if C_TYPE(mt) == "table" then
+    local h = C_RAWGET(mt, ev)
     if h ~= nil then return h end
   end
   return nil
 end
 
 local function getindex(obj, key)
-  if type(obj) == "table" then
-    local v = rawget(obj, key)
+  if C_TYPE(obj) == "table" then
+    local v = C_RAWGET(obj, key)
     if v ~= nil then return v end
-  end
-  local mt = getmetatable(obj)
-  if type(mt) == "table" then
-    local h = rawget(mt, "__index")
-    if h ~= nil then
-      if type(h) == "function" then return h(obj, key) end
-      return getindex(h, key)
+    local mt = C_GETMT(obj)
+    if C_TYPE(mt) == "table" then
+      local h = C_RAWGET(mt, "__index")
+      if h ~= nil then
+        if C_TYPE(h) == "function" then return h(obj, key) end
+        return getindex(h, key)
+      end
     end
+    return nil
   end
-  return nil
+  if obj == nil then C_ERROR("attempt to index a nil value") end
+  local ok, res = C_PCALL(function() return obj[key] end)
+  if ok then return res end
+  C_ERROR(res, 0)
 end
 
 local function setindex(obj, key, value)
-  if type(obj) == "table" then
-    if rawget(obj, key) ~= nil then rawset(obj, key, value) return end
-    local mt = getmetatable(obj)
-    if type(mt) == "table" then
-      local h = rawget(mt, "__newindex")
+  if C_TYPE(obj) == "table" then
+    if C_RAWGET(obj, key) ~= nil then C_RAWSET(obj, key, value) return end
+    local mt = C_GETMT(obj)
+    if C_TYPE(mt) == "table" then
+      local h = C_RAWGET(mt, "__newindex")
       if h ~= nil then
-        if type(h) == "function" then h(obj, key, value) else setindex(h, key, value) end
+        if C_TYPE(h) == "function" then h(obj, key, value) else setindex(h, key, value) end
         return
       end
     end
-    rawset(obj, key, value)
+    C_RAWSET(obj, key, value)
     return
   end
-  local mt = getmetatable(obj)
-  if type(mt) == "table" then
-    local h = rawget(mt, "__newindex")
-    if h ~= nil then
-      if type(h) == "function" then h(obj, key, value) else setindex(h, key, value) end
-      return
-    end
-  end
-  error("attempt to index a " .. type(obj) .. " value")
+  if obj == nil then C_ERROR("attempt to index a nil value") end
+  local ok, res = C_PCALL(function() obj[key] = value end)
+  if ok then return end
+  C_ERROR(res, 0)
 end
 
 local function arith2(op, a, b)
-  local ta, tb = type(a), type(b)
-  if ta == "string" and tonumber(a) ~= nil then a = tonumber(a); ta = "number" end
-  if tb == "string" and tonumber(b) ~= nil then b = tonumber(b); tb = "number" end
-  if op == "+" then
-    if ta == "number" and tb == "number" then return a + b end
-  elseif op == "-" then
-    if ta == "number" and tb == "number" then return a - b end
-  elseif op == "*" then
-    if ta == "number" and tb == "number" then return a * b end
-  elseif op == "/" then
-    if ta == "number" and tb == "number" then return a / b end
-  elseif op == "//" then
-    if ta == "number" and tb == "number" then return math.floor(a / b) end
-  elseif op == "%" then
-    if ta == "number" and tb == "number" then return a - math.floor(a / b) * b end
-  elseif op == "^" then
-    if ta == "number" and tb == "number" then return a ^ b end
-  elseif op == ".." then
+  local ta, tb = C_TYPE(a), C_TYPE(b)
+  if op == ".." then
     if ta == "string" and tb == "string" then return a .. b end
-    if ta == "number" and tb == "string" then return tostring(a) .. b end
-    if ta == "string" and tb == "number" then return a .. tostring(b) end
-    if ta == "number" and tb == "number" then return tostring(a) .. tostring(b) end
+    if ta == "number" and tb == "string" then return C_TOSTR(a) .. b end
+    if ta == "string" and tb == "number" then return a .. C_TOSTR(b) end
+    if ta == "number" and tb == "number" then return C_TOSTR(a) .. C_TOSTR(b) end
+  else
+    if ta == "string" and C_TONUM(a) ~= nil then a = C_TONUM(a) ta = "number" end
+    if tb == "string" and C_TONUM(b) ~= nil then b = C_TONUM(b) tb = "number" end
+    if ta == "number" and tb == "number" then
+      if op == "+" then return a + b end
+      if op == "-" then return a - b end
+      if op == "*" then return a * b end
+      if op == "/" then return a / b end
+      if op == "//" then return C_FLOOR(a / b) end
+      if op == "%" then return a - C_FLOOR(a / b) * b end
+      if op == "^" then return a ^ b end
+    end
   end
-  local h = mmethod(a, b, ARITH_EVENT[op])
-  if h then return h(a, b) end
-  error("attempt to perform arithmetic on a " .. ta .. " value")
+  local ok, res = C_PCALL(function()
+    if op == "+" then return a + b end
+    if op == "-" then return a - b end
+    if op == "*" then return a * b end
+    if op == "/" then return a / b end
+    if op == "//" then return a // b end
+    if op == "%" then return a % b end
+    if op == "^" then return a ^ b end
+    return a .. b
+  end)
+  if ok then return res end
+  C_ERROR("attempt to perform arithmetic on a " .. ta .. " value")
 end
 
 local function unm(v)
-  if type(v) == "number" then return -v end
-  local mt = getmetatable(v)
-  if type(mt) == "table" then
-    local h = rawget(mt, "__unm")
+  if C_TYPE(v) == "number" then return -v end
+  local mt = C_GETMT(v)
+  if C_TYPE(mt) == "table" then
+    local h = C_RAWGET(mt, "__unm")
     if h ~= nil then return h(v, v) end
   end
-  error("attempt to perform arithmetic on a " .. type(v) .. " value")
+  local ok, res = C_PCALL(function() return -v end)
+  if ok then return res end
+  C_ERROR("attempt to perform arithmetic on a " .. C_TYPE(v) .. " value")
 end
 
 local function eqv(a, b)
   if a == b then return true end
-  if type(a) == "table" and type(b) == "table" then
+  if C_TYPE(a) == "table" and C_TYPE(b) == "table" then
     local h = mmethod(a, b, "__eq")
     if h then return h(a, b) and true or false end
   end
@@ -198,34 +259,34 @@ local function eqv(a, b)
 end
 
 local function less(a, b)
-  if type(a) == "number" and type(b) == "number" then return a < b end
-  if type(a) == "string" and type(b) == "string" then return a < b end
+  if C_TYPE(a) == "number" and C_TYPE(b) == "number" then return a < b end
+  if C_TYPE(a) == "string" and C_TYPE(b) == "string" then return a < b end
   local h = mmethod(a, b, "__lt")
   if h then return h(a, b) and true or false end
-  error("attempt to compare " .. type(a) .. " with " .. type(b))
+  C_ERROR("attempt to compare " .. C_TYPE(a) .. " with " .. C_TYPE(b))
 end
 
 local function leq(a, b)
-  if type(a) == "number" and type(b) == "number" then return a <= b end
-  if type(a) == "string" and type(b) == "string" then return a <= b end
+  if C_TYPE(a) == "number" and C_TYPE(b) == "number" then return a <= b end
+  if C_TYPE(a) == "string" and C_TYPE(b) == "string" then return a <= b end
   local h = mmethod(a, b, "__le")
   if h then return h(a, b) and true or false end
   h = mmethod(a, b, "__lt")
   if h then return not (h(b, a) and true or false) end
-  error("attempt to compare " .. type(a) .. " with " .. type(b))
+  C_ERROR("attempt to compare " .. C_TYPE(a) .. " with " .. C_TYPE(b))
 end
 
 local function lenof(v)
-  if type(v) == "string" then return #v end
-  if type(v) == "table" then
-    local mt = getmetatable(v)
-    if type(mt) == "table" then
-      local h = rawget(mt, "__len")
+  if C_TYPE(v) == "string" then return #v end
+  if C_TYPE(v) == "table" then
+    local mt = C_GETMT(v)
+    if C_TYPE(mt) == "table" then
+      local h = C_RAWGET(mt, "__len")
       if h ~= nil then return h(v) end
     end
     return rawlen(v)
   end
-  error("attempt to get length of a " .. type(v) .. " value")
+  C_ERROR("attempt to get length of a " .. C_TYPE(v) .. " value")
 end
 
 local function decode(b)
@@ -249,11 +310,11 @@ local function decode(b)
   local function raw(n)
     if n <= 0 then return "" end
     local t = {}
-    for i = 1, n do t[i] = string.char(b[p+i-1]) end
+    for i = 1, n do t[i] = C_CHAR(b[p+i-1]) end
     p = p + n
-    return table.concat(t)
+    return C_CONCAT(t)
   end
-  if raw(4) ~= "__VMMAGIC__" then error("bad vm image") end
+  if raw(4) ~= "__VMMAGIC__" then C_ERROR("bad vm image") end
   local nproto = uvarint()
   local protos = {}
   for i = 1, nproto do
@@ -292,16 +353,16 @@ local function decode(b)
       elseif t == 2 then consts[k-1] = true
       elseif t == 3 then
         local txt = raw(uvarint())
-        local v = tonumber(txt)
+        local v = C_TONUM(txt)
         if v == nil then
-          if txt == "inf" then v = math.huge
-          elseif txt == "-inf" then v = -math.huge
+          if txt == "inf" then v = C_MATH.huge
+          elseif txt == "-inf" then v = -C_MATH.huge
           elseif txt == "nan" then v = 0/0
           else v = 0 end
         end
         consts[k-1] = v
       elseif t == 4 then consts[k-1] = raw(uvarint())
-      else error("bad vm constant") end
+      else C_ERROR("bad vm constant") end
     end
     local ncode = uvarint()
     local code = {}
@@ -312,45 +373,53 @@ local function decode(b)
 end
 
 local function loadimage()
-  local plain = decryptimg(b64decode(table.concat(__IMG)))
-  local sum = 0
-  for j = 1, #plain do sum = bit32.band(sum + plain[j], 65535) end
   __PROLOGUE__
   local sv = __SECRETEXPR__ or 0
+  local plain = decryptimg(b64decode(C_CONCAT(__IMG)), sv)
+  local sum = 0
+  for j = 1, #plain do sum = C_BAND(sum + plain[j], 65535) end
   __GUARD__
   return decode(plain)
 end
 
+local function PRECHECK()
+__PRECHECKBODY__
+end
+
+local function POSTCHECK()
+__POSTCHECKBODY__
+end
+
 local PROTOS
-local VMCLOSURES = setmetatable({}, {__mode = "k"})
+local VMCLOSURES = C_SETMT({}, {__mode = "k"})
 local exec
 
 local function callvalue(f, args, n)
-  if type(f) == "function" then
+  if C_TYPE(f) == "function" then
     local vm = VMCLOSURES[f]
     if vm then return exec(vm[1], vm[2], args, n) end
-    return pack(f(unpack(args, 1, n)))
+    return pack(f(C_UNPACK(args, 1, n)))
   end
-  local mt = getmetatable(f)
-  if type(mt) == "table" then
-    local h = rawget(mt, "__call")
+  local mt = C_GETMT(f)
+  if C_TYPE(mt) == "table" then
+    local h = C_RAWGET(mt, "__call")
     if h ~= nil then
       local a2 = {n = n + 1}
       a2[1] = f
       for i = 1, n do a2[i+1] = args[i] end
-      return pack(h(unpack(a2, 1, n + 1)))
+      return pack(h(C_UNPACK(a2, 1, n + 1)))
     end
   end
-  error("attempt to call a " .. type(f) .. " value")
+  C_ERROR("attempt to call a " .. C_TYPE(f) .. " value")
 end
 
 local function makeclosure(P, ups)
   local f = function(...)
-    local n = select('#', ...)
+    local n = C_SELECT('#', ...)
     local args = {n = n}
-    for i = 1, n do args[i] = (select(i, ...)) end
+    for i = 1, n do args[i] = (C_SELECT(i, ...)) end
     local r = exec(P, ups, args, n)
-    return unpack(r, 1, r.n)
+    return C_UNPACK(r, 1, r.n)
   end
   VMCLOSURES[f] = {P, ups}
   return f
@@ -529,23 +598,23 @@ exec = function(P, upvals, args, nargs)
       for i = 1, n do args[i] = stack[sp-n+i] end
       sp = sp - n - 2
       local res
-      local mt = getmetatable(obj)
-      if type(mt) == "table" then
-        local nc = rawget(mt, "__namecall")
+      local mt = C_GETMT(obj)
+      if C_TYPE(mt) == "table" then
+        local nc = C_RAWGET(mt, "__namecall")
         if nc ~= nil then
           local a2 = {n = n + 2}
           a2[1] = obj; a2[2] = name
           for i = 1, n do a2[i+2] = args[i] end
-          res = pack(nc(unpack(a2, 1, n + 2)))
+          res = pack(nc(C_UNPACK(a2, 1, n + 2)))
         end
       end
       if res == nil then
         local m = getindex(obj, name)
-        if type(m) == "function" then
+        if C_TYPE(m) == "function" then
           local a2 = {n = n + 1}
           a2[1] = obj
           for i = 1, n do a2[i+1] = args[i] end
-          res = pack(m(unpack(a2, 1, n + 1)))
+          res = pack(m(C_UNPACK(a2, 1, n + 1)))
         else
           res = callvalue(m, args, n)
         end
@@ -623,36 +692,39 @@ exec = function(P, upvals, args, nargs)
     elseif op == 55 then
       sp = sp + 1; stack[sp] = temps[A]
     elseif op == 56 then
-      stack[sp-1] = bit32.band(stack[sp-1], stack[sp]); sp = sp - 1
+      stack[sp-1] = C_BAND(stack[sp-1], stack[sp]); sp = sp - 1
     elseif op == 57 then
-      stack[sp-1] = bit32.bor(stack[sp-1], stack[sp]); sp = sp - 1
+      stack[sp-1] = C_BOR(stack[sp-1], stack[sp]); sp = sp - 1
     elseif op == 58 then
-      stack[sp-1] = bit32.bxor(stack[sp-1], stack[sp]); sp = sp - 1
+      stack[sp-1] = C_BXOR(stack[sp-1], stack[sp]); sp = sp - 1
     elseif op == 59 then
-      stack[sp] = bit32.bnot(stack[sp])
+      stack[sp] = C_BNOT(stack[sp])
     elseif op == 60 then
-      stack[sp-1] = bit32.lshift(stack[sp-1], stack[sp]); sp = sp - 1
+      stack[sp-1] = C_LSHIFT(stack[sp-1], stack[sp]); sp = sp - 1
     elseif op == 61 then
-      stack[sp-1] = bit32.rshift(stack[sp-1], stack[sp]); sp = sp - 1
+      stack[sp-1] = C_RSHIFT(stack[sp-1], stack[sp]); sp = sp - 1
     elseif op == 62 then
       local key = stack[sp]; sp = sp - 1
       local v = stack[sp]; sp = sp - 1
       setindex(stack[sp], key, v)
     elseif op == 63 then
       local target = proto.labels[consts[A]]
-      if target == nil then error("vm: unknown label") end
+      if target == nil then C_ERROR("vm: unknown label") end
       pc = target*4 + 1
     else
-      error("bad vm opcode " .. tostring(op))
+      C_ERROR("bad vm opcode " .. C_TOSTR(op))
     end
   end
 end
 
 return function()
-  GGET = __GG
-  GSET = __GS
+  GGET = __GG__
+  GSET = __GS__
   PROTOS = loadimage()
-  return exec(0, {}, {}, 0)
+  PRECHECK()
+  local r = exec(0, {}, {}, 0)
+  POSTCHECK()
+  return r
 end
 `;
 

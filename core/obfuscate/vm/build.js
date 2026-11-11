@@ -12,25 +12,35 @@ const { serializeProgram, emitVmChunk, randomMagic } = require('./emit');
 const { permute } = require('./opcodes');
 const { hardenProgram } = require('./harden');
 const traps = require('../traps');
+const { genObfuscatedIdentifier } = require('../transforms');
 
 // The anti-hook probes, as source. They are compiled *into* the program, so they
 // run before the user's code — inside the VM, which means they cannot be
 // removed without breaking the image checksum.
+//
+// The probes are behavioural, not structural: a wrapper that lies about one
+// call still has to lie about all of them, so the set covers the string, table,
+// bit and conversion helpers the interpreter itself depends on. Every probe
+// that touches an optional library is guarded — a missing library is not a
+// tamper, a lying one is.
 function probePrelude(opts, rng, secretName) {
   if (!opts || !opts.antiHook) return '';
   const kind = traps.pickKind(rng);
   const trap = traps.trapSource(kind, secretName || 'L');
+  const n1 = genObfuscatedIdentifier(rng);
+  const n2 = genObfuscatedIdentifier(rng);
   const lines = [
-    'local _pv1 = string.char',
-    'if _pv1(65) ~= "A" then ' + trap + ' end',
-    'local _pv2 = table.concat',
-    'if _pv2({"a","b"}) ~= "ab" then ' + trap + ' end',
+    `local ${n1} = string.char`,
+    `if ${n1}(65) ~= "A" then ${trap} end`,
+    `local ${n2} = table.concat`,
+    `if ${n2}({"a","b"}) ~= "ab" then ${trap} end`,
     'if type(string.char) ~= "function" or type(table.concat) ~= "function" then ' + trap + ' end',
+    'if string.byte("A") ~= 65 then ' + trap + ' end',
+    'if string.sub("abcd",2,3) ~= "bc" then ' + trap + ' end',
   ];
-  if (opts.strictHooks) {
-    lines.push('if debug and debug.getinfo then local _pi = debug.getinfo(string.char) if _pi and _pi.source and _pi.source ~= "=[C]" then ' + trap + ' end end');
-    lines.push('if debug and debug.getinfo then local _pi2 = debug.getinfo(loadstring) if _pi2 and _pi2.source and _pi2.source ~= "=[C]" then ' + trap + ' end end');
-  }
+  // The source probe (a native reports "=[C]", a Lua-level wrapper does not)
+  // runs in the runtime, where the captured natives live — it must not pull
+  // `debug` into the program's global list.
   return lines.join('\n');
 }
 
@@ -56,6 +66,9 @@ function buildVmChunk(source, rng, opts = {}) {
       trap: opts.trap || null,
       opcodeMap: opMap,
       magic,
+      harden: !!opts.harden,
+      strictHooks: !!opts.strictHooks,
+      forceFallbackEnv: !!opts.forceFallbackEnv,
     });
     return {
       ok: true,
