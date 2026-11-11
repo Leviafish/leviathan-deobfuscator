@@ -173,8 +173,12 @@ app.post('/api/obfuscate', upload.single('file'), async (req, res) => {
   const body = req.body || {};
   // multipart fields come as strings; coerce booleans/ints
   const bool = (v) => v === true || v === 'true' || v === '1';
+  // One obfuscation path: the strongest tier (bytecode VM). A weaker preset is
+  // accepted for backwards compatibility but ignored — the build is always the
+  // strongest one, so nobody can ship a weak build through the API by accident.
+  const requested = body.preset || req.query.preset || null;
   const opts = {
-    preset: body.preset || req.query.preset || 'strong',
+    preset: 'maximum',
     seed: body.seed !== undefined && body.seed !== '' ? parseInt(body.seed, 10) : undefined,
     stringEncryption: body.stringEncryption !== undefined ? bool(body.stringEncryption) : undefined,
     numericEncryption: body.numericEncryption !== undefined ? bool(body.numericEncryption) : undefined,
@@ -201,6 +205,9 @@ app.post('/api/obfuscate', upload.single('file'), async (req, res) => {
   res.json({
     ok: true, output: r.output, stats: r.stats, preset: r.preset,
     detected: detect(r.output),
+    note: requested && requested !== 'maximum'
+      ? 'one obfuscation path only — the requested preset "' + requested + '" was ignored, the build uses the strongest tier (bytecode VM)'
+      : undefined,
     integrity: integrity && integrity.expected ? integrity : { digest: r.stats.integrity, embedded: false },
   });
 });

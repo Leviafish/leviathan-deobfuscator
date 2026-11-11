@@ -45,6 +45,10 @@ const CORPUS = [
   { name: 'vm-generic-for', source: 'local t = {a = 1, b = 2}\nlocal keys = {}\nfor k in pairs(t) do keys[#keys+1] = k end\ntable.sort(keys)\nprint(table.concat(keys, ","))\nfor i, v in ipairs({"x", "y"}) do print(i, v) end' },
   // pcall / error inside the VM
   { name: 'vm-pcall', source: 'local ok, err = pcall(function() error("boom") end)\nprint(ok, tostring(err):find("boom") ~= nil)\nprint(pcall(function() return 7 end))' },
+  // continue inside a loop (the VM maps it to a jump to the increment)
+  { name: 'vm-continue', source: 'local s = 0\nfor i = 1, 8 do\n  if i % 2 == 0 then continue end\n  s = s + i\nend\nprint(s)' },
+  // string -> number coercion in arithmetic
+  { name: 'vm-coercion', source: 'print("10" + 5, "3" * "4", 10 + "5")' },
 ];
 
 async function runCase(corpusItem, preset, seed, opts = {}) {

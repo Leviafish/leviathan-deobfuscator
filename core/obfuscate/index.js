@@ -99,7 +99,9 @@ function obfuscate(source, rawOpts = {}) {
     protectionLevel: rawOpts.protectionLevel !== undefined ? rawOpts.protectionLevel : undefined,
     vmLevel: rawOpts.vmLevel !== undefined ? rawOpts.vmLevel : undefined,
     bytecodeVM: rawOpts.bytecodeVM !== undefined ? rawOpts.bytecodeVM : undefined,
+    vmJunk: rawOpts.vmJunk !== undefined ? rawOpts.vmJunk : undefined,
     strictHooks: rawOpts.strictHooks !== undefined ? rawOpts.strictHooks : undefined,
+    brandHeader: rawOpts.brandHeader !== undefined ? rawOpts.brandHeader : undefined,
   });
 
   const seed = rawOpts.seed === undefined || rawOpts.seed === null ? null : Number(rawOpts.seed);
@@ -129,21 +131,79 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
     marks.push([label, now - lastMark]);
     lastMark = now;
   };
-  // 0/1. Strip comments + delimiter check in ONE tokenization
-  const stripped = lexer.stripCommentsCheck(source);
-  mark('strip');
-  if (!stripped.balanced) {
-    return { ok: false, error: 'unbalanced delimiters (likely syntax error)' };
+  // 0/1. Strip comments + delimiter check in ONE tokenization.
+  // The bytecode tier does not need it: the parser skips comments itself and
+  // the output is machine generated (nothing to balance).
+  const vmLevel = Math.max(0, Math.min(5, Number(opts.vmLevel) || 0));
+  const useBytecode = vmLevel >= 1 && !!opts.bytecodeVM;
+  let stripped = null;
+  if (!useBytecode) {
+    stripped = lexer.stripCommentsCheck(source);
+    mark('strip');
+    if (!stripped.balanced) {
+      return { ok: false, error: 'unbalanced delimiters (likely syntax error)' };
+    }
   }
   // NOTE: no full parse here — the AST pass parses once and reuses that tree.
 
   // 1. Stripped source
-  let code = stripped.code;
+  let code = stripped ? stripped.code : source;
 
+  // ---------------------------------------------------------------------------
+  // Bytecode tier (short-circuit):
+  //
+  // The source-level transforms exist to make *source* unreadable. In the
+  // bytecode tier the program is compiled to an encrypted image instead, so the
+  // whole transform stage is skipped: the structure, the strings and the
+  // constants are all inside the encrypted image anyway. Skipping it makes the
+  // build ~4x faster and the output much smaller (no junk, no wrappers) — and
+  // the result is *stronger*, because there is no source left to transform.
+  // ---------------------------------------------------------------------------
+  let protCode = '';
+  let poolCode = '';
+  let vmLoaderCode = '';
+  let bytecodeDone = false;
+  // The brand header is OFF by default: a comment at the top of the file is a
+  // free "this is an obfuscated build" banner for every scanner that looks at
+  // the first lines. Opt in with `brandHeader`.
+  let header = opts.brandHeader ? generateHeaderComment(rng) : '';
+
+  if (useBytecode) {
+    // The secret anchor still ships in the bytecode tier: the runtime checksum
+    // is blended with it, so stripping the anchor breaks the build. It lives
+    // INSIDE the interpreter function though — the file itself starts with a
+    // single ordinary statement, nothing to fingerprint at the top.
+    const prot = protections.buildPrologue(rng, opts, ctx);
+    const probeSource = vmbuild.probePrelude(opts, rng, ctx.secretName);
+    const built = vmbuild.buildVmChunk(probeSource ? probeSource + '\n' + code : code, rng, {
+      secretName: ctx.secretName,
+      secretValue: ctx.secretValue,
+      prologue: prot.code || '',
+      junkLevel: opts.vmJunk || 0,
+    });
+    if (built && built.ok) {
+      code = built.code;
+      vmLoaderCode = built.code;
+      bytecodeDone = true;
+      stats.vm = 'bytecode-vm';
+      stats.vmProtos = built.protos;
+      stats.vmBytes = built.imageBytes;
+      stats.vmGlobals = built.globals;
+      stats.vmOpcodes = built.opcodeCount;
+      stats.vmVerified = false; // set by the verified wrapper (async)
+      stats.protections.applied = true;
+      stats.protections.secret = ctx.secretName;
+    } else {
+      stats.warnings.push('bytecode vm: ' + String((built && built.error) || 'unknown error').slice(0, 160) + ' — fell back to the transform tier');
+      stats.vm = 'program-vm';
+    }
+  }
+
+  if (!bytecodeDone) {
   // 1b. Protection prologue — the secret anchor. It is built first because the
   // pool and the lexed pass need to know whether the secret exists at all.
   const prot = protections.buildPrologue(rng, opts, ctx);
-  const protCode = prot.code || '';
+  protCode = prot.code || '';
   const protEnabled = protCode !== '';
   if (protEnabled) {
     stats.protections.applied = true;
@@ -210,7 +270,6 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
   stats.renamed = Object.keys(lexed.mapping || {}).length;
   mark('lexed');
   // pool code (string VM) is emitted at the very top of the final file
-  let poolCode = '';
   if (lexed.pool) {
     const emitted = stringvm.emitPool(lexed.pool, {
       rng,
@@ -271,7 +330,6 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
   // 6. Header — brand only. No fingerprint comments (no -- integrity:, no -- vm:,
   // no --!strict/--!native/--!optimize type armor) unless explicitly requested.
   if (opts.typeArmor) code = transforms.buildTypeArmor(code, rng);
-  const header = generateHeaderComment(rng);
 
   // 6b. Separator hygiene — the program must be valid Lua *before* it is encrypted
   // into the VM blob (fixups applied after encryption would never reach it).
@@ -281,59 +339,28 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
   // 6c. Program VM — the whole program (secret + string pool + transformed code)
   // is encrypted into one blob and executed through loadstring at runtime.
   // A static analyser then sees no statements at all — only the blob + loader.
-  //
-  // The bytecode tier goes one step further: the program is compiled ahead of
-  // time and interpreted by the embedded VM. There is no source text at
-  // runtime at all, so a dumper hooking loadstring captures nothing.
-  const vmLevel = Math.max(0, Math.min(5, Number(opts.vmLevel) || 0));
   const plan = vmPlan({ vmLevel, bytecodeVM: !!opts.bytecodeVM });
   if (plan.note) stats.warnings.push(plan.note);
-  let loaderCode = '';
   const programText = protCode + poolCode + code;
-  const useBytecode = vmLevel >= 1 && !!opts.bytecodeVM;
-  if (useBytecode) {
-    let built = null;
-    try {
-      built = vmbuild.buildVmChunk(programText, rng, {
-        secretName: protEnabled ? ctx.secretName : null,
-        secretValue: protEnabled ? ctx.secretValue : 0,
-      });
-    } catch (e) {
-      built = null;
-      stats.warnings.push('bytecode vm: ' + String(e && e.message ? e.message : e).slice(0, 160) + ' — fell back to the loadstring tier');
-    }
-    if (built) {
-      code = built.code;
-      loaderCode = built.code;
-      stats.vm = 'bytecode-vm';
-      stats.vmProtos = built.protos;
-      stats.vmBytes = built.imageBytes;
-      stats.vmGlobals = built.globals.length;
-      stats.vmVerified = false; // set by the verified wrapper (async)
-    } else {
-      stats.vm = 'program-vm';
-    }
-  }
-  if (!useBytecode || stats.vm !== 'bytecode-vm') {
-    if (vmLevel >= 1) {
-      const blob = stringvm.buildProgramBlob(programText, rng);
-      const loader = stringvm.emitProgramLoader(blob, rng, {
-        secretName: protEnabled ? ctx.secretName : null,
-        secretValue: protEnabled ? ctx.secretValue : 0,
-        antiHook: !!opts.antiHook,
-        antiDebug: !!opts.antiDebug,
-        strictHooks: !!opts.strictHooks,
-      });
-      code = loader.code;
-      loaderCode = loader.code;
-      stats.vm = 'program-vm';
-      stats.vmBytes = blob.enc.length;
-      stats.vmChecksum = loader.checksum;
-    } else {
-      stats.vm = plan.vm;
-    }
+  if (vmLevel >= 1) {
+    const blob = stringvm.buildProgramBlob(programText, rng);
+    const loader = stringvm.emitProgramLoader(blob, rng, {
+      secretName: protEnabled ? ctx.secretName : null,
+      secretValue: protEnabled ? ctx.secretValue : 0,
+      antiHook: !!opts.antiHook,
+      antiDebug: !!opts.antiDebug,
+      strictHooks: !!opts.strictHooks,
+    });
+    code = loader.code;
+    vmLoaderCode = loader.code;
+    stats.vm = 'program-vm';
+    stats.vmBytes = blob.enc.length;
+    stats.vmChecksum = loader.checksum;
+  } else {
+    stats.vm = plan.vm;
   }
   mark('vm');
+  } // end of the transform stage (skipped entirely for the bytecode tier)
 
   let integrityLine = '';
   if (opts.antiTamper && opts.integrityHeader) {
@@ -344,14 +371,20 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
     // digest still computed (API/telemetry), but never written as a comment
     stats.integrity = digest.hashCode(code);
   }
-  // final assembly: the secret anchor always sits at file scope (the loader and
-  // the encrypted program both reference it)
-  const body = vmLevel >= 1 ? loaderCode : (poolCode + code);
-  code = header + '\n' + integrityLine + protCode + body;
+  // Final assembly. The bytecode tier is ONE ordinary statement — no brand
+  // comment, no integrity line, no file-scope locals: the whole build lives
+  // inside a single function, so there is nothing at the top to fingerprint.
+  const body = bytecodeDone ? vmLoaderCode : (vmLevel >= 1 ? vmLoaderCode : (poolCode + code));
+  const parts = [header, integrityLine, protCode, body].filter((p) => p && p !== '');
+  code = parts.join('\n');
+  if (bytecodeDone) code = code.replace(/^\n+/, '');
 
   // 8. Validate: balanced + separator hygiene (flatten/wrappers can emit "end if", ";;")
-  code = fixSeparators(code);
-  if (!lexer.validateBalanced(code)) return { ok: false, error: 'internal: unbalanced output — input may use unsupported Luau syntax', stats };
+  // The bytecode chunk is machine generated — nothing to fix or balance.
+  if (!bytecodeDone) {
+    code = fixSeparators(code);
+    if (!lexer.validateBalanced(code)) return { ok: false, error: 'internal: unbalanced output — input may use unsupported Luau syntax', stats };
+  }
   // Re-verify integrity after hygiene fixups (they change the body)
   if (opts.antiTamper) {
     const lines = code.split('\n');

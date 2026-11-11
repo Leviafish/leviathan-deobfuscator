@@ -67,10 +67,31 @@ function patchB(st, at, target) {
 
 function pushScope(st) {
   st.scopes.push(new Map());
+  const parent = st.scopeIds[st.scopeIds.length - 1];
+  const id = st.nextScopeId++;
+  st.scopeParent.set(id, parent);
+  st.scopeIds.push(id);
 }
 
 function popScope(st) {
   st.scopes.pop();
+  st.scopeIds.pop();
+}
+
+// Is `targetId` the same as, or an ancestor of, `fromId`?
+function scopeReaches(st, fromId, targetId) {
+  let cur = fromId;
+  while (cur !== undefined) {
+    if (cur === targetId) return true;
+    cur = st.scopeParent.get(cur);
+  }
+  return false;
+}
+
+// Record a label at the current instruction position.
+function emitLabel(st, name) {
+  if (st.labels.has(name)) throw new VmCompileError('duplicate label: ' + name);
+  st.labels.set(name, { index: st.code.length / 4, scopeId: st.scopeIds[st.scopeIds.length - 1] });
 }
 
 function declareLocal(st, name) {
@@ -485,6 +506,13 @@ function compileFunction(body, parent, params, isVararg, globals) {
     protos: parent ? parent.protos : [],
     globals: globals || (parent ? parent.globals : new Set()),
     scopes: [new Map()],
+    scopeIds: [0],
+    scopeParent: new Map([[0, undefined]]),
+    nextScopeId: 1,
+    nextLabelId: 0,
+    labels: new Map(),
+    gotos: [],
+    continues: [],
     nextSlot: 1,
     upvals: [],
     upvalMap: new Map(),
@@ -509,12 +537,24 @@ function compileFunction(body, parent, params, isVararg, globals) {
     cells: [],
     code: [],
     consts: [],
+    labels: {},
     nctrl: 0,
   };
   st.proto = proto;
   compileStatements(st, body || []);
   emitReturn(st);
   if (st.sp !== 0) throw new VmCompileError('unbalanced stack in function body');
+  // resolve the gotos: every jump must land on a visible label
+  const labelTable = {};
+  for (const [name, info] of st.labels) labelTable[name] = info.index;
+  for (const g of st.gotos) {
+    const target = st.labels.get(g.name);
+    if (!target) throw new VmCompileError('unknown label: ' + g.name);
+    if (!scopeReaches(st, g.scopeId, target.scopeId)) {
+      throw new VmCompileError('goto into a block that is not visible: ' + g.name);
+    }
+  }
+  proto.labels = labelTable;
   // captured locals live in cells so closures share them
   if (st.captured.size) {
     const cap = st.captured;
@@ -580,10 +620,22 @@ function compileStatement(st, node) {
       st.breaks[st.breaks.length - 1].push(j);
       return;
     }
-    case 'GotoStatement':
-    case 'LabelStatement':
-    case 'ContinueStatement':
-      throw new VmCompileError('unsupported statement: ' + node.type);
+    case 'LabelStatement': {
+      emitLabel(st, node.label);
+      return;
+    }
+    case 'GotoStatement': {
+      const at = emit(st, OP.GOTO, constIndex(st, node.label));
+      st.gotos.push({ at, name: node.label, scopeId: st.scopeIds[st.scopeIds.length - 1] });
+      return;
+    }
+    case 'ContinueStatement': {
+      if (!st.continues.length) throw new VmCompileError('continue outside a loop');
+      const name = st.continues[st.continues.length - 1];
+      const at = emit(st, OP.GOTO, constIndex(st, name));
+      st.gotos.push({ at, name, scopeId: st.scopeIds[st.scopeIds.length - 1] });
+      return;
+    }
     default:
       throw new VmCompileError('unsupported statement: ' + node.type);
   }
@@ -789,15 +841,19 @@ function compileIf(st, node) {
 
 function compileWhile(st, node) {
   const start = st.code.length / 4;
+  const contLabel = '__cont_' + (st.nextLabelId++);
+  st.continues.push(contLabel);
   compileExpr(st, node.condition, false);
   const jend = emitJump(st, OP.JMP_FALSE);
   st.sp -= 1;
   const breaks = [];
   st.breaks.push(breaks);
+  emitLabel(st, contLabel); // continue jumps back to the condition
   pushScope(st);
   compileStatements(st, node.body);
   popScope(st);
   st.breaks.pop();
+  st.continues.pop();
   emit(st, OP.JMP, start);
   patch(st, jend, st.code.length / 4);
   for (const b of breaks) patch(st, b, st.code.length / 4);
@@ -805,16 +861,20 @@ function compileWhile(st, node) {
 
 function compileRepeat(st, node) {
   const start = st.code.length / 4;
+  const contLabel = '__cont_' + (st.nextLabelId++);
+  st.continues.push(contLabel);
   const breaks = [];
   st.breaks.push(breaks);
   pushScope(st);
   compileStatements(st, node.body);
   // the condition can see the locals of the body
+  emitLabel(st, contLabel); // continue jumps to the condition
   compileExpr(st, node.condition, false);
   const j = emitJump(st, OP.JMP_FALSE);
   st.sp -= 1;
   popScope(st);
   st.breaks.pop();
+  st.continues.pop();
   patch(st, j, start);
   for (const b of breaks) patch(st, b, st.code.length / 4);
 }
@@ -823,6 +883,8 @@ function compileForNumeric(st, node) {
   pushScope(st);
   const varSlot = declareLocal(st, node.variable);
   const ctrl = st.nextCtrl++;
+  const contLabel = '__cont_' + (st.nextLabelId++);
+  st.continues.push(contLabel);
   const h = st.sp;
   compileExpr(st, node.start, false);
   compileExpr(st, node.end, false);
@@ -840,9 +902,11 @@ function compileForNumeric(st, node) {
   st.breaks.push(breaks);
   compileStatements(st, node.body);
   st.breaks.pop();
+  emitLabel(st, contLabel); // continue jumps to the increment
   emit(st, OP.FORINCR, ctrl, test);
   patch(st, endJ, st.code.length / 4);
   for (const b of breaks) patch(st, b, st.code.length / 4);
+  st.continues.pop();
   popScope(st);
   st.sp = h;
 }
@@ -851,6 +915,8 @@ function compileForGeneric(st, node) {
   pushScope(st);
   const vars = (node.variables || []).map((v) => declareLocal(st, v));
   const ctrl = st.nextCtrl++;
+  const contLabel = '__cont_' + (st.nextLabelId++);
+  st.continues.push(contLabel);
   const h = st.sp;
   // the iterator expression list is adjusted to exactly three values
   // (the last expression expands to all of its results)
@@ -860,6 +926,7 @@ function compileForGeneric(st, node) {
   emit(st, OP.TFORPREP, ctrl);
   st.sp -= 3;
   const test = st.code.length / 4;
+  emitLabel(st, contLabel); // continue jumps to the iterator call
   emit(st, OP.TFORCALL, ctrl, vars.length, vars[0]);
   // the loop variables are stored by TFORCALL; read the first one for the test
   emit(st, OP.LOAD_LOCAL, vars[0]);
@@ -873,6 +940,7 @@ function compileForGeneric(st, node) {
   emit(st, OP.JMP, test);
   patch(st, jend, st.code.length / 4);
   for (const b of breaks) patch(st, b, st.code.length / 4);
+  st.continues.pop();
   popScope(st);
   st.sp = h;
 }
@@ -910,6 +978,13 @@ function compileProgram(ast) {
     protos: [],
     globals,
     scopes: [new Map()],
+    scopeIds: [0],
+    scopeParent: new Map([[0, undefined]]),
+    nextScopeId: 1,
+    nextLabelId: 0,
+    labels: new Map(),
+    gotos: [],
+    continues: [],
     nextSlot: 1,
     upvals: [],
     upvalMap: new Map(),
@@ -931,6 +1006,7 @@ function compileProgram(ast) {
     cells: [],
     code: [],
     consts: [],
+    labels: {},
     nctrl: 0,
   };
   st.proto = proto;
@@ -938,6 +1014,16 @@ function compileProgram(ast) {
   compileStatements(st, ast.body || []);
   emitReturn(st);
   if (st.sp !== 0) throw new VmCompileError('unbalanced stack in chunk body');
+  const labelTable = {};
+  for (const [name, info] of st.labels) labelTable[name] = info.index;
+  for (const g of st.gotos) {
+    const target = st.labels.get(g.name);
+    if (!target) throw new VmCompileError('unknown label: ' + g.name);
+    if (!scopeReaches(st, g.scopeId, target.scopeId)) {
+      throw new VmCompileError('goto into a block that is not visible: ' + g.name);
+    }
+  }
+  proto.labels = labelTable;
   if (st.captured.size) {
     const cap = st.captured;
     for (let i = 0; i < st.code.length; i += 4) {

@@ -21,7 +21,7 @@ The panel is the bot's front door — everything is reachable from it, nothing n
 | 3 | **Audit** (owner) · **Refresh** · **Invite** |
 | 4 | Info select: **Protection layers** · **Engine bay** · **Live status** · **Engine guide** |
 
-The web studio got the same treatment: a **Deobfuscate ⇄ Obfuscate** mode switch with a protection-level picker (maximum → fast) next to the existing engine chips.
+The web studio got the same treatment: a **Deobfuscate ⇄ Obfuscate** mode switch next to the existing engine chips. The obfuscate side has **no protection picker** — one path, always the strongest tier.
 
 ## Supported protections (all engines bundled — nothing external needed)
 
@@ -99,13 +99,13 @@ The setup wizard: installs dependencies (first time), validates your `.env`, gen
 - Sending any `.lua/.luau/.txt` attachment in chat triggers auto mode (deobfuscate)
 
 **Obfuscation (same bot — protect clean code)**
-- `/obf` `file:` or `url:` — **auto mode**: strongest preset (`maximum`), random seed, nothing else to set — the result is **private** (ephemeral)
-- `/obfuscate` — manual control: `preset:` fast/balanced/strong/extreme/maximum · `seed:` reproducible builds · `name:` custom output
-- `strong`/`extreme` = **program VM**: the whole program is encrypted into one blob and executed through `loadstring` — a static analyser sees nothing, and even our own deobfuscator cannot rebuild a working script (`--acceptance`)
+- `/obf` `file:` or `url:` — **the only obfuscation command**: strongest tier (`maximum` = bytecode VM), random seed, verified build, the result is **private** (ephemeral). `name:` optional
 - `maximum` = **bytecode VM**: the program is *compiled ahead of time* to bytecode and interpreted by an embedded Luau VM — **no source text exists at runtime**, so a runtime dumper (TSB & co.) that hooks `loadstring` captures nothing. Every build is verified (original vs obfuscated stdout under Luau) and falls back to the loadstring tier if it ever mismatches
-- Plus: pooled string VM (long strings split into parts), secret blending (strip the secret → the script breaks), opcode-keyed cipher, runtime pool checksum, anti-hook/anti-debug + behavioural hook probes, randomized traps, richer junk code
-- Output carries no fingerprint comments — only the brand line
-- Verified by the correctness harness (375/375: syntax + Luau-run + stdout-identical)
+- **Everything is randomised per build**: the dispatch numbers (permuted, and **no opcode table ships** — the chain is the only place they exist), every interpreter local (`stack`, `slots`, `pc`, `sp`, the opcode variable, the decoder helpers), the error strings, the image magic, the base64 alphabet, the function order, the constant pools, the anchor's syntax — plus junk protos and junk constants for volume. Two builds of the same script share **zero** lines of the interpreter, and the output expands to **×2.8** while still being the fastest tier to build
+- `strong`/`extreme` = **program VM**: the whole program is encrypted into one blob and executed through `loadstring` — a static analyser sees nothing, and even our own deobfuscator cannot rebuild a working script (`--acceptance`)
+- Plus: pooled string VM (long strings split into parts), secret blending (strip the secret → the script breaks), opcode-keyed cipher, runtime pool checksum, anti-hook/anti-debug + behavioural hook probes, randomized traps (including infinite-loop hangs), richer junk code
+- Output carries **no fingerprint comments at all** — no brand line, no integrity header, no loader banner. The bytecode tier is **one ordinary statement** whose first line is **encrypted image data**: the interpreter, the cipher parameters and the secret anchor live inside a single function, and the anchor itself is buried next to the checksum guard with a randomised syntax — there is nothing at the top of the file to fingerprint
+- Verified by the correctness harness (405/405: syntax + Luau-run + stdout-identical) and the acceptance gate (81/81 VM builds neutralised — 0 crackable by our own deobfuscator)
 - Round-trip: `/obfuscate` → `/detect` (self-check reads `leviathan`) → `/deobfuscate engine: leviathan` (transform tier) → `/duel` to race engines
 
 **Moderation (approval-based)**

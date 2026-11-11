@@ -10,17 +10,68 @@
 // by the emitter, so the two can never drift apart.
 
 const RUNTIME_LUA = `
-local _OPNAMES = {[0]="NOP",[1]="PUSH_CONST",[2]="PUSH_NIL",[3]="PUSH_TRUE",[4]="PUSH_FALSE",[5]="POP",[6]="DUP",[7]="LOAD_LOCAL",[8]="STORE_LOCAL",[9]="LOAD_CELL",[10]="STORE_CELL",[11]="LOAD_UPVAL",[12]="STORE_UPVAL",[13]="LOAD_GLOBAL",[14]="STORE_GLOBAL",[15]="GET_FIELD",[16]="SET_FIELD",[17]="GET_INDEX",[18]="SET_INDEX",[19]="NEW_TABLE",[20]="SET_LIST",[21]="SET_HASH",[22]="ADD",[23]="SUB",[24]="MUL",[25]="DIV",[26]="IDIV",[27]="MOD",[28]="POW",[29]="UNM",[30]="NOT",[31]="LEN",[32]="CONCAT",[33]="EQ",[34]="NE",[35]="LT",[36]="LE",[37]="GT",[38]="GE",[39]="JMP",[40]="JMP_FALSE",[41]="JMP_TRUE",[42]="CLOSURE",[43]="CALL",[44]="CALL_METHOD",[45]="VARARG",[46]="RETURN",[47]="TFORPREP",[48]="TFORCALL",[49]="FORPREP",[50]="FORTEST",[51]="FORINCR",[52]="ADJUST",[53]="STORE_LOCALS",[54]="STORE_TEMP",[55]="LOAD_TEMP",[56]="BITAND",[57]="BITOR",[58]="BITXOR",[59]="BITNOT",[60]="SHL",[61]="SHR",[62]="SET_TBLIDX"}
+local __IMG = __IMAGECHUNKS__
+local __CIPHER = __CIPHER__
+local __ALPHABET = "__ALPHABET__"
 
 local unpack = table.unpack or unpack
 
 local function pack(...) return {n = select('#', ...), ...} end
 
--- ---------------------------------------------------------------- environment
+local function b64decode(s)
+  local lut = {}
+  for i = 0, 63 do lut[string.byte(__ALPHABET, i+1)] = i end
+  local o = {}
+  local n = 0
+  local i = 1
+  local t = s:gsub("=+$", "")
+  local len = #t
+  while i + 3 <= len do
+    local a = lut[string.byte(t,i)] local b = lut[string.byte(t,i+1)] local c = lut[string.byte(t,i+2)] local d = lut[string.byte(t,i+3)]
+    local v = a*262144 + b*4096 + c*64 + d
+    o[n+1] = math.floor(v/65536)%256 o[n+2] = math.floor(v/256)%256 o[n+3] = v%256
+    n = n + 3 i = i + 4
+  end
+  local rem = len - i + 1
+  if rem == 3 then
+    local a = lut[string.byte(t,i)] local b = lut[string.byte(t,i+1)] local c = lut[string.byte(t,i+2)]
+    local v = a*4096 + b*64 + c
+    o[n+1] = math.floor(v/1024)%256 o[n+2] = math.floor(v/4)%256 n = n + 2
+  elseif rem == 2 then
+    local a = lut[string.byte(t,i)] local b = lut[string.byte(t,i+1)]
+    local v = a*64 + b
+    o[n+1] = math.floor(v/16)%256 n = n + 1
+  end
+  return o
+end
+
+local function decryptimg(raw)
+  local secret = __CIPHER[1]
+  local variant = __CIPHER[2]
+  local mult = __CIPHER[3]
+  local add = __CIPHER[4]
+  local rot = __CIPHER[5]
+  local k1 = ((secret % 3) + 1)
+  local k2 = ((secret % 3) + 2)
+  local out = {}
+  local k = secret
+  for j = 1, #raw do
+    local b = raw[j]
+    local p
+    if variant == k1 then p = bit32.bxor(b, k) k = bit32.band(k*mult + b + add, 255)
+    elseif variant == k2 then p = bit32.band(b - k, 255) k = bit32.band(k*mult + p + add, 255)
+    else p = bit32.band(bit32.bxor(b, k) + rot, 255) k = bit32.band(k + b, 255) end
+    out[j] = p
+  end
+  return out
+end
+
 local ENV
 do
   local ok, e = pcall(function()
     if type(getfenv) == "function" then return getfenv(0) end
+    if type(getgenv) == "function" then return getgenv() end
+    if type(_G) == "table" then return _G end
     return nil
   end)
   if ok and type(e) == "table" and e.print == print then ENV = e end
@@ -41,7 +92,6 @@ local function gset(name, value)
   if f then f(value) end
 end
 
--- --------------------------------------------------------------- metamethods
 local ARITH_EVENT = {["+"]="__add",["-"]="__sub",["*"]="__mul",["/"]="__div",["//"]="__idiv",["%"]="__mod",["^"]="__pow",[".."]="__concat"}
 
 local function mmethod(a, b, ev)
@@ -101,6 +151,8 @@ end
 
 local function arith2(op, a, b)
   local ta, tb = type(a), type(b)
+  if ta == "string" and tonumber(a) ~= nil then a = tonumber(a); ta = "number" end
+  if tb == "string" and tonumber(b) ~= nil then b = tonumber(b); tb = "number" end
   if op == "+" then
     if ta == "number" and tb == "number" then return a + b end
   elseif op == "-" then
@@ -176,12 +228,24 @@ local function lenof(v)
   error("attempt to get length of a " .. type(v) .. " value")
 end
 
--- ------------------------------------------------------------------- decoder
 local function decode(b)
   local p = 1
   local function u8() local v = b[p]; p = p + 1; return v end
-  local function u32() local v = b[p] + b[p+1]*256 + b[p+2]*65536 + b[p+3]*16777216; p = p + 4; return v end
-  local function i32() local v = u32(); if v >= 2147483648 then v = v - 4294967296 end; return v end
+  local function uvarint()
+    local shift = 1
+    local result = 0
+    local byte
+    repeat
+      byte = b[p]; p = p + 1
+      result = result + (byte % 128) * shift
+      shift = shift * 128
+    until byte < 128
+    return result
+  end
+  local function varint()
+    local u = uvarint()
+    if u % 2 == 1 then return -((u + 1) / 2) else return u / 2 end
+  end
   local function raw(n)
     if n <= 0 then return "" end
     local t = {}
@@ -189,31 +253,37 @@ local function decode(b)
     p = p + n
     return table.concat(t)
   end
-  if raw(4) ~= "LVB1" then error("bad vm image") end
-  local nproto = u32()
+  if raw(4) ~= "__VMMAGIC__" then error("bad vm image") end
+  local nproto = uvarint()
   local protos = {}
   for i = 1, nproto do
-    local params = u32()
+    local params = uvarint()
     local isvar = u8()
-    local nslots = u32()
-    local nt = u32()
-    local nctrl = u32()
-    local nup = u32()
+    local nslots = uvarint()
+    local nt = uvarint()
+    local nctrl = uvarint()
+    local nlabel = uvarint()
+    local labels = {}
+    for k = 1, nlabel do
+      local name = raw(uvarint())
+      labels[name] = uvarint()
+    end
+    local nup = uvarint()
     local up = {}
     for k = 1, nup do
       local pl = u8()
-      local idx = u32()
+      local idx = uvarint()
       up[k-1] = {pl == 1, idx}
     end
-    local ncell = u32()
+    local ncell = uvarint()
     local cells = {}
     local cellset = {}
     for k = 1, ncell do
-      local s = u32()
+      local s = uvarint()
       cells[k] = s
       cellset[s] = true
     end
-    local nconst = u32()
+    local nconst = uvarint()
     local consts = {}
     for k = 1, nconst do
       local t = u8()
@@ -221,7 +291,7 @@ local function decode(b)
       elseif t == 1 then consts[k-1] = false
       elseif t == 2 then consts[k-1] = true
       elseif t == 3 then
-        local txt = raw(u32())
+        local txt = raw(uvarint())
         local v = tonumber(txt)
         if v == nil then
           if txt == "inf" then v = math.huge
@@ -230,18 +300,27 @@ local function decode(b)
           else v = 0 end
         end
         consts[k-1] = v
-      elseif t == 4 then consts[k-1] = raw(u32())
+      elseif t == 4 then consts[k-1] = raw(uvarint())
       else error("bad vm constant") end
     end
-    local ncode = u32()
+    local ncode = uvarint()
     local code = {}
-    for k = 1, ncode do code[k] = i32() end
-    protos[i-1] = {params = params, isVararg = isvar == 1, nslots = nslots, nt = nt, nctrl = nctrl, nup = nup, upvals = up, cells = cells, cellset = cellset, consts = consts, code = code}
+    for k = 1, ncode do code[k] = varint() end
+    protos[i-1] = {params = params, isVararg = isvar == 1, nslots = nslots, nt = nt, nctrl = nctrl, nup = nup, upvals = up, cells = cells, cellset = cellset, consts = consts, code = code, labels = labels}
   end
   return protos
 end
 
--- ----------------------------------------------------------------- the engine
+local function loadimage()
+  local plain = decryptimg(b64decode(table.concat(__IMG)))
+  local sum = 0
+  for j = 1, #plain do sum = bit32.band(sum + plain[j], 65535) end
+  __PROLOGUE__
+  local sv = __SECRETEXPR__ or 0
+  __GUARD__
+  return decode(plain)
+end
+
 local PROTOS
 local VMCLOSURES = setmetatable({}, {__mode = "k"})
 local exec
@@ -305,8 +384,50 @@ exec = function(P, upvals, args, nargs)
     local B = code[pc+2]
     local C = code[pc+3]
     pc = pc + 4
-    if op == 1 then
+    if op == 7 then
+      sp = sp + 1; stack[sp] = slots[A]
+    elseif op == 8 then
+      slots[A] = stack[sp]; sp = sp - 1
+    elseif op == 1 then
       sp = sp + 1; stack[sp] = consts[A]
+    elseif op == 43 then
+      local n = A
+      if n < 0 then n = C + mret end
+      local f = stack[sp-n]
+      local args = {}
+      for i = 1, n do args[i] = stack[sp-n+i] end
+      sp = sp - n - 1
+      local res = callvalue(f, args, n)
+      local rn = res.n
+      if B < 0 then
+        mret = rn
+        for i = 1, rn do sp = sp + 1; stack[sp] = res[i] end
+      else
+        for i = 1, B do
+          local v
+          if i <= rn then v = res[i] end
+          sp = sp + 1; stack[sp] = v
+        end
+      end
+    elseif op == 15 or op == 17 then
+      local k = stack[sp]
+      local o = stack[sp-1]
+      stack[sp-1] = getindex(o, k)
+      sp = sp - 1
+    elseif op == 22 then
+      local b = stack[sp]; local a = stack[sp-1]
+      stack[sp-1] = arith2("+", a, b); sp = sp - 1
+    elseif op == 39 then
+      pc = A*4 + 1
+    elseif op == 40 then
+      if not stack[sp] then pc = A*4 + 1 end
+      sp = sp - 1
+    elseif op == 46 then
+      local n = A
+      if n < 0 then n = sp end
+      local res = {n = n}
+      for i = 1, n do res[i] = stack[sp-n+i] end
+      return res
     elseif op == 2 then
       sp = sp + 1; stack[sp] = nil
     elseif op == 3 then
@@ -317,10 +438,6 @@ exec = function(P, upvals, args, nargs)
       sp = sp - A
     elseif op == 6 then
       sp = sp + 1; stack[sp] = stack[sp-1]
-    elseif op == 7 then
-      sp = sp + 1; stack[sp] = slots[A]
-    elseif op == 8 then
-      slots[A] = stack[sp]; sp = sp - 1
     elseif op == 9 then
       sp = sp + 1; stack[sp] = slots[A].v
     elseif op == 10 then
@@ -333,11 +450,6 @@ exec = function(P, upvals, args, nargs)
       sp = sp + 1; stack[sp] = gget(consts[A])
     elseif op == 14 then
       gset(consts[A], stack[sp]); sp = sp - 1
-    elseif op == 15 or op == 17 then
-      local k = stack[sp]
-      local o = stack[sp-1]
-      stack[sp-1] = getindex(o, k)
-      sp = sp - 1
     elseif op == 16 then
       local v = stack[sp]; sp = sp - 1
       setindex(temps[A], consts[B], v)
@@ -355,9 +467,6 @@ exec = function(P, upvals, args, nargs)
     elseif op == 21 then
       local v = stack[sp]; sp = sp - 1
       setindex(stack[sp], consts[A], v)
-    elseif op == 22 then
-      local b = stack[sp]; local a = stack[sp-1]
-      stack[sp-1] = arith2("+", a, b); sp = sp - 1
     elseif op == 23 then
       local b = stack[sp]; local a = stack[sp-1]
       stack[sp-1] = arith2("-", a, b); sp = sp - 1
@@ -400,11 +509,6 @@ exec = function(P, upvals, args, nargs)
       stack[sp-1] = less(stack[sp], stack[sp-1]); sp = sp - 1
     elseif op == 38 then
       stack[sp-1] = leq(stack[sp], stack[sp-1]); sp = sp - 1
-    elseif op == 39 then
-      pc = A*4 + 1
-    elseif op == 40 then
-      if not stack[sp] then pc = A*4 + 1 end
-      sp = sp - 1
     elseif op == 41 then
       if stack[sp] then pc = A*4 + 1 end
       sp = sp - 1
@@ -416,25 +520,6 @@ exec = function(P, upvals, args, nargs)
         if d[1] then ups[i] = slots[d[2]] else ups[i] = upvals[d[2]] end
       end
       sp = sp + 1; stack[sp] = makeclosure(A, ups)
-    elseif op == 43 then
-      local n = A
-      if n < 0 then n = C + mret end
-      local f = stack[sp-n]
-      local args = {}
-      for i = 1, n do args[i] = stack[sp-n+i] end
-      sp = sp - n - 1
-      local res = callvalue(f, args, n)
-      local rn = res.n
-      if B < 0 then
-        mret = rn
-        for i = 1, rn do sp = sp + 1; stack[sp] = res[i] end
-      else
-        for i = 1, B do
-          local v
-          if i <= rn then v = res[i] end
-          sp = sp + 1; stack[sp] = v
-        end
-      end
     elseif op == 44 then
       local n = A
       if n < 0 then n = C + mret end
@@ -553,16 +638,20 @@ exec = function(P, upvals, args, nargs)
       local key = stack[sp]; sp = sp - 1
       local v = stack[sp]; sp = sp - 1
       setindex(stack[sp], key, v)
+    elseif op == 63 then
+      local target = proto.labels[consts[A]]
+      if target == nil then error("vm: unknown label") end
+      pc = target*4 + 1
     else
       error("bad vm opcode " .. tostring(op))
     end
   end
 end
 
-return function(bytes, ggetTable, gsetTable)
-  GGET = ggetTable
-  GSET = gsetTable
-  PROTOS = decode(bytes)
+return function()
+  GGET = __GG
+  GSET = __GS
+  PROTOS = loadimage()
   return exec(0, {}, {}, 0)
 end
 `;

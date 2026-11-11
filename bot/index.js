@@ -474,7 +474,7 @@ function enginesEmbed(client) {
   return ui.brandEmbed(client, '🧩 Engine bay', ui.COLORS.info)
     .setDescription(rows.join('\n').slice(0, 4000))
     .addFields(
-      { name: '🛡️ obfuscator', value: 'Leviathan (JS) — `/obfuscate` · presets fast/balanced/strong/extreme/maximum', inline: false },
+      { name: '🛡️ obfuscator', value: 'Leviathan (JS) — `/obf` · strongest tier (bytecode VM), verified build', inline: false },
       { name: '⚡ fast lane', value: String(stats.engines.filter((e) => !e.heavy).length) + ' engines', inline: true },
       { name: '⚙️ heavy lane', value: String(stats.engines.filter((e) => e.heavy).length) + ' engines', inline: true },
       { name: '🔒 locked', value: String(locked.size), inline: true }
@@ -564,11 +564,11 @@ function helpEmbed(client) {
         name: '🛡️ Obfuscation (protect clean code)',
         value: [
           '`/obf` file: or url: — **auto**: strongest level (`maximum`) + random seed, nothing else to set — the result stays **private**',
-          '`/obfuscate` — manual: `preset:` fast/balanced/strong/extreme/maximum · `seed:` reproducible build · `name:` custom output',
-          '`strong`+ = **program VM** — the whole program is encrypted into one blob and run through `loadstring`; static analysis finds nothing and our own deobfuscator cannot rebuild it',
+          '`/obf` is the **only** obfuscation command: strongest tier (bytecode VM) + random seed + verified build. One path = no way to ship a weak build by accident.',
+          '`/obf` = **bytecode VM** — the program is compiled ahead of time and interpreted by an embedded VM, so no source text exists at runtime; static analysis finds nothing and our own deobfuscator cannot rebuild it',
           'Plus: pooled string VM (long strings split into parts), secret blending (strip the secret and the script breaks), opcode-keyed cipher, pool checksum, anti-hook/anti-debug, randomized traps, junk code',
-          'Output carries no fingerprint comments — only the brand line',
-          'Verified by the correctness harness (240/240 syntax + run + stdout-identical) and the acceptance gate (48/48 VM builds neutralised)',
+          'Output carries **no fingerprint comments at all** — no brand line, no integrity header, no loader banner: the build is a single ordinary statement',
+          'Verified by the correctness harness (405/405 syntax + run + stdout-identical) and the acceptance gate (81/81 VM builds neutralised, 0 crackable)',
           'Returns an `.obfuscated.lua` file — obfuscate → `/detect` self-checks it → `/deobfuscate engine: leviathan` (transform tier) recovers it',
           'Same bot, same `.env`, same token as deobfuscation — no second bot to run.',
         ].join('\n'),
@@ -582,7 +582,7 @@ function helpEmbed(client) {
           'All results are ephemeral — nothing protected lands in a public channel',
         ].join('\n'),
       },
-      { name: '💡 Tips', value: 'Send an obfuscated `.lua` file in chat and I deobfuscate it automatically.\nTo *protect* clean code, use `/obfuscate` — auto-send always deobfuscates.' },
+      { name: '💡 Tips', value: 'Send an obfuscated `.lua` file in chat and I deobfuscate it automatically.\nTo *protect* clean code, use `/obf` — auto-send always deobfuscates.' },
       {
         name: '🛡️ Moderation',
         value: [
@@ -620,7 +620,7 @@ function panelEmbed(client) {
       ].join('\n')
     )
     .addFields(
-      { name: '🧬 deobf tier', value: '`transform` (fast/balanced)\n`program-VM` (strong+)', inline: true },
+      { name: '🧬 deobf tier', value: '`transform` (fast/balanced)\n`program-VM` (strong/extreme)\n`bytecode-VM` (maximum)', inline: true },
       { name: '🛡️ protection', value: 'string VM · secret blending\nopcode-keyed cipher · checksum', inline: true },
       { name: '🧩 engines', value: String(s.engines.length) + ' loaded\n' + s.engines.filter((e) => e.heavy).length + ' heavy lane', inline: true },
       { name: '📊 queues', value: 'heavy ' + s.heavy.depth + ' · fast ' + s.fast.depth + '\nrunning ' + s.active, inline: true },
@@ -633,7 +633,7 @@ function panelEmbed(client) {
 function commandsEmbed(client) {
   const groups = [
     ['🧬 Deobfuscation', '/deobfuscate /detect /getsource /beautify /correct /strings /duel /history /job /engines /status'],
-    ['🛡️ Obfuscation', '/obf (auto) /obfuscate (preset/seed)'],
+    ['🛡️ Obfuscation', '/obf (strongest tier, verified)'],
     ['🛡️ Panel & info', '/panel /commands /help /botinfo /audit (owner) /invite'],
     ['🛡️ Moderation', '/modsetup /ban /kick /mute /unmute /unban /warn /warnings /clearwarnings /clear /slowmode /lock /unlock /modreport /pending /automod /badword'],
     ['💰 Economy', '/balance /daily /work /beg /crime /rob /pay /deposit /withdraw /shop /buy /inventory'],
@@ -653,6 +653,7 @@ function panelInfoEmbed(client, kind) {
       [
         '**Bytecode-VM tier** (`maximum`)',
         'The program is **compiled ahead of time** to bytecode and interpreted by an embedded Luau VM. **No source text exists at runtime** — a dumper that hooks `loadstring` captures nothing. Every build is verified (original vs obfuscated stdout) and falls back to the loadstring tier if it ever mismatches.',
+        'The whole build is **one ordinary statement** — no brand line, no integrity header, no loader banner at the top. The first line is **encrypted image data**, and the secret anchor is buried next to the checksum guard with a randomised syntax.',
         '',
         '**Program-VM tier** (`strong` / `extreme`)',
         'The whole program — secret anchor + string pool + transformed code — is encrypted into **one base64 blob** and executed through `loadstring`. A static analyser sees a blob and a loader: no statements, no strings, no control flow.',
@@ -664,14 +665,15 @@ function panelInfoEmbed(client, kind) {
         '• pooled string VM — long strings split into 2–6 parts',
         '• secret blending — the secret is woven into the code\'s own constants (strip it → the script breaks)',
         '• opcode-keyed cipher — the variant is not a fixed 0/1/2',
+        '• per-build shuffling — dispatch numbers (no opcode table ships), every interpreter local, error strings, image magic, base64 alphabet, function order, constant pools, anchor syntax',
         '• runtime pool checksum + length check — patching the blob trips the trap',
         '• anti-hook — native identity + behavioural probes + `debug.sethook` probe, inside the cipher block',
         '• randomized traps — `error(<secret>)` / `while true do end` / silent `return`',
         '',
-        '**Verified:** harness 375/375 (syntax + run + stdout-identical) · acceptance 75/75 VM builds neutralised by our own deobfuscator.',
+        '**Verified:** harness 405/405 (syntax + run + stdout-identical) · acceptance 81/81 VM builds neutralised by our own deobfuscator (0 crackable).',
       ].join('\n')
     ).addFields(
-      { name: '🔑 anchor', value: 'one file-scope local', inline: true },
+      { name: '🔑 anchor', value: 'next to the guard', inline: true },
       { name: '⏱️ build time', value: '~1–5 ms / file', inline: true },
       { name: '📦 output', value: '~2–3× input (VM: ~1.3×)', inline: true }
     );
@@ -735,12 +737,11 @@ function deobfModal() {
 }
 
 function obfuscateModal() {
+  // One path only: the strongest tier, always. A second "manual" entry point
+  // would be a way to ship a weaker build by accident.
   return new ModalBuilder().setCustomId('pmodal:obfuscate').setTitle('🛡️ Obfuscate from URL').addComponents(
     new ActionRowBuilder().addComponents(
       new TextInputBuilder().setCustomId('pm_url').setLabel('clean script URL (raw link works best)').setStyle(TextInputStyle.Short).setRequired(true).setPlaceholder('https://…')
-    ),
-    new ActionRowBuilder().addComponents(
-      new TextInputBuilder().setCustomId('pm_preset').setLabel('preset (fast / balanced / strong / extreme / maximum)').setStyle(TextInputStyle.Short).setRequired(false).setPlaceholder('maximum')
     ),
     new ActionRowBuilder().addComponents(
       new TextInputBuilder().setCustomId('pm_name').setLabel('output file name (optional)').setStyle(TextInputStyle.Short).setRequired(false).setPlaceholder('my script')
@@ -865,7 +866,6 @@ async function handlePanelModal(interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const url = String(interaction.fields.getTextInputValue('pm_url') || '').trim();
   const name = action === 'deobf' || action === 'obfuscate' ? String(interaction.fields.getTextInputValue('pm_name') || '').trim() : '';
-  const presetRaw = action === 'obfuscate' ? String(interaction.fields.getTextInputValue('pm_preset') || 'maximum').trim().toLowerCase() : null;
   const engineRaw = action === 'deobf' ? String(interaction.fields.getTextInputValue('pm_engine') || 'auto').trim().toLowerCase() : null;
   const gate = canUse(interaction.user.id);
   if (!gate.ok) {
@@ -887,7 +887,7 @@ async function handlePanelModal(interaction) {
   guard.audit({ kind: 'job', action: 'panel-' + action, user: interaction.user.id, guild: interaction.guildId, bytes: input.source.length });
   if (input.note) await interaction.followUp({ content: 'ℹ️ ' + input.note, flags: MessageFlags.Ephemeral }).catch(() => {});
   if (action === 'obfuscate') {
-    const preset = ['fast', 'balanced', 'strong', 'extreme', 'maximum'].includes(presetRaw) ? presetRaw : 'maximum';
+    const preset = 'maximum'; // one path only — always the strongest tier
     const t0 = Date.now();
     let r;
     try { r = await core.obfuscateVerified(input.source, { preset }); } catch (e) { await interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); return; }
@@ -941,7 +941,7 @@ async function handlePanelModal(interaction) {
     engineRaw && core.engines[engineRaw] ? engineRaw : 'auto', false, name || undefined, null);
 }
 
-// Shared obfuscation flow — used by /obfuscate (manual options) and /obf (auto).
+// Shared obfuscation flow — used by /obf (auto) and the panel button.
 async function doObfuscate(interaction, opts) {
   const preset = opts.preset || 'strong';
   const seed = opts.seed;
@@ -1024,34 +1024,20 @@ const DEOBF_COMMANDS = [
     },
   },
   {
-    name: 'obfuscate',
-    description: '🛡️ Obfuscate a clean Lua/Luau script with Leviathan (JS)',
+    // One obfuscation command only. The manual `/obfuscate` entry point is gone:
+    // two ways to obfuscate means two ways to accidentally ship a weak build.
+    name: 'obf',
+    description: '🛡️ Obfuscate a clean script — strongest tier, random seed, private result',
     options: [
       { name: 'file', description: '📁 the clean .lua/.luau/.txt file', type: 11, required: false },
       { name: 'url', description: '🔗 or a link to the clean script', type: 3, required: false },
-      { name: 'preset', description: '⚙️ strength preset', type: 3, required: false, choices: [{ name: 'fast', value: 'fast' }, { name: 'balanced', value: 'balanced' }, { name: 'strong', value: 'strong' }, { name: 'extreme', value: 'extreme' }, { name: 'maximum', value: 'maximum' }] },
-      { name: 'seed', description: '🔢 seed (omit = random each time)', type: 4, required: false },
       { name: 'name', description: '🏷️ custom output file name (without .lua)', type: 3, required: false },
     ],
     run: async (interaction) => {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      const preset = interaction.options.getString('preset') || 'strong';
-      const seed = interaction.options.getInteger('seed');
-      const outName = interaction.options.getString('name');
-      await doObfuscate(interaction, { preset, seed, outName });
-    },
-  },
-  {
-    name: 'obf',
-    description: '🛡️ Obfuscate a clean script — auto (strongest level, random seed)',
-    options: [
-      { name: 'file', description: '📁 the clean .lua/.luau/.txt file', type: 11, required: false },
-      { name: 'url', description: '🔗 or a link to the clean script', type: 3, required: false },
-    ],
-    run: async (interaction) => {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       // auto: highest protection level, fresh random seed every time
-      await doObfuscate(interaction, { preset: 'maximum', seed: undefined, outName: undefined });
+      const outName = interaction.options.getString('name');
+      await doObfuscate(interaction, { preset: 'maximum', seed: undefined, outName: outName || undefined });
     },
   },
   {

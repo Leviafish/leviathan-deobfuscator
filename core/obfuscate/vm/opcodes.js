@@ -1,9 +1,11 @@
 'use strict';
 // Bytecode VM — opcode table shared by the compiler (JS) and the runtime (Lua).
 //
-// The runtime source carries a mirror of this table (`_OPNAMES`); the emitter
-// parses that mirror and refuses to build when the two drift apart. Numbers are
-// baked into the Lua dispatch loop for speed, so the check matters.
+// The numbers are baked into the Lua dispatch loop for speed, and the emitter
+// cross-checks the dispatch chain against this table (it refuses to build
+// when the two drift apart). The table itself never ships: the build only
+// carries the *permuted* numbers inside the dispatch chain, so an analyst
+// sees neither the opcode names nor the mapping.
 
 const OP = {
   NOP: 0,
@@ -69,6 +71,7 @@ const OP = {
   SHL: 60,
   SHR: 61,
   SET_TBLIDX: 62, // table on the stack: [table, value, key] -> table[key] = value
+  GOTO: 63,     // jump to a label (the label name is a constant)
 };
 
 const OP_NAMES = Object.keys(OP);
@@ -80,4 +83,23 @@ function opMap() {
   return m;
 }
 
-module.exports = { OP, OP_NAMES, opMap };
+// Per-build opcode permutation.
+//
+// The interpreter dispatches on raw numbers, so those numbers are a perfect
+// signature: "op 43 = CALL" is written down once and every build matches it.
+// The permutation is applied to the *image* and to the *runtime source* of the
+// same build, so the numbers on the wire mean something different every time
+// and no static rule can be written for them.
+function permute(rng) {
+  const values = OP_NAMES.map((n) => OP[n]);
+  // Fisher-Yates over the opcode values
+  for (let i = values.length - 1; i > 0; i--) {
+    const j = rng ? rng.randint(0, i) : i - 1;
+    const t = values[i]; values[i] = values[j]; values[j] = t;
+  }
+  const map = {};
+  OP_NAMES.forEach((name, idx) => { map[OP[name]] = values[idx]; });
+  return map;
+}
+
+module.exports = { OP, OP_NAMES, opMap, permute };

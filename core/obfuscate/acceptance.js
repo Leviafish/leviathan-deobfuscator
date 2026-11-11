@@ -11,13 +11,14 @@
 const { obfuscate } = require('./index');
 const { CORPUS } = require('./harness');
 
-// Canonical form of a script: comments removed, whitespace collapsed. Used to
-// tell "the deobfuscator produced new source" from "the deobfuscator returned
-// the input (reformatted)".
+// Canonical form of a script: comments removed, separators dropped, whitespace
+// collapsed. Used to tell "the deobfuscator produced new source" from "the
+// deobfuscator returned the input (reformatted)" — a beautifier that adds
+// semicolons is not a crack.
 function canonical(src) {
   let s = String(src || '');
   try { s = require('./lexer').stripCommentsCheck(s).code; } catch {}
-  return s.replace(/\s+/g, ' ').trim();
+  return s.replace(/;/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 async function acceptanceTest(opts = {}) {

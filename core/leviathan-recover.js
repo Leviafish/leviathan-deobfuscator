@@ -61,35 +61,191 @@ function filterTree(node, drop) {
   return node;
 }
 
+// evaluate the numeric masking patterns the obfuscator emits:
+//   bit32.band(bit32.bxor(a, b), 4294967295) etc.
+function evalBit32Call(node) {
+  if (!node || node.type !== 'CallExpression') return null;
+  const base = node.base;
+  let fn = null;
+  if (base && base.type === 'Identifier' && base.name.startsWith('bit32.')) fn = base.name.slice(6);
+  else if (base && base.type === 'MemberExpression' && base.indexer === '.' && base.base && base.base.type === 'Identifier' && base.base.name === 'bit32') fn = base.identifier;
+  if (!fn) return null;
+  const args = [];
+  for (const a of node.arguments || []) {
+    const r = evalConst(a);
+    if (!r.ok || typeof r.value !== 'number') return null;
+    args.push(r.value | 0);
+  }
+  switch (fn) {
+    case 'band': return args.reduce((a, b) => a & b, -1);
+    case 'bor': return args.reduce((a, b) => a | b, 0);
+    case 'bxor': return args.reduce((a, b) => a ^ b, 0);
+    case 'bnot': return ~args[0];
+    case 'lshift': return args[0] << args[1];
+    case 'rshift': return args[0] >> args[1];
+    default: return null;
+  }
+}
+
+// Resolve the secret blending: the obfuscator writes `SECRET - k` instead of a
+// literal. The secret is a file-scope constant, so the value can be computed.
+function resolveBlends(ast, stats) {
+  const locals = new Map();
+  const assigned = new Set();
+  for (const st of ast.body || []) {
+    if (st.type === 'LocalStatement' && st.init.length === 1) {
+      // the anchor's syntax is randomised per build (hex / no-op expression),
+      // so the value is evaluated instead of read off a plain literal
+      const ev = evalConst(st.init[0]);
+      if (ev.ok && typeof ev.value === 'number' && Number.isFinite(ev.value)) {
+        locals.set(st.names[0], ev.value);
+      }
+    }
+  }
+  walkTree(ast, (n) => {
+    if (!n) return;
+    if (n.type === 'AssignmentStatement') {
+      for (const t of n.targets || []) {
+        if (t && t.type === 'Identifier') assigned.add(t.name);
+      }
+    }
+    if (n.type === 'LocalFunctionDeclaration' && n.identifier) assigned.add(n.identifier);
+  });
+  let resolved = 0;
+  mapAst(ast, (node) => {
+    if (!node || node.type !== 'BinaryExpression' || node.operator !== '-') return undefined;
+    const left = node.left;
+    let name = null;
+    if (left && left.type === 'Identifier') name = left.name;
+    else if (left && left.type === 'ParenExpression' && left.expression && left.expression.type === 'Identifier') name = left.expression.name;
+    if (!name || !locals.has(name) || assigned.has(name)) return undefined;
+    const r = evalConst(node.right);
+    if (!r.ok || typeof r.value !== 'number' || !Number.isFinite(r.value)) return undefined;
+    const value = locals.get(name) - r.value;
+    if (!Number.isFinite(value)) return undefined;
+    resolved++;
+    return { type: 'NumericLiteral', value, raw: String(value) };
+  });
+  if (stats) stats.blendsResolved = resolved;
+  return resolved;
+}
+
 // constant evaluator for arithmetic-only expressions (used to resolve opaque predicates)
 function evalConst(node) {
   if (!node) return { ok: false };
   if (isNum(node)) return { ok: true, value: node.value };
+  if (node.type === 'StringLiteral') return { ok: true, value: node.value };
   if (node.type === 'ParenExpression') return evalConst(node.expression);
-  if (node.type === 'UnaryExpression' && node.operator === '-') {
-    const r = evalConst(node.operand);
-    return r.ok ? { ok: true, value: -r.value } : { ok: false };
+  if (node.type === 'UnaryExpression') {
+    if (node.operator === '-') {
+      const r = evalConst(node.operand);
+      return r.ok ? { ok: true, value: -r.value } : { ok: false };
+    }
+    if (node.operator === 'not') {
+      const r = evalConst(node.operand);
+      return r.ok ? { ok: true, value: !r.value } : { ok: false };
+    }
+    return { ok: false };
+  }
+  if (node.type === 'LogicalExpression') {
+    const l = evalConst(node.left);
+    if (!l.ok) return { ok: false };
+    if (node.operator === 'and') {
+      if (!l.value) return { ok: true, value: l.value };
+      return evalConst(node.right);
+    }
+    if (node.operator === 'or') {
+      if (l.value) return { ok: true, value: l.value };
+      return evalConst(node.right);
+    }
+    return { ok: false };
+  }
+  if (node.type === 'CallExpression') {
+    const v = evalBit32Call(node);
+    if (v === null) return { ok: false };
+    return { ok: true, value: v };
   }
   if (node.type === 'BinaryExpression') {
     const l = evalConst(node.left);
     const r = evalConst(node.right);
     if (!l.ok || !r.ok) return { ok: false };
-    switch (node.operator) {
-      case '+': return { ok: true, value: l.value + r.value };
-      case '-': return { ok: true, value: l.value - r.value };
-      case '*': return { ok: true, value: l.value * r.value };
-      case '%': return { ok: true, value: r.value === 0 ? NaN : l.value % r.value };
-      case '^': return { ok: true, value: Math.pow(l.value, r.value) };
-      case '==': return { ok: true, value: l.value === r.value };
-      case '~=': return { ok: true, value: l.value !== r.value };
-      case '<': return { ok: true, value: l.value < r.value };
-      case '>': return { ok: true, value: l.value > r.value };
-      case '<=': return { ok: true, value: l.value <= r.value };
-      case '>=': return { ok: true, value: l.value >= r.value };
+    const op = node.operator;
+    const ls = typeof l.value === 'string';
+    const rs = typeof r.value === 'string';
+    const mixed = ls !== rs;
+    // Lua coerces a string operand to a number in arithmetic — but two strings
+    // are an error, and a mixed comparison is an error too.
+    if (op === '+' || op === '-' || op === '*' || op === '/' || op === '//' || op === '%' || op === '^') {
+      if (ls && rs) return { ok: false };
+      const a = ls ? Number(l.value) : l.value;
+      const b = rs ? Number(r.value) : r.value;
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return { ok: false };
+      switch (op) {
+        case '+': return { ok: true, value: a + b };
+        case '-': return { ok: true, value: a - b };
+        case '*': return { ok: true, value: a * b };
+        case '/': return { ok: true, value: b === 0 ? Infinity : a / b };
+        case '//': return { ok: true, value: b === 0 ? NaN : Math.floor(a / b) };
+        case '%': return { ok: true, value: b === 0 ? NaN : a % b };
+        case '^': return { ok: true, value: Math.pow(a, b) };
+      }
+    }
+    if (op === '<' || op === '>' || op === '<=' || op === '>=' || op === '==' || op === '~=') {
+      // comparing a string with a number is an error in Lua — do not fold it
+      if (mixed) return { ok: false };
+      switch (op) {
+        case '==': return { ok: true, value: l.value === r.value };
+        case '~=': return { ok: true, value: l.value !== r.value };
+        case '<': return { ok: true, value: l.value < r.value };
+        case '>': return { ok: true, value: l.value > r.value };
+        case '<=': return { ok: true, value: l.value <= r.value };
+        case '>=': return { ok: true, value: l.value >= r.value };
+      }
+    }
+    switch (op) {
+      case '..': return { ok: true, value: String(l.value) + String(r.value) };
+      case '&': return { ok: true, value: l.value & r.value };
+      case '|': return { ok: true, value: l.value | r.value };
+      case '~': return { ok: true, value: l.value ^ r.value };
       default: return { ok: false };
     }
   }
   return { ok: false };
+}
+
+// Fold constant expressions back into literals: the obfuscator splits strings
+// into parts and blends numbers, so the recovered source is full of
+// `"Hel" .. "lo"` and `40 - 8` — put them back together.
+function foldConstants(ast, stats) {
+  let folded = 0;
+  mapAst(ast, (node) => {
+    if (!node) return undefined;
+    if (node.type === 'BinaryExpression') {
+      const r = evalConst(node);
+      if (r.ok && typeof r.value === 'number' && Number.isFinite(r.value)) {
+        folded++;
+        return { type: 'NumericLiteral', value: r.value, raw: String(r.value) };
+      }
+      if (r.ok && typeof r.value === 'string') {
+        folded++;
+        return { type: 'StringLiteral', value: r.value, raw: JSON.stringify(r.value) };
+      }
+      if (r.ok && typeof r.value === 'boolean') {
+        folded++;
+        return { type: 'BooleanLiteral', value: r.value, raw: String(r.value) };
+      }
+    }
+    if (node.type === 'UnaryExpression' && node.operator === '-') {
+      const r = evalConst(node.operand);
+      if (r.ok && typeof r.value === 'number' && Number.isFinite(r.value)) {
+        folded++;
+        return { type: 'NumericLiteral', value: -r.value, raw: String(-r.value) };
+      }
+    }
+    return undefined;
+  });
+  if (stats) stats.constantsFolded = folded;
+  return folded;
 }
 
 function bodyOf(fn) {
@@ -376,18 +532,35 @@ function stripJunk(chunk, stats) {
 // thousands of entries would blow Luau's register budget), a 6-entry parameter
 // table and a decoder function with one parameter. Pool indices may be blended
 // with a salt local (`D(SALT - k)`) — resolve both forms.
-function decodePoolAst(ast, stats) {
+function decodePoolAst(ast, stats, alphabetIn) {
   const top = ast.body;
   const numericLocals = new Map();
   const tables = [];
   const stringBlobs = [];
+  // The obfuscator shuffles the base64 alphabet per build, so the decoder has
+  // to find the alphabet in the file instead of assuming "A-Za-z0-9+/".
+  const fp = require('./obfuscate/fingerprint');
+  const alphabet = alphabetIn || null;
   for (const st of top) {
     if (st.type !== 'LocalStatement' || st.init.length !== 1) continue;
     const init = st.init[0];
     if (init.type === 'NumericLiteral') { numericLocals.set(st.names[0], init.value); continue; }
+    // the anchor is written in a randomised form per build (hex literal, or a
+    // no-op arithmetic expression) — evaluate it back to its value
+    if (init.type === 'BinaryExpression' || init.type === 'ParenExpression' || init.type === 'UnaryExpression') {
+      const ev = evalConst(init);
+      if (ev.ok && typeof ev.value === 'number' && Number.isFinite(ev.value)) {
+        numericLocals.set(st.names[0], ev.value);
+        continue;
+      }
+    }
     if (init.type === 'StringLiteral') {
       const v = init.value;
-      if (v && v.length >= 24 && /^[A-Za-z0-9+/=]+$/.test(v)) stringBlobs.push({ stmt: st, name: st.names[0], b64: v });
+      if (!v) continue;
+      // the base64 alphabet is a permutation of the 64 alphabet characters —
+      // it is never the blob (the do-block that holds it gets flattened)
+      if (v.length === 64 && new Set(v).size === 64) continue;
+      if (v.length >= 8 && /^[A-Za-z0-9+/=]+$/.test(v)) stringBlobs.push({ stmt: st, name: st.names[0], b64: v });
       continue;
     }
     if (init.type !== 'TableConstructorExpression') continue;
@@ -398,21 +571,35 @@ function decodePoolAst(ast, stats) {
   }
   const params = tables.find((t) => t.nums.length === 6);
   if (!params) return null;
-  let blob = null;
+  const [count, secret, variant, mult, add, rot] = params.nums;
+  // Try every candidate blob: the right one decrypts to exactly `count`
+  // entries. Picking the longest string alone is wrong when the alphabet
+  // literal is longer than the blob.
+  const { decodePool, decodeString, POOL_LEN_BYTES } = require('./obfuscate/stringvm');
+  const candidates = [];
   for (const sb of stringBlobs) {
     let bytes;
-    try { bytes = Buffer.from(sb.b64, 'base64'); } catch { continue; }
+    try { bytes = fp.decodeB64(sb.b64, alphabet); } catch { continue; }
     if (!bytes || !bytes.length) continue;
-    if (!blob || bytes.length > blob.bytes.length) blob = { stmt: sb.stmt, name: sb.name, bytes };
+    candidates.push({ stmt: sb.stmt, name: sb.name, bytes });
   }
-  if (!blob) return null;
-
-  const [count, secret, variant, mult, add, rot] = params.nums;
+  candidates.sort((a, b) => b.bytes.length - a.bytes.length);
+  let blob = null;
   let decoded = null;
-  try {
-    const { decodePool, decodeString } = require('./obfuscate/stringvm');
-    decoded = decodePool({ enc: Array.from(blob.bytes), secret, variant, mult, add, rot }, count).map(decodeString);
-  } catch { return null; }
+  for (const cand of candidates) {
+    let out;
+    try {
+      out = decodePool({ enc: Array.from(cand.bytes), secret, variant, mult, add, rot }, count);
+    } catch { continue; }
+    if (!out || out.length !== count) continue;
+    // validity: the length headers plus the string bytes must fill the blob
+    const used = count * POOL_LEN_BYTES + out.reduce((a, e) => a + e.bytes.length, 0);
+    if (used !== cand.bytes.length) continue;
+    blob = cand;
+    decoded = out.map(decodeString);
+    break;
+  }
+  if (!blob || !decoded) return null;
 
   const resolveIndex = (expr) => {
     if (!expr) return null;
@@ -519,7 +706,10 @@ function recover(source) {
     return { ok: false, error: 'parse failed: ' + String(e && e.message || e).slice(0, 160), stats };
   }
   try {
-    const pool = decodePoolAst(ast, stats);
+    // The obfuscator shuffles the base64 alphabet per build. The alphabet sits
+    // inside the LUT bootstrap block, so it is read from the raw source.
+    const alphabet = require('./obfuscate/fingerprint').findB64Alphabet(source);
+    const pool = decodePoolAst(ast, stats, alphabet);
     if (pool) stats.stringsDecoded = pool.inlined;
     ast = unwrapTopLevel(ast, stats);
     ast = peelDoBlocks(ast, stats);
@@ -528,6 +718,8 @@ function recover(source) {
     ast = unflatten(ast, stats);
     ast = stripJunk(ast, stats);
     ast = peelDoBlocks(ast, stats);
+    resolveBlends(ast, stats);
+    foldConstants(ast, stats);
     const code = gen.generate(ast);
     return { ok: true, code, stats, strings: pool ? pool.strings : null };
   } catch (e) {
@@ -535,4 +727,4 @@ function recover(source) {
   }
 }
 
-module.exports = { recover, decodePoolAst, evalConst, unwrapTopLevel, removeProtection, unflatten, stripJunk, walkTree, filterTree, findParentList, mapAst };
+module.exports = { recover, decodePoolAst, evalConst, foldConstants, resolveBlends, unwrapTopLevel, removeProtection, unflatten, stripJunk, walkTree, filterTree, findParentList, mapAst };

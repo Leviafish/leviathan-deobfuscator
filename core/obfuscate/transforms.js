@@ -327,10 +327,13 @@ function applyLexedPasses(source, rng, opts) {
   };
   const splitString = (value) => {
     const parts = [];
-    const maxPart = 6 + Math.floor(Math.random() * 10);
+    // the split points come from the seeded rng — a build with a given seed is
+    // byte-for-byte reproducible
+    const rnd = rng && typeof rng.random === 'function' ? rng.random : Math.random;
+    const maxPart = 6 + Math.floor(rnd() * 10);
     let i = 0;
     while (i < value.length) {
-      const take = Math.min(value.length - i, 2 + Math.floor(Math.random() * maxPart));
+      const take = Math.min(value.length - i, 2 + Math.floor(rnd() * maxPart));
       parts.push(value.slice(i, i + take));
       i += take;
     }

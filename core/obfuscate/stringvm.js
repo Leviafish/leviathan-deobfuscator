@@ -31,6 +31,8 @@ function newName(rng, forbidden) {
   return genObfuscatedIdentifier(rng) + 'P';
 }
 
+const traps = require('./traps');
+
 const MULTIPLIERS = [17, 43, 69, 105, 131, 167, 193, 229];
 const ADDENDS = [7, 19, 47, 81, 119, 155, 191, 227];
 
@@ -160,8 +162,11 @@ function emitPool(pool, opts = {}) {
   const { P, T, C, Q, D, U } = names;
   const rng = opts.rng || null;
   // the blob is base64 (a string constant costs no registers — a numeric table
-  // with thousands of entries blows Luau's 255-register budget on big scripts)
-  const b64 = Buffer.from(enc).toString('base64');
+  // with thousands of entries blows Luau's 255-register budget on big scripts).
+  // The alphabet is shuffled per build: the fixed "A-Za-z0-9+/" table is a
+  // signature on its own.
+  const alphabet = shuffledAlphabet(rng);
+  const b64 = encodeB64(Buffer.from(enc), alphabet);
   const needUtf = meta.utfFlags.some(Boolean);
   // runtime checksum over the decrypted blob -> anti-tamper (blended with the secret)
   const checksum = checksumBytes(pool.plain);
@@ -178,7 +183,7 @@ function emitPool(pool, opts = {}) {
   const B64 = newName(rng);
   const lines = [];
   lines.push(`local ${B}="${b64}"`);
-  lines.push(`local ${LUT}={} do local s="${B64_ALPHABET}" for i=0,63 do ${LUT}[string.byte(s,i+1)]=i end end`);
+  lines.push(`local ${LUT}={} do local s="${alphabet}" for i=0,63 do ${LUT}[string.byte(s,i+1)]=i end end`);
   lines.push(`local function ${B64}(s) local o={} local n=0 local i=1 local L=${LUT} local t=s:gsub("=+$","") local len=#t while i+3<=len do local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local c=L[string.byte(t,i+2)] local d=L[string.byte(t,i+3)] local v=a*262144+b*4096+c*64+d o[n+1]=math.floor(v/65536)%256 o[n+2]=math.floor(v/256)%256 o[n+3]=v%256 n=n+3 i=i+4 end local rem=len-i+1 if rem==3 then local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local c=L[string.byte(t,i+2)] local v=a*4096+b*64+c o[n+1]=math.floor(v/1024)%256 o[n+2]=math.floor(v/4)%256 n=n+2 elseif rem==2 then local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local v=a*64+b o[n+1]=math.floor(v/16)%256 n=n+1 end return o end`);
   lines.push(`local ${P}=${B64}(${B})`);
   lines.push(`local ${T}={${meta.count},${meta.secret},${meta.variant},${meta.mult},${meta.add},${meta.rot}}`);
@@ -221,10 +226,7 @@ function emitPool(pool, opts = {}) {
 
 // Randomized trap shape — no fixed signature for a scanner to match.
 function buildTrap(opts, rng, secretName) {
-  const kind = rng ? rng.randint(0, 2) : 0;
-  if (kind === 0) return 'error("' + (secretName || 'L') + '")';
-  if (kind === 1) return 'while true do end';
-  return 'return';
+  return traps.buildTrap(opts, rng, secretName);
 }
 
 // Anti-dump / anti-hook probes.
@@ -285,6 +287,30 @@ function decodeString(entry) {
 // ---------------------------------------------------------------------------
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
+// The base64 alphabet is shuffled per build: "a long base64 string" is no
+// longer a signature, because every build uses a different alphabet.
+function shuffledAlphabet(rng) {
+  const a = B64_ALPHABET.split('');
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = rng ? rng.randint(0, i) : i - 1;
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a.join('');
+}
+
+// Encode with the shuffled alphabet (the padding stays '=').
+function encodeB64(buf, alphabet) {
+  const std = buf.toString('base64');
+  let out = '';
+  for (let i = 0; i < std.length; i++) {
+    const ch = std[i];
+    if (ch === '=') { out += '='; continue; }
+    const idx = B64_ALPHABET.indexOf(ch);
+    out += alphabet[idx < 0 ? 0 : idx];
+  }
+  return out;
+}
+
 function buildProgramBlob(source, rng) {
   const secret = rng.randint(0, 255);
   const variant = rng.randint(0, 2);
@@ -297,11 +323,12 @@ function buildProgramBlob(source, rng) {
   encodeLength(bytes.length, isUtf, PROG_LEN_BYTES).forEach((b, i) => { plain[i] = b; });
   bytes.copy(plain, PROG_LEN_BYTES);
   const enc = encryptBytes(plain, secret, variant, mult, add, rot);
+  const alphabet = shuffledAlphabet(rng);
   return {
     enc,
     plain: Array.from(plain),
-    b64: enc.toString('base64'),
-    meta: { count: 1, secret, variant, mult, add, rot, utfFlags: [isUtf] },
+    b64: encodeB64(enc, alphabet),
+    meta: { count: 1, secret, variant, mult, add, rot, utfFlags: [isUtf], alphabet },
   };
 }
 
@@ -327,7 +354,7 @@ function emitProgramLoader(blob, rng, opts = {}) {
   const trap = buildTrap(opts, rng, secretName);
   const lines = [];
   lines.push(`local ${B}="${blob.b64}"`);
-  lines.push(`local ${LUT}={} do local s="${B64_ALPHABET}" for i=0,63 do ${LUT}[string.byte(s,i+1)]=i end end`);
+  lines.push(`local ${LUT}={} do local s="${meta.alphabet || B64_ALPHABET}" for i=0,63 do ${LUT}[string.byte(s,i+1)]=i end end`);
   lines.push(`local function ${B64}(s) local o={} local n=0 local i=1 local L=${LUT} local t=s:gsub("=+$","") local len=#t while i+3<=len do local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local c=L[string.byte(t,i+2)] local d=L[string.byte(t,i+3)] local v=a*262144+b*4096+c*64+d o[n+1]=math.floor(v/65536)%256 o[n+2]=math.floor(v/256)%256 o[n+3]=v%256 n=n+3 i=i+4 end local rem=len-i+1 if rem==3 then local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local c=L[string.byte(t,i+2)] local v=a*4096+b*64+c o[n+1]=math.floor(v/1024)%256 o[n+2]=math.floor(v/4)%256 n=n+2 elseif rem==2 then local a=L[string.byte(t,i)] local b=L[string.byte(t,i+1)] local v=a*64+b o[n+1]=math.floor(v/16)%256 n=n+1 end return o end`);
   lines.push(`local ${P}=${B64}(${B})`);
   lines.push(`local ${T}={${meta.count},${meta.secret},${meta.variant},${meta.mult},${meta.add},${meta.rot}}`);

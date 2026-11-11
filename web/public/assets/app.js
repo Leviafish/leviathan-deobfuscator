@@ -151,12 +151,10 @@
   }
 
   // ---------------------------------------------------------- mode (deobf/obf)
+  // One obfuscation path only: the strongest tier (bytecode VM). A second
+  // "pick your protection level" control would be a way to ship a weak build.
   const PRESETS = [
     { id: "maximum", label: "🛡️ Maximum", desc: "bytecode VM · no source at runtime" },
-    { id: "extreme", label: "🛡️ Extreme", desc: "program VM" },
-    { id: "strong", label: "🔒 Strong", desc: "program VM" },
-    { id: "balanced", label: "⚖️ Balanced", desc: "transform tier" },
-    { id: "fast", label: "⚡ Fast", desc: "transform tier" },
   ];
 
   function activeMode() {
@@ -168,9 +166,9 @@
     document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
     const obf = mode === "obf";
     $("enginePicker").classList.toggle("hidden", obf);
-    $("presetPicker").classList.toggle("hidden", !obf);
+    $("presetPicker").classList.toggle("hidden", true);
     $("modeHint").textContent = obf
-      ? "protect a clean script · program VM on strong+ · result stays private to you"
+      ? "protect a clean script · bytecode VM (no source text at runtime) · verified build"
       : "unprotect a script · 22 engines · auto-detection";
     $("runBtn").querySelector(".run-label").textContent = obf ? "Protect script" : "Run pipeline";
     $("pasteArea").placeholder = obf ? "-- paste the CLEAN Lua here…" : "-- paste the obfuscated Lua here…";
