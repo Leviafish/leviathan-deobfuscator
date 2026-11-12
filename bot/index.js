@@ -674,8 +674,9 @@ function panelInfoEmbed(client, kind) {
         '• opcode-keyed cipher — the variant is not a fixed 0/1/2',
         '• per-build shuffling — dispatch numbers (no opcode table ships), every interpreter local, error strings, image magic, base64 alphabet, function order, constant pools, anchor syntax',
         '• runtime pool checksum + length check — patching the blob trips the trap',
+        '• **32-bit integrity digest** blended with the secret anchor — stripping the anchor decrypts the image to noise',
         '• anti-hook — native identity + behavioural probes + `debug.sethook` probe, inside the cipher block',
-        '• randomized traps — `error(<secret>)` / `while true do end` / silent `return`',
+        '• randomized traps — **bounded by default** (`error(<secret>)` / `error(<secret>, 0)`); the checks report a status and the caller applies the trap, so a detection can never be swallowed by a checker',
         '• zero comment lines — no `--` survives into the output',
         '',
         '**Verified:** harness 405/405 (syntax + run + stdout-identical) · forced-fallback env gate 15/15 · acceptance 81/81 VM builds neutralised by our own deobfuscator (0 crackable) · red-team dedicated-engine leak 0.',
@@ -967,12 +968,14 @@ async function doObfuscate(interaction, opts) {
   try { r = await core.obfuscateVerified(input.source, { preset, seed: seed === null || seed === undefined ? undefined : seed }); }
   catch (e) { return interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); }
   if (!r.ok) return interaction.editReply('⚠️ obfuscation failed: `' + String(r.error).slice(0, 180) + '`');
-  // syntax check (advisory, does not block)
+  // syntax check — BLOCKING. A build that does not parse is never shipped.
   let syntaxNote = '';
   try {
     const { syntaxCheck } = require('../core/syntaxcheck');
-    const sc = await syntaxCheck(r.output, 20000);
-    if (sc && !sc.ok) syntaxNote = '\n⚠️ syntax warning: `' + String(sc.error).slice(0, 120) + '`';
+    const sc = await syntaxCheck(r.output, 30000);
+    if (sc && !sc.ok) {
+      return interaction.editReply('⚠️ the build did not pass the syntax check — nothing was shipped: `' + String(sc.error).slice(0, 160) + '`');
+    }
   } catch {}
   const base = (outName || input.filename.replace(/\.(lua|luau|txt)$/i, '') || 'obfuscated').replace(/[^\w.-]/g, '_').slice(0, 60) || 'obfuscated';
   const files = [new AttachmentBuilder(Buffer.from(r.output, 'utf8'), { name: base.endsWith('.lua') ? base : base + '.lua' })];
@@ -985,6 +988,12 @@ async function doObfuscate(interaction, opts) {
     { name: '🎯 self-detect', value: det.engine ? '`' + det.engine + '` ' + Math.round(det.confidence * 100) + '%' : 'unknown', inline: true },
     { name: '⏱️ time', value: ui.fmtDur(Date.now() - t0), inline: true }
   );
+  // honesty: a downgraded tier or an unverified build is never hidden
+  if (r.stats.vmDowngraded) {
+    em.addFields({ name: '⚠️ tier downgrade', value: 'the source uses a Luau feature the bytecode tier cannot read — shipped the **program-VM** tier instead. ' + (r.stats.vmVerifyNote || '') });
+  } else if (r.stats.vmVerified === false) {
+    em.addFields({ name: '⚠️ verification', value: String(r.stats.vmVerifyNote || 'this build was not verified').slice(0, 250) });
+  }
   if (syntaxNote) em.addFields({ name: '⚠️ note', value: syntaxNote.trim() });
   // the protected script is private: only the requester sees it (like deobfuscate)
   guard.audit({ kind: 'job', action: 'obfuscate', user: interaction.user.id, guild: interaction.guildId, preset, bytes: r.output.length, vm: r.stats.vm });
@@ -1906,6 +1915,34 @@ async function networkProbe() {
   else if (/^401/.test(restProbe)) console.log('[bot] REST probe /gateway/bot -> 401 (token REJECTED by Discord — reset it in the Dev Portal)');
   else console.log('[bot] REST probe /gateway/bot -> ' + restProbe);
 }
+// Apply the brand icon as the bot avatar.
+//
+// OPT-IN: it only runs when BOT_SET_AVATAR=1 is set. Changing a bot's avatar
+// is visible to every server it is in, so it must never happen by surprise.
+// The icon itself is generated — `node bot/assets/make-icon.js` — so it is
+// reproducible and never drifts from the source.
+function applyBrandAvatar() {
+  if (String(process.env.BOT_SET_AVATAR || '').trim() !== '1') return;
+  try {
+    const fs = require('fs');
+    const p = require('path');
+    const iconPath = p.join(__dirname, 'assets', 'leviathan-icon.png');
+    if (!fs.existsSync(iconPath)) {
+      console.warn('[bot] BOT_SET_AVATAR=1 but the icon is missing (' + iconPath + ') — run: node bot/assets/make-icon.js');
+      return;
+    }
+    const buf = fs.readFileSync(iconPath);
+    Promise.resolve(client.user.setAvatar(buf)).then(() => {
+      console.log('[bot] brand avatar applied (' + buf.length + ' bytes)');
+    }).catch((e) => {
+      // never take the bot down over an avatar
+      console.warn('[bot] could not set the brand avatar:', String(e && e.message || e).slice(0, 140));
+    });
+  } catch (e) {
+    console.warn('[bot] brand avatar skipped:', String(e && e.message || e).slice(0, 140));
+  }
+}
+
 function doLogin() {
   loginAttempts++;
   bootState.attempts = loginAttempts;
@@ -1936,6 +1973,7 @@ function doLogin() {
     bootState.phase = 'online';
     bootState.error = null;
     console.log('[bot] login accepted, joining the gateway...');
+    applyBrandAvatar();
   }).catch((err) => {
     clearInterval(watchdog);
     bootState.phase = 'login-failed';

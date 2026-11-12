@@ -6,7 +6,11 @@ const { spawn } = require('child_process');
 const { makeWorkspace, writeIn, cleanup } = require('./workspace');
 const { killTree } = require('./killtree');
 
-const MAX_CHECK_BYTES = 8 * 1024 * 1024;
+// A build that is never checked is a build that is never verified. The old
+// 8 MB cap silently returned `null` ("no verdict") for huge outputs, which
+// read as "fine" to every caller. 32 MB covers the biggest real script on
+// the box (a 1.4 MB source expands to ~2.3 MB, a 4.6 MB source to ~8 MB).
+const MAX_CHECK_BYTES = 32 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 20000;
 
 let cachedBin = null;

@@ -95,7 +95,7 @@ loadstring tier automatically, so an unsupported construct can never break a scr
 |---|---|
 | locals, globals, tables, functions, closures, upvalues | closures share cells (Lua 5.4 per-iteration loop bindings included) |
 | `if` / `while` / `repeat` / numeric `for` / generic `for` / `break` | |
-| `goto` / `::label::` / `continue` | the label table is compiled into the image; a goto into a block that is not visible is rejected at build time |
+| `goto` / `::label::` / `continue` | the label table is compiled into the image; a goto into a block that is not visible is rejected at build time. `continue` re-evaluates the loop condition in a `while` (Luau semantics), jumps to the increment in a numeric `for` and to the condition in a `repeat` |
 | arithmetic, comparison, concat, length, `and`/`or` (short circuit) | metamethods `__index`, `__newindex`, `__call`, `__eq`, `__lt`, `__le`, `__concat`, `__len`, `__unm`, `__add`… and Luau's `__namecall` |
 | string→number coercion (`"10" + 1`), bitwise `& | ~ << >>`, `//` | |
 | multi-value returns, `select`, varargs, `...` forwarding | the last argument of a call expands to all results (Lua rule) |
@@ -176,12 +176,42 @@ There is **no visible guard** in the output. The old `if secret ~= x then while 
 | **Secret anchor** | one file-scope local (`local <name> = <value>`) | a random-looking local |
 | **Constant blending** (the "AST secret hook") | the secret is woven into the code's own numeric literals: `42` becomes `<secret> - <k>` (value preserved) — 2–3 literals per scope + 45–70 % of the rest on `strong`+ | arithmetic that looks like ordinary obfuscation |
 | **Pool index blending** | `D(1)` becomes `D(<salt> - <k>)` — the string pool is unusable without the secret | another subtraction |
-| **Pool checksum** | the decoder verifies a 16-bit sum of the decrypted blob; the expected value is blended with the secret (`(<base> - <secret>)`) | one comparison inside the cipher block |
+| **Pool checksum** | the decoder verifies a **32-bit** digest of the decrypted blob; the expected value is blended with the secret (`(<base> - <secret>)`) | one comparison inside the cipher block |
 | **Opcode-keyed cipher** | the cipher variant is not `0/1/2` any more — it is selected through a per-build key derived from the pool secret (`(secret%3)+1`) | no fixed variant signature |
 | **String splitting** | long strings are cut into 2–6 parts and re-joined at the call site — the pool never holds a long contiguous run | `D(a)..D(b)..D(c)` |
 | **Anti-hook** | inside the cipher block: `string.char` / `table.concat` / `bit32.bxor` identity + behavioural probes (`string.char(65)=="A"`, `table.concat({"a","b"})=="ab"`) + a `debug.sethook` probe | buried in the decrypt loop |
 | **Strict hook probes** (opt-in, `strictHooks`) | additionally checks `debug.getinfo(<native>).source ~= "=[C]"` — catches a *read-only* logger wrapper around `string.char` / `loadstring`. Needs an environment that exposes `debug.getinfo`; where it is missing the probe is skipped (no false positives) | one `getinfo` call |
-| **Randomized traps** | the failure mode is picked per build (`error(<secret>)`, `while true do end`, or a silent `return`) | no fixed trap signature |
+| **Randomized traps** | the failure mode is picked per build — **bounded** by default (`error(<secret>)`, `error(<secret>, 0)`), optionally a hang (`trapStyle: 'hang'`) | no fixed trap signature |
+
+### The trap model (Phase 3 remediation)
+
+Three rules now govern every trap:
+
+1. **A trap is bounded.** The default family raises a deterministic error. The
+   hang shapes survive behind an explicit opt-in (`trapStyle: 'hang'`), because
+   a hung client that burns a core is indistinguishable from a VM bug and
+   cannot be diagnosed.
+2. **A trap is never `return`.** The guards live inside helper functions
+   (`PRECHECK` / `POSTCHECK` / `loadimage`), so a `return` trap only ended the
+   *checker* — the protected script carried on after a detected tamper. That
+   was a silent no-op, and it was **verified**: a build with a deliberately
+   broken native capture printed its output and carried on.
+3. **Detection and control flow are separate.** The checks now *return a
+   status* (`true` = clean, `false` = detected); the trap is applied by the
+   caller, where it cannot be swallowed:
+
+```lua
+local function PRECHECK()
+  if C_STRING.char ~= C_CHAR then return false end
+  ...
+  return true
+end
+...
+if not PRECHECK() then <trap> end
+```
+
+The same shape applies to the image checksum: `loadimage()` returns `nil` for a
+bad image and the caller traps.
 
 Consequences:
 - **Strip the secret line** → every blended constant is wrong → the script computes garbage (no guard to remove, nothing to patch back).
@@ -189,6 +219,34 @@ Consequences:
 - **Patch pool bytes** → the runtime checksum mismatches → the trap fires.
 - **Hook the natives** → the identity check fires at load time; a Lua-level wrapper is caught by the source probe even when it lies about nothing.
 - A deobfuscator can still *read* the file (it has the secret) — but it cannot strip the protection without breaking the script.
+
+### The diagnostic model (Phase 6)
+
+Security events are **classified**, not free text, and they never carry
+protected data:
+
+| Category | Meaning |
+|---|---|
+| `environment` | the execution environment was inspected or rejected |
+| `integrity` | protected data did not match its metadata |
+| `tamper` | the protected build was modified |
+| `dump` | an extraction attempt was detected |
+| `logger` | unauthorised observation was detected |
+| `trap` | a trap was activated |
+| `vm` | the VM failed to execute |
+| `ast` | an AST transformation failed |
+| `serializer` / `decoder` / `parser` | the build pipeline failed |
+| `tier` | the build fell back to a weaker tier |
+
+`stats.events` carries `{ category, code, detail }`; the detail is sanitised
+(string literals are redacted, the length is capped) and **no event ever
+contains source text, payload bytes or the secret anchor's value**. The parser
+used to embed a 100-character window of the source in its error message — that
+message reached the web API and the CLI through `stats.warnings`. It no longer
+does: the parser reports the position, never the text.
+
+Logging is separate from enforcement — an event describes something that
+happened; the protection layers keep their own silent path.
 
 ## Output format (no fingerprints)
 
@@ -338,12 +396,100 @@ Verified: 4 KB → 352 KB scripts, 40 → 250 top-level locals, all presets, all
 | Local/register pressure | 40 → **250** top-level locals, all presets, all MATCH (the protection scales itself down instead of breaking the script) |
 | **Build speed (120 KB script)** | bytecode tier **~220 ms** · fast ~300 ms · strong ~295 ms · extreme ~265 ms · balanced ~440 ms |
 | **Output size (120 KB script)** | bytecode tier **332 KB (×2.8)** · program VM 272 KB (×2.3) · fast 174 KB (×1.45) |
-| Runtime overhead | transform tiers avg **1.02–1.17×** · bytecode VM (`maximum`) avg **1.91×**, median 1.62× (loop-heavy script: 1.28× — the dispatch chain is ordered by opcode frequency) |
+| Runtime overhead | transform tiers avg **1.02–1.17×** · bytecode VM (`maximum`) is an **interpreter**: measured **~50×–280×** on tight numeric loops (see the table below). It is *not* 1.9× — the earlier figure was measured over scripts dominated by process startup and was wrong by two orders of magnitude. A loop of 5 M iterations costs ~50 ms natively and **~5.1 s** in the VM. |
+
+### Bytecode-VM execution cost (measured, 3 runs, median)
+
+The VM is an interpreter written in Luau: every VM instruction costs roughly one
+hundred native instructions (fetch four words, dispatch, touch the stack). The
+numbers below are the honest cost of that design, measured with `os.clock()`
+inside the script so the process spawn is excluded.
+
+| Workload | native | bytecode VM | ratio |
+|---|---:|---:|---:|
+| numeric loop, 5 M iterations | ~50 ms | ~5100 ms | ~95–122× |
+| 1 M function calls | ~40 ms | ~4070 ms | ~98–121× |
+| 1 M iterations with locals | ~12 ms | ~3200 ms | ~254–278× |
+| 200 k table writes | ~7 ms | ~480 ms | ~52–69× |
+| 100 k string concatenations | ~2.0 s | ~2.7 s | **1.4×** |
+
+The spread between runs is up to ~20 % on a loaded machine; the figures are the
+conservative end of the observed range. `node cli-obfuscate.js --vmbench`
+reproduces them (median of 3, timing taken inside the script).
+
+I/O-bound and string-bound code barely notices the VM (the native operation
+dominates). Tight numeric loops pay the full interpreter cost. **If a script
+has a per-frame hot loop, the bytecode tier is not a drop-in replacement** —
+use `strong`/`extreme` (the program-VM tier) for those, or accept the frame
+rate.
+
+What the optimisation work changed (identical methodology, before → after):
+
+| Change | Loop 5 M | Table 200 k | Locals 1 M | Calls 1 M |
+|---|---:|---:|---:|---:|
+| baseline | 11 481 ms | 853 ms | 4918 ms | 5099 ms |
+| dispatch chain reordered by opcode frequency | 6730 ms | — | — | — |
+| redundant `ADJUST` removed from single-value assignments | 6171 ms | 477 ms | 3757 ms | 5061 ms |
+| per-call / per-frame table allocations removed | ~10 % | — | — | ~10 % |
+| **lazy operand fetch** (read only the operands a branch uses) | **~5100 ms** | ~480 ms | **~3200 ms** | **~4070 ms** |
+| **total** | **−56 %** | **−44 %** | **−35 %** | **−20 %** |
+
+The dispatch chain was the first dominant cost: the numeric-for control opcodes
+sat at positions 50 and 51 of a 63-branch linear chain, so **every loop
+iteration paid ~100 integer comparisons for its own control flow**. The chain is
+now ordered by dynamic frequency (the hottest opcode is the first comparison).
+The branch ORDER is a template property — the per-build opcode permutation only
+rewrites the comparison values — so the hot opcodes stay at the front in every
+build.
+
+The second dominant cost was the **instruction fetch**: every instruction read
+four words (`op, A, B, C`) although most opcodes use one or none. A
+micro-benchmark measured the four-word fetch at **81 ns per instruction**
+against 18 ns for a single word. The operands are now read lazily — each
+branch fetches only what it uses (`A = code[pc-3]`), which cut another ~19 %.
+
+What remains is inherent to a table-based stack VM written in Luau: the operand
+stack and the local slots are Lua tables, so every push, pop and local access
+is a table operation. Removing that would need a register VM — a different
+compiler, not an optimisation.
 | Acceptance (our own deobf vs our own obf) | **81/81 VM builds neutralised** — the deobfuscated script does not run (27 of them are bytecode-VM builds) |
 | Round-trip on the transform tier | **27/27** recovered code produces identical output |
+| **Differential regression suite** | **25/25** — original vs obfuscated, comparing stdout **and** exit code: the V1–V6 semantic fixes, the Luau-only syntax, and "a clean run must not trip a trap" |
+| **AST hook unit tests** | **7/7** — registration, lifecycle, node targeting, ordering, error isolation, AST validity, no source in diagnostics |
 | Red team (22 engines vs a build) | **0/11 generic engines** recover any string; the dedicated engine recovers the transform tier only |
 | Live client (place 10449761463, real 118 KB script) | obfuscated build: **no startup errors, no console problems**, one printed line — **byte-identical** to the original's; tampered build (wrapped `tonumber`): dies at the pre-flight check, prints nothing |
 | Reproducibility | same `--seed` → byte-identical output (every random draw comes from the seeded stream — the string splitter included) |
+
+## The integrity model
+
+Two different things, deliberately kept apart:
+
+| | Anti-tamper | Integrity verification |
+|---|---|---|
+| **Question** | was the protected payload modified? | does the artifact still match the metadata it carries? |
+| **Where** | the runtime digest inside the build (`core/obfuscate/checksum.js`) — a **32-bit** integrity digest over the decrypted image, blended with the secret anchor | `core/obfuscate/digest.js` → `verifyIntegrity(output)` |
+| **Always present?** | yes, in every shipped build | only when `integrityHeader: true` (off in every preset — a comment line is a fingerprint) |
+| **Strength** | detects corruption and naive patching. **Not** a cryptographic MAC: an attacker who has the key and the anchor can recompute it | FNV-1a-32 over the body |
+
+The digest is generated for the JS side **and** for the Lua side from one
+source (`luaChecksum()`), so the two can never drift — and the build proves
+the agreement at runtime: if they disagreed, every build would die at the
+guard.
+
+`verifyIntegrity()` now reports the truth instead of always failing:
+
+| Input | Result |
+|---|---|
+| no integrity header | `{ ok: null, mode: 'none' }` — **not applicable**, not "failed" |
+| valid header, matching body | `{ ok: true, mode: 'header' }` |
+| valid header, modified body | `{ ok: false, mode: 'header' }` |
+| **malformed** header | `{ ok: false, mode: 'malformed' }` — broken metadata must not read as absent |
+| truncated output | `{ ok: false, mode: 'header' }` |
+
+(The previous implementation returned `{ ok: false, error: 'no integrity
+header' }` for **every** shipped build, because the header is opt-in and off
+everywhere. A verifier that always reports failure is worse than none: it
+looks like a broken product.)
 
 ## Known limits
 
@@ -351,5 +497,46 @@ Verified: 4 KB → 352 KB scripts, 40 → 250 top-level locals, all presets, all
 - The string cipher is byte-wise with a UTF-8 rebuild path (Luau `utf8.char`).
 - `bit32` is required at runtime (standard on Roblox/Luau).
 - The wrapper/flatten layers are recoverable by the dedicated engine — by design that is the cat-and-mouse game.
-- The bytecode VM runs the program in a pure-Lua interpreter: ~1.9× the native runtime on average, and it cannot `yield` across the interpreter boundary in every case. `extreme` (program VM) stays ~1.1× when speed matters more than the extra anti-dump layer.
+- The bytecode VM runs the program in a pure-Lua interpreter: it costs **68×–323×** the native runtime on tight numeric loops (measured — see the execution-cost table above), and it cannot `yield` across the interpreter boundary in every case. `extreme` (program VM) stays ~1.1× when speed matters more than the extra anti-dump layer.
 - The bytecode VM needs `getfenv` (or an executor that provides it) to resolve globals without revealing their names. Without it the VM falls back to per-name accessors — the *names* of the globals become visible in the file (the logic stays hidden).
+
+## The AST stage — hooks, passes and visitors
+
+The AST stage used to be four hardcoded calls in one function. That is not a
+hook system: there was no registration point, no lifecycle, no node targeting
+and — worst of all — **no error isolation**. One throwing pass aborted the
+whole stage and the build silently fell back to the *unprotected* source.
+
+The stage now runs a **registry**:
+
+```js
+registerHook({
+  name: 'blend-secret',
+  stage: 'blend',                  // the lifecycle phase
+  nodeTypes: ['NumericLiteral'],   // what it wants to see (optional)
+  apply(node, ctx) { /* returns a replacement node, or undefined */ },
+});
+```
+
+| Property | How it is guaranteed |
+|---|---|
+| **Registration** | `registerHook` / `clearHooks` / `listHooks` in `core/obfuscate/astpass.js` |
+| **Lifecycle** | three stages — `fold → cleanup → blend` — run in that fixed order; within a stage, hooks run in registration order |
+| **Node targeting** | a hook that declares `nodeTypes` is only called for those nodes |
+| **Context** | `apply(node, ctx)` gets the options, the RNG, the secret context and the stats object |
+| **Error isolation** | a hook that throws is skipped, counted (`stats.hookFailures`) and recorded as an `ast` event — **the other hooks still run** |
+| **AST validity** | the stage ends with a generated source that is syntax-checked |
+
+The four original passes (`fold-constants`, `remove-dead-code`,
+`simplify-expressions`, `blend-secret`) are now ordinary hooks — the
+behaviour is unchanged, but they are ordered, isolated and diagnosable.
+
+The terms stay apart, and the file says so: an **AST visitor** walks
+(`mapAst`), an **AST pass** transforms a whole tree, an **AST hook** is a
+registered and isolated unit of work, a **runtime hook** runs during
+execution (`debug.sethook`), a **metamethod hook** is Luau's own
+`__index`/`__call`/`__namecall` language feature, and a **security mechanism**
+enforces something.
+
+`node cli-obfuscate.js --hooks` runs the registry's unit tests (7/7).
+

@@ -2,7 +2,10 @@
 
 const KEYWORDS = new Set(['and', 'break', 'do', 'else', 'elseif', 'end', 'false', 'for', 'function', 'goto', 'if', 'in', 'local', 'nil', 'not', 'or', 'repeat', 'return', 'then', 'true', 'until', 'while', 'continue']);
 
-const PUNCT = ['+=', '-=', '*=', '/=', '%=', '..=', '^=', '<<', '>>', '//', '==', '~=', '<=', '>=', '::', '...', '..', '+', '-', '*', '/', '%', '^', '#', '=', '<', '>', '(', ')', '{', '}', '[', ']', ';', ':', ',', '.', '&', '|', '~'];
+// The order matters: the tokenizer takes the FIRST match, so every compound
+// operator must come before the operator it starts with (`//=` before `//`,
+// `..=` before `..`, `>>=` before `>>`).
+const PUNCT = ['+=', '-=', '*=', '/=', '//=', '%=', '..=', '^=', '<<=', '>>=', '<<', '>>', '//', '==', '~=', '<=', '>=', '::', '...', '..', '+', '-', '*', '/', '%', '^', '#', '=', '<', '>', '(', ')', '{', '}', '[', ']', ';', ':', ',', '.', '&', '|', '~', '?'];
 
 function isDigit(c) {
   return c >= '0' && c <= '9';
@@ -95,7 +98,7 @@ function tokenize(src) {
         raw += ch;
         j++;
       }
-      if (bad || j > n) throw parseError('unterminated string ...context: ' + JSON.stringify(src.slice(Math.max(0, i - 60), i + 60).replace(/\n/g, '\\n')), line);
+      if (bad || j > n) throw parseError('unterminated string', line);
       tokens.push({ type: 'string', value, raw, line });
       i = j;
       continue;
@@ -122,8 +125,7 @@ function tokenize(src) {
       }
     }
     if (!matched) {
-      const ctx = src.slice(Math.max(0, i - 60), i + 40).replace(/\n/g, '\\n');
-      throw parseError('unexpected character ' + JSON.stringify(c) + ' ...context: ' + JSON.stringify(ctx), line);
+      throw parseError('unexpected character ' + JSON.stringify(c), line);
     }
     tokens.push({ type: 'punct', value: matched, line });
     i += matched.length;
@@ -236,8 +238,7 @@ function parseChunk(src) {
   function expect(type, value) {
     const t = tokens[pos];
     if (t.type !== type || (value !== undefined && t.value !== value)) {
-      const ctx = tokens.slice(Math.max(0, pos - 8), pos + 6).map((x) => x.value).join(' ');
-      throw parseError('expected ' + (value || type) + ' but got ' + t.value + ' ...context: ' + JSON.stringify(ctx), t.line);
+      throw parseError('expected ' + (value || type) + ' but got ' + t.value, t.line);
     }
     pos++;
     return t;
@@ -280,6 +281,32 @@ function parseChunk(src) {
       const label = expect('name').value;
       expect('punct', '::');
       return { type: 'LabelStatement', label };
+    }
+    // Luau type alias: `type Name<T> = SomeType`. The whole declaration is
+    // compile-time only, so it is consumed and dropped.
+    //
+    // `type` is NOT a keyword in Lua — it is only a type alias when a name
+    // follows it. `type = 5` (assigning a global) stays an assignment.
+    if (t.type === 'name' && t.value === 'type') {
+      const t1 = tokens[pos + 1];
+      const t2 = tokens[pos + 2];
+      if (t1 && t1.type === 'name' && t2 && t2.type === 'punct' && (t2.value === '=' || t2.value === '<')) {
+        next();
+        next();
+        if (acceptPunct('<')) skipTypeAngles();
+        expect('punct', '=');
+        skipType();
+        return null;
+      }
+    }
+    // Luau `export` modifier: `export type X = Y`, `export function f()`.
+    // A bare `export` (a global named export) stays an expression.
+    if (t.type === 'name' && t.value === 'export') {
+      const t1 = tokens[pos + 1];
+      if (t1 && ((t1.type === 'name' && t1.value === 'type') || (t1.type === 'keyword' && t1.value === 'function'))) {
+        next();
+        return parseStatement();
+      }
     }
     if (t.type === 'keyword') {
       switch (t.value) {
@@ -327,6 +354,85 @@ function parseChunk(src) {
     return parseExpressionStatement();
   }
 
+  // ------------------------------------------------------------- Luau types
+  //
+  // Type annotations are compile-time only: Luau erases them before the code
+  // runs, so the obfuscator parses them and DISCARDS them. The scanner is
+  // deliberately conservative — a type ends at the first token that cannot
+  // continue it, so a function body that starts with an identifier is never
+  // swallowed by the return-type annotation.
+  const TYPE_CALL_NAMES = new Set(['typeof', 'rawtypeof', 'keyof', 'rawkeyof', 'index']);
+
+  // consumes a balanced bracket group; the opening bracket is already eaten
+  function skipTypeGroup() {
+    let depth = 1;
+    while (depth > 0) {
+      const t = peek();
+      if (t.type === 'eof') throw parseError('unterminated type annotation', t.line);
+      next();
+      if (t.type !== 'punct') continue;
+      if (t.value === '(' || t.value === '{' || t.value === '[') depth++;
+      else if (t.value === ')' || t.value === '}' || t.value === ']') depth--;
+    }
+  }
+
+  // consumes `<...>`; the `<` is already eaten. `>>` is ONE token but closes
+  // TWO levels (`Foo<Bar<Baz>>`), so it decrements by two.
+  function skipTypeAngles() {
+    let depth = 1;
+    while (depth > 0) {
+      const t = peek();
+      if (t.type === 'eof') throw parseError('unterminated type argument list', t.line);
+      next();
+      if (t.type !== 'punct') continue;
+      if (t.value === '<') depth++;
+      else if (t.value === '>') depth--;
+      else if (t.value === '>>') depth -= 2;
+    }
+  }
+
+  function skipTypePrimary() {
+    const t = peek();
+    if (t.type === 'punct' && (t.value === '(' || t.value === '{')) {
+      next();
+      skipTypeGroup();
+      return;
+    }
+    if (t.type === 'punct' && t.value === '...') {
+      next();
+      return;
+    }
+    if (t.type === 'name' || t.type === 'keyword' || t.type === 'string' || t.type === 'number') {
+      next();
+      // `typeof(x)`, `keyof<T>` and friends take an argument list
+      if (t.type === 'name' && TYPE_CALL_NAMES.has(t.value)) {
+        const p = peek();
+        if (p.type === 'punct' && p.value === '(') {
+          next();
+          skipTypeGroup();
+        }
+      }
+      return;
+    }
+    throw parseError('unexpected token ' + t.value + ' in type annotation', t.line);
+  }
+
+  function skipType() {
+    skipTypePrimary();
+    for (;;) {
+      const t = peek();
+      if (t.type === 'punct' && t.value === '?') { next(); continue; }
+      if (t.type === 'punct' && t.value === '[') { next(); skipTypeGroup(); continue; }
+      if (t.type === 'punct' && t.value === '<') { next(); skipTypeAngles(); continue; }
+      if (t.type === 'punct' && (t.value === '|' || t.value === '&')) { next(); skipTypePrimary(); continue; }
+      if (t.type === 'punct' && t.value === '-') {
+        const p = tokens[pos + 1];
+        if (p && p.type === 'punct' && p.value === '>') { next(); next(); skipTypePrimary(); continue; }
+      }
+      break;
+    }
+  }
+
   function expectKeywordEnd() {
     expect('keyword', 'end');
   }
@@ -338,8 +444,13 @@ function parseChunk(src) {
       const fn = parseFunctionBody([name], false);
       return { type: 'LocalFunctionDeclaration', identifier: name, ...fn };
     }
-    const names = [expect('name').value];
-    while (acceptPunct(',')) names.push(expect('name').value);
+    const names = [];
+    while (true) {
+      names.push(expect('name').value);
+      // Luau type annotation: `local x: number = 1`
+      if (acceptPunct(':')) skipType();
+      if (!acceptPunct(',')) break;
+    }
     const init = [];
     if (acceptPunct('=')) init.push(...parseExpressionList());
     return { type: 'LocalStatement', names, init };
@@ -420,6 +531,11 @@ function parseChunk(src) {
   }
 
   function parseFunctionBody(namePath, isMethod) {
+    // Luau generic parameter list: `function f<T, U>(...)`
+    if (peek().type === 'punct' && peek().value === '<') {
+      next();
+      skipTypeAngles();
+    }
     expect('punct', '(');
     const params = isMethod ? ['self'] : [];
     let isVararg = false;
@@ -428,6 +544,8 @@ function parseChunk(src) {
         const t = peek();
         if (t.type === 'name') {
           params.push(next().value);
+          // Luau parameter type annotation: `function f(x: number)`
+          if (acceptPunct(':')) skipType();
         } else if (t.type === 'punct' && t.value === '...') {
           next();
           isVararg = true;
@@ -440,6 +558,8 @@ function parseChunk(src) {
         expect('punct', ',');
       }
     }
+    // Luau return type annotation: `function f(): boolean`
+    if (acceptPunct(':')) skipType();
     const body = parseBlock(['end']);
     expectKeywordEnd();
     return { params, isVararg, body };
@@ -460,7 +580,7 @@ function parseChunk(src) {
       while (acceptPunct(',')) targets.push(parseSuffixed());
       t = peek();
     }
-    if (t.type === 'punct' && ['=', '+=', '-=', '*=', '/=', '%=', '..=', '^='].includes(t.value)) {
+    if (t.type === 'punct' && ['=', '+=', '-=', '*=', '/=', '//=', '%=', '..=', '^=', '<<=', '>>='].includes(t.value)) {
       const compound = t.value === '=' ? null : t.value.slice(0, -1);
       next();
       if (!targets) targets = [first];
@@ -470,7 +590,7 @@ function parseChunk(src) {
     if (!targets && (first.type === 'CallExpression' || first.type === 'TableCallExpression' || first.type === 'StringCallExpression')) {
       return { type: 'ExpressionStatement', expression: first };
     }
-    throw parseError('unexpected expression as statement (' + first.type + ') ...context: ' + JSON.stringify(tokens.slice(Math.max(0, pos - 8), pos + 6).map((t2) => t2.value).join(' ')), t.line);
+    throw parseError('unexpected expression as statement (' + first.type + ')', t.line);
   }
 
   function parsePrimary() {
@@ -485,7 +605,22 @@ function parseChunk(src) {
       expect('punct', ')');
       return { type: 'ParenExpression', expression: inner };
     }
+    // Luau if-expression: `local x = if cond then a else b`
+    if (t.type === 'keyword' && t.value === 'if') {
+      return parseIfExpression();
+    }
     return parseLiteral();
+  }
+
+  function parseIfExpression() {
+    expect('keyword', 'if');
+    const condition = parseExpression();
+    expect('keyword', 'then');
+    const consequent = parseExpression();
+    // the `else` branch is optional in Luau — it defaults to nil
+    let alternate = null;
+    if (acceptKeyword('else')) alternate = parseExpression();
+    return { type: 'IfExpression', condition, consequent, alternate };
   }
 
   function parseLiteral() {
@@ -520,8 +655,7 @@ function parseChunk(src) {
         return { type: 'FunctionExpression', ...fn };
       }
     }
-    const ctx = tokens.slice(Math.max(0, pos - 8), pos + 6).map((x) => x.value).join(' ');
-    throw parseError('unexpected token ' + t.value + ' ...context: ' + JSON.stringify(ctx), t.line);
+    throw parseError('unexpected token ' + t.value, t.line);
   }
 
   function parseTableConstructor() {
@@ -575,15 +709,47 @@ function parseChunk(src) {
       if (t.type === 'punct' && t.value === ':') {
         next();
         const name = expect('name').value;
-        base = parseCallArgs({ type: 'MemberExpression', indexer: ':', identifier: name, base });
+        // `a:b(args)` is `a.b(a, args)`: the receiver is the first argument.
+        //
+        // The method form keeps its own node type (the compiler has a
+        // dedicated CALL_METHOD opcode for it), but the parenthesis-free
+        // forms (`a:b"str"`, `a:b{}`) must produce the SAME node as the
+        // parenthesised one. They used to produce a StringCallExpression
+        // whose base was a `:` member expression — a method expression used
+        // as a VALUE, which the compiler rejects.
+        const method = { type: 'MemberExpression', indexer: ':', identifier: name, base };
+        const args = parseCallArgs(method);
+        if (args.type === 'CallExpression') {
+          base = args;
+        } else {
+          // the parenthesis-free form: rebuild it as a method call
+          base = {
+            type: 'CallExpression',
+            base: method,
+            arguments: args.argument ? [args.argument] : (args.arguments || []),
+            methodCall: true,
+          };
+        }
         continue;
       }
-      if (t.type === 'punct' && (t.value === '(' || t.value === "'" || t.value === '{')) {
+      // A call without parentheses: `f"literal"`, `f{...}`, `f(...)`.
+      //
+      // The string form was DEAD CODE until now: parseCallArgs handled a
+      // `string` token, but this branch only ever fired for a `punct` token,
+      // and a string literal is tokenised as `string`. So `error"boom"` — a
+      // perfectly legal Lua call — was parsed as a bare identifier followed by
+      // a string, and the statement was rejected. Real scripts use it
+      // constantly (`error"..."`, `assert"..."`, `print"..."`).
+      if ((t.type === 'punct' && (t.value === '(' || t.value === "'" || t.value === '{'))
+        || t.type === 'string') {
         base = parseCallArgs(base);
         continue;
       }
       break;
     }
+    // Luau type cast: `expr :: SomeType`. The cast is compile-time only, so
+    // the expression is returned unchanged.
+    while (acceptPunct('::')) skipType();
     return base;
   }
 
@@ -605,6 +771,11 @@ function parseChunk(src) {
       next();
       return { type: 'StringCallExpression', base, argument: { type: 'StringLiteral', value: t.value, raw: t.raw } };
     }
+    // NOTE: Luau accepts only the STRING and TABLE forms of a
+    // parenthesis-free call. `f var` and `f 42` are NOT calls there — the
+    // compiler rejects them with "Incomplete statement: expected assignment
+    // or a function call". This was verified against the vendored Luau
+    // compiler, so the parser refuses them the same way.
     throw parseError('expected call arguments', t.line);
   }
 

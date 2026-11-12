@@ -6,6 +6,7 @@
 // + file integrity digest (digest.js). All passes are best-effort with fallback.
 
 const lexer = require('./lexer');
+const parser = require('../lua-parser');
 const transforms = require('./transforms');
 const { createRng } = require('./rng');
 const { generateHeaderComment } = require('./brand');
@@ -13,9 +14,11 @@ const { resolvePreset } = require('./presets');
 const { vmPlan } = require('./vm');
 const protections = require('./protections');
 const astpass = require('./astpass');
+const sourcediag = require('./sourcediag');
 const digest = require('./digest');
 const stringvm = require('./stringvm');
 const traps = require('./traps');
+const events = require('./events');
 const vmbuild = require('./vm/build');
 
 function validateSource(source) {
@@ -104,13 +107,18 @@ function obfuscate(source, rawOpts = {}) {
     strictHooks: rawOpts.strictHooks !== undefined ? rawOpts.strictHooks : undefined,
     vmHarden: rawOpts.vmHarden !== undefined ? rawOpts.vmHarden : undefined,
     vmForceFallbackEnv: rawOpts.vmForceFallbackEnv !== undefined ? rawOpts.vmForceFallbackEnv : undefined,
+    trapStyle: rawOpts.trapStyle !== undefined ? rawOpts.trapStyle : undefined,
     brandHeader: rawOpts.brandHeader !== undefined ? rawOpts.brandHeader : undefined,
   });
 
   const seed = rawOpts.seed === undefined || rawOpts.seed === null ? null : Number(rawOpts.seed);
   const t0 = Date.now();
   const rng = createRng(seed);
-  const stats = { preset: opts.label, seed, vmLevel: opts.vmLevel, renamed: 0, folded: 0, warnings: [], protections: { level: opts.protectionLevel || 0, tamper: !!opts.antiTamper, hook: !!opts.antiHook, debug: !!opts.antiDebug, astSecret: !!opts.astSecretHook } };
+  const stats = { preset: opts.label, seed, vmLevel: opts.vmLevel, renamed: 0, folded: 0, warnings: [], events: [], protections: { level: opts.protectionLevel || 0, tamper: !!opts.antiTamper, hook: !!opts.antiHook, debug: !!opts.antiDebug, astSecret: !!opts.astSecretHook } };
+  // The diagnostic collector. Events are classified and sanitised — they never
+  // carry source text, payload bytes or the secret anchor's value.
+  const collector = events.createCollector(64);
+  stats.events = collector.events;
 
   // Protection context must exist before the AST blending references it.
   const ctx = protections.createContext(rng);
@@ -119,14 +127,14 @@ function obfuscate(source, rawOpts = {}) {
     ctx.cacheChar, ctx.cacheConcat, ctx.cacheByte, ctx.cacheXor, ctx.cacheBand, ctx.cacheType,
   ]);
   try {
-    return obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0);
+    return obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0, collector);
   } finally {
     // the reserved-name set is per build — never leak it into the next build
     transforms.restoreReservedNames(previousReserved);
   }
 }
 
-function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
+function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0, collector) {
   const marks = [];
   let lastMark = Date.now();
   const mark = (label) => {
@@ -206,8 +214,38 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
       stats.protections.secret = ctx.secretName;
       stats.vmHardened = !!opts.vmHarden;
     } else {
-      stats.warnings.push('bytecode vm: ' + String((built && built.error) || 'unknown error').slice(0, 160) + ' — fell back to the transform tier');
+      // The wording must match what actually happens: the fallback is the
+      // PROGRAM VM (a loadstring-based interpreter), not the transform tier.
+      // Saying "transform" here would understate what the user gets.
+      stats.warnings.push('bytecode vm: ' + String((built && built.error) || 'unknown error').slice(0, 160) + ' — fell back to the program-vm tier (no bytecode: the source could not be parsed)');
       stats.vm = 'program-vm';
+      // The tier downgrade is an EVENT, not just a warning: the strongest
+      // protection was not applied and the caller must be able to see it.
+      collector.add(events.CATEGORY.TIER, 'bytecode-fallback', built && built.error);
+      collector.add(events.CATEGORY.PARSER, 'source-unreadable', built && built.error);
+      // A parser error is only actionable if it says WHAT is wrong. The
+      // common real-world shape is an identifier split across a line break —
+      // the diagnostic names it and offers the repair.
+      //
+      // The ORIGINAL source is parsed here, not the transformed one: by this
+      // point the code has been minified onto a single line and the line
+      // numbers no longer refer to the user's file.
+      let diag = null;
+      try {
+        const probe = parser.parse(source);
+        void probe;
+      } catch (e) {
+        diag = sourcediag.diagnose(source, { line: e && e.line, message: e && e.message });
+      }
+      if (diag) {
+        stats.sourceDiagnostic = {
+          findings: diag.findings.map((f) => ({ kind: f.kind, line: f.line, joined: f.joined, tail: f.tail, head: f.head })),
+          repairable: diag.repairable,
+          message: diag.message,
+        };
+        collector.add(events.CATEGORY.PARSER, 'source-diagnosable', diag.message);
+        stats.warnings.push('source diagnostic: ' + diag.message);
+      }
     }
   }
 
@@ -224,15 +262,17 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
 
   // 2. AST pass (secret blending + constant folding + dead code) — ONE parse for all
   if (opts.ast || opts.astSecretHook) {
-    const r = astpass.astTransform(code, rng, { ...opts, blendPerScope: opts.blendPerScope || 1, blendExtraRate: opts.blendExtraRate }, (opts.astSecretHook ? ctx : null));
+    const r = astpass.astTransform(code, rng, { ...opts, blendPerScope: opts.blendPerScope || 1, blendExtraRate: opts.blendExtraRate }, (opts.astSecretHook ? ctx : null), collector);
     if (r.stats.ok && (r.stats.blended > 0 || r.stats.folded > 0 || r.stats.removed > 0)) {
       code = r.code;
       stats.blended = r.stats.blended || 0;
       stats.blendScopes = r.stats.blendScopes || 0;
       stats.folded = r.stats.folded || 0;
       stats.deadRemoved = r.stats.removed || 0;
+      stats.astHooks = r.stats.hooks;
     } else if (r.stats.note) {
       stats.warnings.push(r.stats.note);
+      collector.add(events.CATEGORY.AST, 'pass-skipped', r.stats.note);
     }
   } else if (opts.constantFolding) {
     // no AST pass requested -> fold on its own (rare path)
@@ -419,15 +459,22 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0) {
       code = parts.join('\n');
     }
   }
-  // comments check is advisory (armor adds --!strict etc. which are allowed)
-  // We skip hard fail here because minified decoder bodies can contain
-  // string literals with "--". Token-level check would be better; keep best-effort.
-  // (stripComments at step 1 already guarantees original comments are gone.)
+  // The comments check is a REAL gate, not advice: a comment line in the
+  // output is a fingerprint, and the project's contract is "no comment lines
+  // in the output". The check is token based, so a `--` inside a user string
+  // literal is not a comment and does not trip it.
+  if (!assertNoCommentsRemain(code)) {
+    return { ok: false, error: 'internal: the generated output carries comment lines — refusing to ship a fingerprinted build', stats };
+  }
 
   // 9. Perf stats (sync only; luau-ast sync check is done by callers)
   stats.durationMs = Date.now() - t0;
   stats.outputBytes = code.length;
   stats.timings = marks;
+  stats.eventSummary = collector.summary();
+  if (collector.dropped) {
+    stats.eventsDropped = collector.dropped;
+  }
   return { ok: true, output: code, stats, preset: opts.label, seed };
 }
 

@@ -73,11 +73,4 @@ function createRng(seed) {
   return rng;
 }
 
-function hashSeedFromText(text) {
-  let h = 2166136261 >>> 0;
-  const str = String(text || '');
-  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
-  return h;
-}
-
-module.exports = { createRng, hashSeedFromText };
+module.exports = { createRng };

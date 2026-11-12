@@ -13,12 +13,16 @@ function printUsage() {
   console.log('       node cli-obfuscate.js --bench --preset strong');
   console.log('       node cli-obfuscate.js --redteam <file.lua> [--preset strong]');
   console.log('       node cli-obfuscate.js --acceptance   (our own deobf must NOT rebuild a working script)');
+  console.log('       node cli-obfuscate.js --regression   (differential suite: original vs obfuscated, stdout + exit code)');
+  console.log('       node cli-obfuscate.js --leakgate     (the script\'s global vocabulary must not appear in the output)');
+  console.log('       node cli-obfuscate.js --hooks        (AST hook registry unit tests)');
+  console.log('       node cli-obfuscate.js --vmbench      (bytecode-VM execution cost, median of 3)');
   console.log('extra: --anti-hook 0|1 --anti-tamper 0|1 --anti-debug 0|1 --ast 0|1 --ast-hook 0|1 --protection 0|1|2 --bytecode 0|1');
   console.log('presets: ' + Object.keys(core.obfuscatePresets || {}).join(', '));
   console.log('tiers:   fast/balanced = transform · strong/extreme = program VM (loadstring) · maximum = bytecode VM (no source text at runtime)');
   console.log('example: node cli-obfuscate.js script.lua --preset strong -o script.obfuscated.lua');
 }
-const flags = { preset: 'strong', seed: null, out: null, selftest: false, verify: null, harness: false, bench: false, redteam: false, acceptance: false, presets: null, seeds: null, antiHook: undefined, antiTamper: undefined, antiDebug: undefined, ast: undefined, astHook: undefined, protection: undefined, bytecode: undefined };
+const flags = { preset: 'strong', seed: null, out: null, selftest: false, verify: null, harness: false, bench: false, redteam: false, acceptance: false, regression: false, leakgate: false, hooks: false, vmbench: false, presets: null, seeds: null, antiHook: undefined, antiTamper: undefined, antiDebug: undefined, ast: undefined, astHook: undefined, protection: undefined, bytecode: undefined };
 const positional = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -31,6 +35,10 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--bench') flags.bench = true;
   else if (a === '--redteam') flags.redteam = true;
   else if (a === '--acceptance') flags.acceptance = true;
+  else if (a === '--regression') flags.regression = true;
+  else if (a === '--leakgate') flags.leakgate = true;
+  else if (a === '--hooks') flags.hooks = true;
+  else if (a === '--vmbench') flags.vmbench = true;
   else if (a === '--presets') flags.presets = String(args[++i]).split(',').map((s) => s.trim()).filter(Boolean);
   else if (a === '--seeds') flags.seeds = String(args[++i]).split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !Number.isNaN(n));
   else if (a === '--anti-hook') flags.antiHook = args[++i] === '1';
@@ -53,6 +61,43 @@ async function main() {
     console.log('[verify] ' + p);
     console.log(JSON.stringify(v, null, 2));
     process.exit(v.ok ? 0 : 1);
+  }
+  if (flags.vmbench) {
+    console.log('[vmbench] bytecode-VM execution cost (median of 3, timing taken inside the script)…');
+    const rep = await core.runVmBench({ preset: flags.preset || 'maximum', seed: flags.seed === null ? 42 : flags.seed });
+    for (const r of rep.rows) {
+      if (!r.ok) { console.log(r.name.padEnd(13), 'BUILD FAIL', r.error); continue; }
+      console.log(r.name.padEnd(13), 'native=' + String(r.nativeMs).padStart(8) + 'ms',
+        'vm=' + String(r.vmMs).padStart(9) + 'ms', 'ratio=' + String(r.ratio).padStart(6) + 'x',
+        '| runs: ' + r.runs.join(', '));
+    }
+    process.exit(0);
+  }
+  if (flags.hooks) {
+    console.log('[hooks] AST hook registry unit tests…');
+    const rep = await core.runHookTests();
+    for (const r of rep.results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name, r.error || '');
+    console.log('[hooks] ' + rep.passed + '/' + rep.total + (rep.ok ? ' PASS' : ' FAIL'));
+    process.exit(rep.ok ? 0 : 1);
+  }
+  if (flags.regression) {
+    console.log('[regression] differential suite: original vs obfuscated (stdout + exit code)…');
+    const rep = await core.runRegression({ preset: flags.preset || 'maximum', seeds: flags.seeds || [42] });
+    console.log('[regression] ' + rep.passed + '/' + rep.total + (rep.ok ? ' PASS' : ' FAIL'));
+    for (const c of rep.cases.filter((x) => !x.ok)) console.log('FAIL', c.name, c.seed, '|', c.error);
+    process.exit(rep.ok ? 0 : 1);
+  }
+  if (flags.leakgate) {
+    console.log('[leakgate] the script\'s global vocabulary must not appear in the output…');
+    const rep = await core.runLeakGate({ preset: flags.preset || 'maximum', seeds: flags.seeds || [42] });
+    for (const c of rep.cases) console.log((c.ok ? 'PASS ' : 'FAIL ') + c.name.padEnd(28), c.error || ('globals=' + c.globals));
+    console.log('[leakgate] ' + rep.passed + '/' + rep.total + (rep.ok ? ' PASS' : ' FAIL'));
+    // the transform tiers do not encrypt: the rename pass is the only thing
+    // that can hide a local there
+    const tr = await core.runTransformRenameGate({ presets: ['fast', 'balanced'], seeds: flags.seeds || [42] });
+    for (const c of tr.cases.filter((x) => !x.ok)) console.log('FAIL rename', c.name, c.preset, c.seed, '|', c.error);
+    console.log('[leakgate] transform rename: ' + tr.passed + '/' + tr.total + (tr.ok ? ' PASS' : ' FAIL'));
+    process.exit(rep.ok && tr.ok ? 0 : 1);
   }
   if (flags.harness) {
     console.log('[harness] corpus x presets x seeds (syntax + luau run + stdout compare)…');

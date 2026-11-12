@@ -79,7 +79,15 @@ function buildVmChunk(source, rng, opts = {}) {
       opcodeCount: emitted.opcodeCount,
     };
   } catch (e) {
-    return { ok: false, error: String((e && e.message) || e).slice(0, 200), stack: String((e && e.stack) || '').split('\n').slice(0, 6).join('\n') };
+    return {
+      ok: false,
+      error: String((e && e.message) || e).slice(0, 200),
+      // the line number survives: the source diagnostic needs it to find the
+      // split identifier that caused the failure
+      errorLine: e && e.line ? e.line : null,
+      luaParse: !!(e && e.luaParse),
+      stack: String((e && e.stack) || '').split('\n').slice(0, 6).join('\n'),
+    };
   }
 }
 

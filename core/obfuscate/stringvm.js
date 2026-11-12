@@ -32,6 +32,9 @@ function newName(rng, forbidden) {
 }
 
 const traps = require('./traps');
+// The integrity digest (and its Lua mirror) — one implementation, shared with
+// the bytecode tier, so the two can never drift.
+const { checksumBytes, luaChecksum } = require('./checksum');
 
 const MULTIPLIERS = [17, 43, 69, 105, 131, 167, 193, 229];
 const ADDENDS = [7, 19, 47, 81, 119, 155, 191, 227];
@@ -197,10 +200,12 @@ function emitPool(pool, opts = {}) {
   //   * the blob checksum must match (patching pool bytes is detected)
   //   * the natives must be untouched (hook detection)
   // The expected checksum is blended with the secret, so removing the secret
-  // line breaks the comparison as well.
+  // line breaks the comparison as well. The digest itself is the shared
+  // 32-bit one (core/obfuscate/checksum.js) and the Lua mirror is generated
+  // from the same constants, so the two cannot drift.
   const expectExpr = secretName ? `(${base}-${secretName})` : String(base);
   const guard = [
-    `local sum=0 for j=1,#${Q} do sum=bit32.band(sum+${Q}[j],65535) end`,
+    luaChecksum(Q, 'bit32.band', 'bit32.bxor', 'bit32.rshift'),
     `if sum~=${expectExpr} then ${trap} end`,
   ];
   if (opts.antiHook) {
@@ -248,12 +253,9 @@ function hookProbes(opts, rng, secretName) {
   return probes.join(' ');
 }
 
-// runtime checksum over the decrypted blob: 16-bit sum (mirrors the Lua code exactly)
-function checksumBytes(bytes) {
-  let sum = 0;
-  for (const b of bytes) sum = (sum + (b & 0xff)) & 0xffff;
-  return sum;
-}
+// runtime checksum over the decrypted blob: the shared 32-bit digest
+// (core/obfuscate/checksum.js) — mirrors the Lua code exactly.
+
 
 // JS mirror of the decoder — used by the counter-engine (deobfuscator) to
 // statically recover strings from a Leviathan build.
@@ -361,7 +363,7 @@ function emitProgramLoader(blob, rng, opts = {}) {
   lines.push(`local ${Q}={}`);
   lines.push(`do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] local K1=${opKey} local K2=${opKey2} for j=1,#${P} do local b=${P}[j] local p if V==K1 then p=bit32.bxor(b,k) k=bit32.band(k*M+b+A,255) elseif V==K2 then p=bit32.band(b-k,255) k=bit32.band(k*M+p+A,255) else p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) end ${Q}[j]=p end end`);
   const guard = [
-    `local sum=0 for j=1,#${Q} do sum=bit32.band(sum+${Q}[j],65535) end`,
+    luaChecksum(Q, 'bit32.band', 'bit32.bxor', 'bit32.rshift'),
     `if sum~=${secretName ? `(${base}-${secretName})` : String(base)} then ${trap} end`,
   ];
   if (opts.antiHook) {

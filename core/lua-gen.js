@@ -199,6 +199,15 @@ function generateExpr(node, parentPrec, ind) {
       const str = node.operator === '-' || node.operator === '#' || node.operator === '~' ? node.operator + operand : node.operator + ' ' + operand;
       return parentPrec > PREC.unary ? '(' + str + ')' : str;
     }
+    case 'IfExpression': {
+      // Luau if-expression. It is always parenthesised: the expression has a
+      // very low precedence and a bare `if` would swallow the call it is
+      // passed to (`f(if c then a else b)` reads as a call on the branch).
+      const s = 'if ' + generateExpr(node.condition, 0, level) +
+        ' then ' + generateExpr(node.consequent, 0, level) +
+        (node.alternate ? ' else ' + generateExpr(node.alternate, 0, level) : '');
+      return '(' + s + ')';
+    }
     default:
       return 'nil';
   }

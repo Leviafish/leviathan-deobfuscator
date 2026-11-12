@@ -9,8 +9,9 @@
 
 const { OP, OP_NAMES, permute } = require('./opcodes');
 const { RUNTIME_LUA } = require('./runtime');
-const { encryptBytes } = require('../stringvm');
-const { checksumBytes } = require('./digest-util');
+const { encryptBytes, decryptBytes } = require('../stringvm');
+const { checksumBytes, toUnsigned32, luaChecksum } = require('./digest-util');
+const { decodeB64 } = require('../fingerprint');
 
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -131,6 +132,21 @@ function assertOpcodesInSync(opMap, source, opcodeIdent) {
   return true;
 }
 
+// The runtime template is written with comments — they document the
+// interpreter for whoever reads this file. They must NEVER reach the shipped
+// artifact: a comment at the top of a file is a free fingerprint, and the
+// project's contract is "no comment lines in the output".
+//
+// The strip is line-based, which is safe here: the template contains no
+// multi-line string literal, so a line that starts with `--` is always a
+// comment. (The user code's own strings are handled by the lexer elsewhere.)
+function stripRuntimeComments(text) {
+  return String(text || '')
+    .split('\n')
+    .filter((line) => !/^\s*--/.test(line))
+    .join('\n');
+}
+
 // Rewrite the runtime for a per-build opcode permutation:
 //   * every `op == N` comparison uses the wire number
 function rewriteRuntime(opMap) {
@@ -148,9 +164,9 @@ function rewriteRuntime(opMap) {
 const RUNTIME_IDENTS = [
   'decode', 'exec', 'callvalue', 'makeclosure', 'getindex', 'setindex', 'arith2',
   'unm', 'eqv', 'less', 'leq', 'lenof', 'mmethod', 'pack', 'gget', 'gset',
-  'ENV', 'GGET', 'GSET', 'PROTOS', 'VMCLOSURES', 'FORCEENV', 'PRECHECK', 'POSTCHECK',
+  'ENV', 'GGET', 'GSET', 'GENV', 'GLOBALS', 'PROTOS', 'VMCLOSURES', 'FORCEENV', 'PRECHECK', 'POSTCHECK',
   '__IMG', '__CIPHER', '__ALPHABET__', '__SECRETEXPR__',
-  'b64decode', 'decryptimg', 'loadimage', 'sv',
+  'b64decode', 'decryptimg', 'loadimage', 'sv', 'globs', 'nglob', 'lvl',
   // the interpreter's own machinery — the classic VM locals were the most
   // recognisable part of the file ("stack", "slots", "pc", "sp", "op")
   'op', 'stack', 'slots', 'sp', 'pc', 'code', 'consts', 'temps', 'ctrls',
@@ -207,7 +223,10 @@ const GLOBAL_CHECKS = [
 ];
 
 function identityBody(list) {
-  return list.map(([live, held]) => `if ${live} ~= ${held} then __TRAP__ end`).join('\n');
+  // The checks REPORT a status (false = detected). The trap is applied by the
+  // caller: a trap raised inside a helper function would only end the helper,
+  // and the protected script would carry on after a detected tamper.
+  return list.map(([live, held]) => `if ${live} ~= ${held} then return false end`).join('\n');
 }
 
 const RUNTIME_STRINGS = [
@@ -298,6 +317,20 @@ function serializeProgram(program, opMap, magic) {
       else w.varint(v);
     }
   }
+  // The global-name table travels INSIDE the encrypted image.
+  //
+  // It used to be shipped as a plaintext accessor table
+  // (`["game"]=function() return game end`), which put every global the
+  // script touches — `game`, `getgenv`, `hookfunction`, `CFrame`, … — in
+  // clear text in the output. That was the single biggest fingerprint left in
+  // a bytecode build: a scanner could read the script's whole global
+  // vocabulary without decrypting anything.
+  //
+  // Now the names live in the image, next to the code that uses them, and the
+  // runtime resolves them dynamically against the environment it finds.
+  const globals = Array.isArray(program.globals) ? program.globals : [];
+  w.uvarint(globals.length);
+  for (const g of globals) w.str(String(g));
   return w.done();
 }
 
@@ -313,10 +346,6 @@ function newName(rng, prefix, reserved) {
     if ((!prefix || n.indexOf(prefix) < 0) && !taken.has(n)) return n;
   }
   return genObfuscatedIdentifier(rng) + 'V';
-}
-
-function buildImage(program) {
-  return serializeProgram(program);
 }
 
 // Emit the whole VM chunk.
@@ -346,8 +375,10 @@ function emitVmChunk(image, rng, opts = {}) {
   const alphabet = shuffledAlphabet(rng);
   const b64 = encodeB64(enc, alphabet);
 
-  // the image is split into chunks — no single big string to look for
-  const chunkCount = Math.max(1, Math.min(24, Math.ceil(b64.length / 4096)));
+  // the image is split into chunks — no single big string to look for.
+  // The chunk table is emitted one chunk per LINE: a single 200 KB line is a
+  // format fingerprint (and a hazard for any tool with a line limit).
+  const chunkCount = Math.max(1, Math.min(96, Math.ceil(b64.length / 2048)));
   const chunkSize = Math.ceil(b64.length / chunkCount);
   const chunks = [];
   for (let i = 0; i < b64.length; i += chunkSize) chunks.push(b64.slice(i, i + chunkSize));
@@ -355,45 +386,53 @@ function emitVmChunk(image, rng, opts = {}) {
   const trap = opts.trap || 'error("L")';
   const checksum = checksumBytes(image);
 
-  // global accessors — used only when the runtime cannot reach the script
-  // environment (no getfenv): the names are visible, the logic is not.
+  // The global accessors are GONE: they used to be a plaintext table
+  // (`["game"]=function() return game end`) that shipped every global name in
+  // clear text. The names now travel inside the encrypted image and the
+  // runtime resolves them against the environment it finds at startup.
+  //
+  // The names still have to be RESERVED: the runtime lives in a closure that
+  // sees the file scope, and a local of the same name would shadow the global
+  // the script means to read.
   const globals = opts.globals || [];
-  const ggParts = [];
-  const gsParts = [];
-  for (const g of globals) {
-    const key = JSON.stringify(g);
-    ggParts.push(`[${key}]=function() return ${g} end`);
-    gsParts.push(`[${key}]=function(v) ${g}=v end`);
-  }
 
   // The guard blends the checksum on BOTH sides of the comparison: the plain
-  // 16-bit checksum never appears in the file, the expected value is keyed
+  // 32-bit digest never appears in the file, the expected value is keyed
   // with the cipher byte *and* with the secret anchor that lives at file
   // scope — so deleting or editing that anchor breaks the build.
   // The comparison runs on the *captured* natives, so a hook installed before
   // the guard cannot feed it a rigged result.
-  let expected = checksum ^ secret;
+  //
+  // Everything stays UNSIGNED 32-bit: bit32 in Luau returns unsigned values,
+  // which is what the JS side produces with `>>> 0`.
+  let expected = toUnsigned32(checksum ^ secret);
   let guardLhs = 'C_BXOR(sum,__CIPHER[1])';
   if (secretName) {
-    expected = expected ^ (secretValue & 0xffff);
-    guardLhs = 'C_BXOR(' + guardLhs + ',C_BAND(sv,65535))';
+    expected = toUnsigned32(expected ^ toUnsigned32(secretValue));
+    guardLhs = 'C_BXOR(' + guardLhs + ',C_BAND(sv,4294967295))';
   }
-  const guard = `if ${guardLhs}~=${expected} then ${trap} end`;
+  // The checksum guard reports a bad image by returning nil; the CALLER
+  // applies the trap. A trap raised inside loadimage() would only end
+  // loadimage() — and the caller would then continue with a nil image.
+  const guard = `if ${guardLhs}~=${expected} then return nil end`;
   // the secret anchor and every global name are reserved: the runtime must
   // never shadow them (it lives in a closure that sees the file scope).
   const reserved = globals.concat(secretName ? [secretName] : []);
 
   let runtime = rewriteRuntime(opMap);
+  // the template's own comments never ship
+  runtime = stripRuntimeComments(runtime);
   // The secret anchor does NOT sit at the top of the file: it is injected
   // inside the image loader, right next to the checksum guard that consumes
   // it. The first thing a reader sees is the encrypted image — pure data.
   runtime = runtime.replace('__PROLOGUE__', opts.prologue ? opts.prologue.replace(/\n+$/, '') : '');
-  runtime = runtime.replace('__IMAGECHUNKS__', '{' + chunks.map((c) => JSON.stringify(c)).join(',') + '}');
+  runtime = runtime.replace('__IMAGECHUNKS__', '{\n' + chunks.map((c) => '  ' + JSON.stringify(c)).join(',\n') + '\n}');
   runtime = runtime.replace('__CIPHER__', '{' + [secret, variant, mult, add, rot].join(',') + '}');
   runtime = runtime.replace('__ALPHABET__', alphabet);
   // the secret anchor is injected AFTER the renaming: the runtime must never
   // shadow it, and the guard must read the real local.
   runtime = runtime.replace('__SECRETEXPR__', secretName ? '__SECRETLOCAL__' : String(secretValue || 0));
+  runtime = runtime.replace('__CHECKSUM__', luaChecksum('plain', 'C_BAND', 'C_BXOR', 'C_RSHIFT'));
   runtime = runtime.replace('__GUARD__', guard);
   // The runtime checker. The pre-flight run proves the natives are still the
   // engine's own before the user code runs; the post-flight run proves
@@ -406,7 +445,7 @@ function emitVmChunk(image, rng, opts = {}) {
   let postBody = '';
   if (harden) {
     preBody = identityBody(CRYPTO_CHECKS) + '\n' + identityBody(GLOBAL_CHECKS);
-    preBody += '\nif ENV then\nif ENV.string ~= C_STRING then __TRAP__ end\nif ENV.table ~= C_TABLE then __TRAP__ end\nif ENV.math ~= C_MATH then __TRAP__ end\nend';
+    preBody += '\nif ENV then\nif ENV.string ~= C_STRING then return false end\nif ENV.table ~= C_TABLE then return false end\nif ENV.math ~= C_MATH then return false end\nend';
     if (opts.strictHooks) {
       // The source probe: a native reports "=[C]", a Lua-level wrapper does
       // not. The references are the CAPTURED ones, so a wrapper installed
@@ -416,11 +455,11 @@ function emitVmChunk(image, rng, opts = {}) {
       let n = 0;
       for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'C_BXOR', 'C_BAND', 'C_TONUM', 'C_TOSTR']) {
         n += 1;
-        preBody += `\nlocal ${li}${n} = C_DEBUG.getinfo(${held}, "S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source ~= "=[C]" then __TRAP__ end`;
+        preBody += `\nlocal ${li}${n} = C_DEBUG.getinfo(${held}, "S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source ~= "=[C]" then return false end`;
       }
       preBody += '\nend';
       // A hook installed by a debugger shows up as an active debug hook.
-      preBody += '\nif C_DEBUG and C_TYPE(C_DEBUG) == "table" and C_TYPE(C_DEBUG.gethook) == "function" then if C_DEBUG.gethook() ~= nil then __TRAP__ end end';
+      preBody += '\nif C_DEBUG and C_TYPE(C_DEBUG) == "table" and C_TYPE(C_DEBUG.gethook) == "function" then if C_DEBUG.gethook() ~= nil then return false end end';
     }
     postBody = identityBody(CRYPTO_CHECKS);
   }
@@ -431,8 +470,6 @@ function emitVmChunk(image, rng, opts = {}) {
   const renamed = {};
   runtime = randomizeRuntime(runtime, rng, magic, reserved, renamed);
   // the global accessors reference the globals by name -> injected last
-  runtime = runtime.replace('__GG__', globals.length ? '{' + ggParts.join(',') + '}' : 'nil');
-  runtime = runtime.replace('__GS__', globals.length ? '{' + gsParts.join(',') + '}' : 'nil');
   if (secretName) runtime = runtime.split('__SECRETLOCAL__').join(secretName);
   // the dispatch chain is checked against the permutation AFTER the renaming
   // (the opcode variable itself is renamed per build)
@@ -442,11 +479,17 @@ function emitVmChunk(image, rng, opts = {}) {
   // exactly that, and every global resolved to nil). Never ship one.
   const leftover = runtime.match(/__[A-Z][A-Z0-9_]*__/);
   if (leftover) throw new Error('vm runtime placeholder left in the build: ' + leftover[0]);
-  // the global accessors are the fallback path (no script environment): when
-  // the program uses globals, every one of them must have an accessor
-  const accessors = (runtime.match(/=function\(\) return /g) || []).length;
-  if (globals.length && accessors !== globals.length) {
-    throw new Error('vm runtime: ' + accessors + ' global accessor(s) for ' + globals.length + ' global(s)');
+
+  // Build-time self-check: the container must decode back to the exact image.
+  // A mismatch (cipher variant, shuffled alphabet, chunking) would ship a
+  // build that dies at runtime with "bad vm image" — catching it here turns
+  // a silent runtime failure into a build error.
+  {
+    const decoded = decodeB64(chunks.join(''), alphabet);
+    const plain = decryptBytes(Buffer.from(decoded), (secret ^ anchorByte) & 0xff, variant, mult, (add + anchorHigh) & 0xff, rot);
+    if (checksumBytes(plain) !== checksum) {
+      throw new Error('vm runtime: the emitted image does not round-trip (cipher/alphabet mismatch)');
+    }
   }
 
   const RUN = newName(rng, null, reserved);
@@ -466,4 +509,4 @@ function emitVmChunk(image, rng, opts = {}) {
   };
 }
 
-module.exports = { serializeProgram, buildImage, emitVmChunk, assertOpcodesInSync, rewriteRuntime, randomizeRuntime, shuffledAlphabet, encodeB64, randomMagic, numText };
+module.exports = { serializeProgram, emitVmChunk, assertOpcodesInSync, rewriteRuntime, randomizeRuntime, shuffledAlphabet, encodeB64, randomMagic, numText };

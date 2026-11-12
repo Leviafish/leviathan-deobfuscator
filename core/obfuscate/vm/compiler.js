@@ -189,6 +189,25 @@ function compileExpr(st, node, multi) {
       // parentheses truncate a multi-value expression to one value
       compileExpr(st, node.expression, false);
       return 1;
+    case 'IfExpression': {
+      // Luau if-expression: `if cond then a else b` — a runtime expression,
+      // compiled to the same branch shape as an if-statement.
+      compileExpr(st, node.condition, false);
+      const jElse = emitJump(st, OP.JMP_FALSE);
+      st.sp -= 1;
+      compileExpr(st, node.consequent, false);
+      const jEnd = emitJump(st, OP.JMP);
+      patch(st, jElse, st.code.length / 4);
+      if (node.alternate) {
+        compileExpr(st, node.alternate, false);
+      } else {
+        // the `else` branch is optional in Luau — it yields nil
+        emit(st, OP.PUSH_NIL);
+        st.sp += 1;
+      }
+      patch(st, jEnd, st.code.length / 4);
+      return 1;
+    }
     case 'Identifier': {
       const r = resolveName(st, node.name);
       if (r.kind === 'local') {
@@ -701,8 +720,12 @@ function compileAssignment(st, node) {
   // phase 2: the right hand side
   const h = st.sp;
   if (inits.length) compileExprList(st, inits, true);
-  // phase 3: normalise to the number of targets
-  emit(st, OP.ADJUST, targets.length, h);
+  // phase 3: normalise to the number of targets.
+  // A single known-single-valued expression needs no normalisation — the
+  // stack already holds exactly one value. The ADJUST was pure overhead:
+  // one extra instruction per assignment, in the middle of a hot loop.
+  const needAdjust = !(targets.length === 1 && inits.length === 1 && isSingleValued(inits[0]));
+  if (needAdjust) emit(st, OP.ADJUST, targets.length, h);
   // phase 4: assign from the last target backwards (Lua semantics)
   for (let i = targets.length - 1; i >= 0; i--) {
     const t = targets[i];
@@ -803,7 +826,14 @@ function compileFunctionDecl(st, node) {
   if (path.length === 1) {
     emit(st, OP.CLOSURE, idx);
     st.sp += 1;
-    emit(st, OP.STORE_GLOBAL, constIndex(st, path[0]));
+    // `function f() end` binds f the way an assignment does: an in-scope
+    // local (or upvalue) wins over the global. Storing it as a global
+    // unconditionally made the global and the local diverge — the script
+    // then read a stale nil while the global held the function.
+    const r = resolveName(st, path[0]);
+    if (r.kind === 'local') emit(st, OP.STORE_LOCAL, r.slot);
+    else if (r.kind === 'upval') emit(st, OP.STORE_UPVAL, r.index);
+    else emit(st, OP.STORE_GLOBAL, constIndex(st, path[0]));
     st.sp -= 1;
     return;
   }
@@ -843,12 +873,17 @@ function compileWhile(st, node) {
   const start = st.code.length / 4;
   const contLabel = '__cont_' + (st.nextLabelId++);
   st.continues.push(contLabel);
+  // `continue` in a while loop re-evaluates the CONDITION (Luau semantics).
+  // The label therefore has to sit BEFORE the condition — with it after, a
+  // continue re-entered the body, the condition was never re-checked, and a
+  // loop whose condition turned false at the continue ran one iteration too
+  // many (or forever).
+  emitLabel(st, contLabel);
   compileExpr(st, node.condition, false);
   const jend = emitJump(st, OP.JMP_FALSE);
   st.sp -= 1;
   const breaks = [];
   st.breaks.push(breaks);
-  emitLabel(st, contLabel); // continue jumps back to the condition
   pushScope(st);
   compileStatements(st, node.body);
   popScope(st);
@@ -881,15 +916,19 @@ function compileRepeat(st, node) {
 
 function compileForNumeric(st, node) {
   pushScope(st);
-  const varSlot = declareLocal(st, node.variable);
   const ctrl = st.nextCtrl++;
   const contLabel = '__cont_' + (st.nextLabelId++);
   st.continues.push(contLabel);
   const h = st.sp;
+  // The control expressions are evaluated in the ENCLOSING scope: the loop
+  // variable is not in scope for them (`for i = i, 7` reads the outer i).
+  // Declaring it before compiling them made the start expression read the
+  // fresh (nil) loop slot and the loop died at runtime.
   compileExpr(st, node.start, false);
   compileExpr(st, node.end, false);
   if (node.step) compileExpr(st, node.step, false);
   else { emit(st, OP.PUSH_CONST, constIndex(st, 1)); st.sp += 1; }
+  const varSlot = declareLocal(st, node.variable);
   emit(st, OP.FORPREP, ctrl, varSlot);
   st.sp -= 3;
   const test = st.code.length / 4;
@@ -913,16 +952,18 @@ function compileForNumeric(st, node) {
 
 function compileForGeneric(st, node) {
   pushScope(st);
-  const vars = (node.variables || []).map((v) => declareLocal(st, v));
   const ctrl = st.nextCtrl++;
   const contLabel = '__cont_' + (st.nextLabelId++);
   st.continues.push(contLabel);
   const h = st.sp;
   // the iterator expression list is adjusted to exactly three values
-  // (the last expression expands to all of its results)
+  // (the last expression expands to all of its results).
+  // The loop variables are NOT in scope for the iterator list — they are
+  // declared after it, exactly like the numeric form.
   compileExprList(st, node.iterators || [], true);
   emit(st, OP.ADJUST, 3, h);
   st.sp = h + 3;
+  const vars = (node.variables || []).map((v) => declareLocal(st, v));
   emit(st, OP.TFORPREP, ctrl);
   st.sp -= 3;
   const test = st.code.length / 4;
@@ -959,6 +1000,24 @@ function compileReturn(st, node) {
 
 // Compile an expression list. Only the last expression may expand to several
 // values (Lua rule).
+// Is this expression known to produce EXACTLY one value?
+//
+// Only a call or a vararg can produce an unknown number of values. Every
+// other expression form is single-valued by construction, which lets the
+// assignment code skip the normalisation step below.
+function isSingleValued(node) {
+  if (!node || typeof node !== 'object') return false;
+  switch (node.type) {
+    case 'CallExpression':
+    case 'StringCallExpression':
+    case 'TableCallExpression':
+    case 'VarargLiteral':
+      return false;
+    default:
+      return true;
+  }
+}
+
 function compileExprList(st, nodes, multiLast) {
   for (let i = 0; i < nodes.length; i++) {
     const last = i === nodes.length - 1;

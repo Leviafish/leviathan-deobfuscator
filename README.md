@@ -1,7 +1,14 @@
+<div align="center">
+  <img src="bot/assets/leviathan-icon-128.png" width="128" height="128" alt="Leviathan">
+  <br><br>
+</div>
+
 # Leviathan — Deobfuscator + Obfuscator (ONE bot)
 
 One Discord bot + one web studio + CLI, all JS (`core/`), Lua/Luau in/out:
 `/deobfuscate` un-does protections · `/obfuscate` protects clean code. No second obfuscator bot, no Python server — single `.env`, single `DISCORD_TOKEN`.
+
+> **The icon is generated, not a blob:** `node bot/assets/make-icon.js` rebuilds the SVG and the PNGs from one geometry, so they can never drift. `BOT_SET_AVATAR=1` applies it as the Discord avatar (opt-in).
 
 **Two versions, both already synced:**
 
@@ -104,9 +111,11 @@ The setup wizard: installs dependencies (first time), validates your `.env`, gen
 - **Anti-dumper hardening** (`maximum`): **native capture** (the interpreter reads every library function *once*, into a local — a hook installed afterwards observes nothing), **anchor-keyed cipher** (the image key is mixed with the secret anchor, so stripping the anchor decrypts the image to noise), **runtime checker** (the captured natives are re-verified before *and* after your code runs) and **source identity** (`debug.getinfo` proves the natives are still the engine's own, `=[C]`)
 - **Everything is randomised per build**: the dispatch numbers (permuted, and **no opcode table ships** — the chain is the only place they exist), every interpreter local (`stack`, `slots`, `pc`, `sp`, the opcode variable, the decoder helpers), the error strings, the image magic, the base64 alphabet, the function order, the constant pools, the anchor's syntax — plus junk protos and junk constants for volume. Two builds of the same script share **zero** lines of the interpreter, and the output expands to **×2.8** while still being the fastest tier to build
 - `strong`/`extreme` = **program VM**: the whole program is encrypted into one blob and executed through `loadstring` — a static analyser sees nothing, and even our own deobfuscator cannot rebuild a working script (`--acceptance`)
-- Plus: pooled string VM (long strings split into parts), secret blending (strip the secret → the script breaks), opcode-keyed cipher, runtime pool checksum, anti-hook/anti-debug + behavioural hook probes, randomized traps (including infinite-loop hangs), richer junk code
-- Output carries **no fingerprint comments at all** — no brand line, no integrity header, no loader banner. The bytecode tier is **one ordinary statement** whose first line is **encrypted image data**: the interpreter, the cipher parameters and the secret anchor live inside a single function, and the anchor itself is buried next to the checksum guard with a randomised syntax — there is nothing at the top of the file to fingerprint
-- Verified by the correctness harness (405/405: syntax + Luau-run + stdout-identical) and the acceptance gate (81/81 VM builds neutralised — 0 crackable by our own deobfuscator)
+- Plus: pooled string VM (long strings split into parts), secret blending (strip the secret → the script breaks), opcode-keyed cipher, **32-bit runtime integrity digest**, anti-hook/anti-debug + behavioural hook probes, randomized traps, richer junk code
+- Output carries **no fingerprint comments at all** — no brand line, no integrity header, no loader banner. The bytecode tier is **one ordinary statement** whose first line is **encrypted image data**: the interpreter, the cipher parameters and the secret anchor live inside a single function, and the anchor itself is buried next to the checksum guard with a randomised syntax — there is nothing at the top of the file to fingerprint. A build that still carries a comment line is **rejected, not shipped**
+- **Traps are bounded and always fire**: the checks report a status and the caller applies the trap, so a detection can never be swallowed by a checker (the old `return` trap was a verified no-op). The default family raises a deterministic error; the hang shapes are an explicit opt-in (`trapStyle: 'hang'`)
+- Verified by the correctness harness (405/405: syntax + Luau-run + stdout-identical), the **differential regression suite** (49/49 — original vs obfuscated, stdout *and* exit code, including `continue`-in-`while`, engine error text, and parenthesis-free calls), the AST hook unit tests (7/7) and the acceptance gate (81/81 VM builds neutralised — 0 crackable by our own deobfuscator). **The script's global vocabulary never appears in clear text** — it travels inside the encrypted image, verified by a dedicated leak gate (15/15).
+- **Performance note**: the bytecode tier is an *interpreter*. It costs **~50×–280×** the native runtime on tight numeric loops (measured, median of 3, `node cli-obfuscate.js --vmbench`) and barely anything on string/IO-bound code. If your script has a per-frame hot loop, use `strong`/`extreme` instead — see `UNIFIED.md` for the full measurement table
 - Round-trip: `/obfuscate` → `/detect` (self-check reads `leviathan`) → `/deobfuscate engine: leviathan` (transform tier) → `/duel` to race engines
 
 **Moderation (approval-based)**

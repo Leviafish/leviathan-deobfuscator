@@ -2,57 +2,93 @@
 // Traps — the failure mode of a tampered build.
 //
 // A trap is what the user sees when the integrity check fails, the pool was
-// patched or a hook was detected. Every build picks one shape at random so no
-// fixed signature can be written for it.
+// patched or a hook was detected.
 //
-// The infinite-loop shapes are the harshest: the script does not error out, it
-// simply never finishes (a hard hang the user cannot diagnose).
+// DESIGN RULES (learned the hard way):
+//
+//   1. A trap must be BOUNDED. The old family included `while true do end`
+//      and `for _ = 1, 1e9 do end`: a hung Roblox client that burns a core
+//      and tells the user nothing. A hang is also indistinguishable from a
+//      VM bug, so it cannot be diagnosed at all.
+//
+//   2. A trap must not be `return`. The guards live inside helper functions
+//      (PRECHECK / POSTCHECK / loadimage), so a `return` trap only ended the
+//      CHECKER — the protected script kept running. That was a silent
+//      no-op: the tamper was detected and then ignored.
+//
+//   3. Detection and control flow are separate. The checks now RETURN a
+//      status; the trap is applied at the call site, where it cannot be
+//      swallowed. `trapSource` therefore only has to produce a statement
+//      that is valid in any context.
+//
+// The default style is bounded (a deterministic error). The hanging shapes
+// survive behind an explicit opt-in (`trapStyle: 'hang'`) for builds that
+// want a harder-to-diagnose failure — but never `return`.
 
-const KINDS = [
+const BOUNDED_KINDS = [
   'error',        // error("<secret>")
-  'loop',         // while true do end
-  'silent',       // return
-  'slowloop',     // for _ = 1, 1e9 do end   (hangs, burns a core)
-  'opaque',       // local _t = 0 while _t == 0 do end
-  'error0',       // error("<secret>", 0)  (no position info)
+  'error0',       // error("<secret>", 0)   (no position info)
+  'errorl1',      // error("<secret>", 1)   (explicit level)
 ];
 
-// Weights: the infinite-loop family is the most common — a hang is harder to
-// diagnose than an error, so a tamperer cannot tell what tripped it.
-const WEIGHTS = [1, 3, 1, 2, 2, 1];
+const HANG_KINDS = [
+  'loop',         // while true do end
+  'slowloop',     // for _ = 1, 1000000000 do end   (hangs, burns a core)
+  'opaque',       // local _t = 0 while _t == 0 do end
+];
 
-function pickKind(rng) {
-  if (!rng) return 'error';
-  const total = WEIGHTS.reduce((a, b) => a + b, 0);
+// Weights: the bounded errors are the default because they are diagnosable.
+// The hang family is only reachable through the explicit opt-in.
+const BOUNDED_WEIGHTS = [3, 2, 1];
+const HANG_WEIGHTS = [3, 2, 2];
+
+function kindsFor(style) {
+  return style === 'hang' ? HANG_KINDS : BOUNDED_KINDS;
+}
+
+function weightsFor(style) {
+  return style === 'hang' ? HANG_WEIGHTS : BOUNDED_WEIGHTS;
+}
+
+function pickKind(rng, style) {
+  const kinds = kindsFor(style);
+  if (!rng) return kinds[0];
+  const weights = weightsFor(style);
+  const total = weights.reduce((a, b) => a + b, 0);
   let r = rng.randint(0, total - 1);
-  for (let i = 0; i < KINDS.length; i++) {
-    r -= WEIGHTS[i];
-    if (r < 0) return KINDS[i];
+  for (let i = 0; i < kinds.length; i++) {
+    r -= weights[i];
+    if (r < 0) return kinds[i];
   }
-  return 'error';
+  return kinds[0];
 }
 
 // The trap expression (a statement) — used inside guard blocks.
+//
+// Every shape raises. A `return` is deliberately NOT a shape: it cannot stop
+// a script from a helper function, and at file scope it silently ends the
+// chunk. The caller applies the trap, so the statement only has to abort the
+// current execution.
 function trapSource(kind, secretName) {
   const secret = secretName || 'L';
   switch (kind) {
     case 'loop': return 'while true do end';
-    case 'silent': return 'return';
     case 'slowloop': return 'for _ = 1, 1000000000 do end';
     case 'opaque': return 'local _t = 0 while _t == 0 do end';
     case 'error0': return 'error("' + secret + '", 0)';
+    case 'errorl1': return 'error("' + secret + '", 1)';
     default: return 'error("' + secret + '")';
   }
 }
 
 function buildTrap(opts, rng, secretName) {
-  return trapSource(pickKind(rng), secretName);
+  const style = opts && opts.trapStyle ? opts.trapStyle : 'bounded';
+  return trapSource(pickKind(rng, style), secretName);
 }
 
-// Same trap, but as a *jump* into an endless loop — used where `return` is not
-// valid (inside an expression).
-function buildLoopTrap(rng) {
-  return 'while true do end';
-}
-
-module.exports = { KINDS, WEIGHTS, pickKind, trapSource, buildTrap, buildLoopTrap };
+module.exports = {
+  KINDS: BOUNDED_KINDS, WEIGHTS: BOUNDED_WEIGHTS,
+  HANG_KINDS, HANG_WEIGHTS,
+  kindsFor, weightsFor,
+  pickKind, trapSource, buildTrap,
+};

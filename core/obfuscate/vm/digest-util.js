@@ -1,9 +1,7 @@
 'use strict';
-// 16-bit checksum over a byte array — mirrors the Lua side exactly.
-function checksumBytes(bytes) {
-  let sum = 0;
-  for (const b of bytes) sum = (sum + (b & 0xff)) & 0xffff;
-  return sum;
-}
+// The integrity digest lives in core/obfuscate/checksum.js — one implementation,
+// one Lua mirror. This module stays as the VM's import path so the emitter
+// keeps its existing dependency.
+const { checksumBytes, toUnsigned32, luaChecksum } = require('../checksum');
 
-module.exports = { checksumBytes };
+module.exports = { checksumBytes, toUnsigned32, luaChecksum };

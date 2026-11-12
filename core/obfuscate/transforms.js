@@ -365,24 +365,45 @@ function applyLexedPasses(source, rng, opts) {
   }
 
   const out = [];
+  // Table-constructor tracking.
+  //
+  // A name followed by `=` inside a table constructor is a FIELD KEY and must
+  // NOT be renamed (`{ picked = 1 }` — renaming it would change the table's
+  // shape). But a `local` declaration inside a function that is ITSELF a table
+  // field (`{ Callback = function() local picked = nil end }`) is a local, and
+  // it MUST be renamed.
+  //
+  // A single brace counter cannot tell those apart: both are at depth > 0.
+  // The tracker below keeps, per open brace, whether a `function` keyword was
+  // seen since the brace opened — inside such a brace the code is a function
+  // BODY, not a table key position.
+  const braceStack = [];
   let curlyDepth = 0;
+  let lastSig = null; // the previous significant token (name/keyword/symbol)
+  const inFunctionBody = () => braceStack.length > 0 && braceStack[braceStack.length - 1].hasFunction;
   for (let position = 0; position < tokens.length; position++) {
     const { kind, value } = tokens[position];
+    if (kind === 'space' || kind === 'comment') { out.push(value); continue; }
     if (kind === 'symbol') {
-      if (value === '{') curlyDepth++;
-      else if (value === '}') curlyDepth = Math.max(0, curlyDepth - 1);
-      out.push(value); continue;
+      if (value === '{') { curlyDepth++; braceStack.push({ hasFunction: false }); }
+      else if (value === '}') { curlyDepth = Math.max(0, curlyDepth - 1); braceStack.pop(); }
+      out.push(value); lastSig = { kind, value }; continue;
+    }
+    if (kind === 'keyword' && value === 'function') {
+      // the NEXT brace (the function body) is a body, not a table key position
+      if (braceStack.length) braceStack[braceStack.length - 1].hasFunction = true;
+      out.push(value); lastSig = { kind, value }; continue;
     }
     if (kind === 'string' || kind === 'longstring') {
       if (!opts.stringEncryption) {
         if (opts.constantMutation && kind === 'string' && value.length >= 4) out.push('(' + value + '..' + '""' + ')');
         else out.push(value);
-        continue;
+        lastSig = { kind, value }; continue;
       }
       const plain = plainOf({ kind, value });
-      if (plain === null || plain.length === 0) { out.push(value); continue; }
+      if (plain === null || plain.length === 0) { out.push(value); lastSig = { kind, value }; continue; }
       const idxs = poolParts.get(plain);
-      if (!idxs) { out.push(value); continue; }
+      if (!idxs) { out.push(value); lastSig = { kind, value }; continue; }
       // pool indices are blended with the per-build salt: the pool is unusable
       // without the secret (and the call site carries no recognisable index)
       const saltName = opts.poolSaltName;
@@ -396,21 +417,22 @@ function applyLexedPasses(source, rng, opts) {
       };
       let call = idxs.map(callFor).join('..');
       if (opts.constantMutation) call = '(' + call + '..' + '""' + ')';
-      out.push(call); continue;
+      out.push(call); lastSig = { kind, value: 'string' }; continue;
     }
     if (kind === 'number_int') {
       if (!opts.numericEncryption) {
         if (opts.constantMutation) {
           try {
             const nv = parseInt(value.replace(/_/g, ''), 10);
-            if (nv >= 0 && nv <= 4294967295 && nv !== 1 && nv !== 2) { out.push('(' + value + '+0)'); continue; }
+            if (nv >= 0 && nv <= 4294967295 && nv !== 1 && nv !== 2) { out.push('(' + value + '+0)'); lastSig = { kind, value: 'number' }; continue; }
           } catch {}
         }
-        out.push(value); continue;
+        out.push(value); lastSig = { kind, value: 'number' }; continue;
       }
       const masked = maskIntegerToken(value, rng);
-      if (masked === null) { out.push(value); continue; }
+      if (masked === null) { out.push(value); lastSig = { kind, value: 'number' }; continue; }
       out.push(opts.constantMutation ? '((' + masked + ')+0-0)' : masked);
+      lastSig = { kind, value: 'number' };
       continue;
     }
     if (kind === 'name' && mapping[value]) {
@@ -421,11 +443,25 @@ function applyLexedPasses(source, rng, opts) {
       if (prev && prev.kind === 'symbol' && (prev.value === '.' || prev.value === ':')) { out.push(value); continue; }
       if (prev && prev.value === '::') { out.push(value); continue; }
       if (nextSig && nextSig.value === '::') { out.push(value); continue; }
-      if (prev && prev.kind === 'keyword' && prev.value === 'goto') { out.push(value); continue; }
-      if (curlyDepth > 0 && nextSig && nextSig.value === '=') { out.push(value); continue; }
-      out.push(mapping[value]); continue;
+      if (prev && prev.kind === 'keyword' && prev.value === 'goto') { out.push(value); lastSig = { kind, value }; continue; }
+      // A table FIELD KEY: `{ picked = 1 }`. The key is part of the table's
+      // shape, so it must survive verbatim.
+      //
+      // The old test was "brace depth > 0 and the next token is `=`", which
+      // ALSO matched a `local` declaration inside a function that was itself
+      // a table field — the brace depth was still > 0 there, so the local
+      // kept its original name and leaked. The test now asks the precise
+      // question: is this name in a table-KEY position (right after `{` or
+      // `,` of a table constructor) and is that constructor a function BODY?
+      if (curlyDepth > 0 && nextSig && nextSig.value === '='
+        && !inFunctionBody()
+        && lastSig && (lastSig.value === '{' || lastSig.value === ',' || lastSig.value === ';')) {
+        out.push(value); lastSig = { kind, value }; continue;
+      }
+      out.push(mapping[value]); lastSig = { kind, value: 'name' }; continue;
     }
     out.push(value);
+    lastSig = { kind, value };
   }
   return { code: out.join(''), mapping, pool };
 }

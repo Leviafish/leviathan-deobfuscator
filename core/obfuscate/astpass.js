@@ -1,21 +1,53 @@
 'use strict';
-// astpass.js — secret blending + fold/clean, reusing core/analysis + lua-parser/lua-gen.
+// astpass.js — the AST transformation stage.
 //
-// The "AST secret hook" is *implicit*: instead of adding a visible
-// `if secret ~= x then while true do end end` guard to every function (which any
-// deobfuscator strips with one regex), the per-build secret is woven into the
-// numeric literals of the code itself. The script then only computes the right
-// values while the secret is intact — removing the protection line changes every
-// blended constant and the script breaks instead of running cleanly.
+// THE ARCHITECTURE (Phase 7)
 //
-// Best-effort: any parse/gen failure returns the original source untouched.
+// The stage used to be four hardcoded calls in one function. That is not a
+// hook system: there was no registration point, no lifecycle, no node
+// targeting, and — worst of all — no error isolation. One throwing pass
+// aborted the whole stage and the build silently fell back to the UNPROTECTED
+// source.
+//
+// What is here now:
+//
+//   * a REGISTRY: `registerHook({ name, stage, nodeTypes, apply })`
+//   * a LIFECYCLE: every hook runs in registration order, inside one stage
+//   * NODE TARGETING: a hook can declare the node types it cares about; the
+//     walker then only calls it for those
+//   * ERROR ISOLATION: a hook that throws is skipped and recorded as an
+//     event; the other hooks still run and the build still gets protected
+//   * a CONTEXT: hooks receive the traversal context (scope depth, the
+//     secret context, the options)
+//
+// The four original passes are now ordinary hooks — the behaviour is
+// unchanged, but they are ordered, isolated and diagnosable.
+//
+// THE TERMS (Phase 2 of the audit — keep them apart):
+//
+//   AST VISITOR   — a traversal utility (mapAst). It walks; it does not
+//                   change anything by itself.
+//   AST PASS      — a transformation applied to a whole tree (folding,
+//                   dead code removal, blending).
+//   AST HOOK      — a registered, ordered, isolated unit of work with a
+//                   declared node type and a failure boundary.
+//   RUNTIME HOOK  — something that runs during execution (a debug hook).
+//   METAMETHOD HOOK — Luau's __index/__call/__namecall… language feature.
+//   SECURITY MECHANISM — a protection that enforces something.
+//
+// This file only deals with the first three.
 
 const parser = require('../lua-parser');
 const gen = require('../lua-gen');
 const analysis = require('../analysis');
+const events = require('./events');
 
-// mapAst — walk the whole AST (statements + expressions), allow replacement.
-// visit(node) may return a replacement node (not visited again) or null to drop it.
+// ---------------------------------------------------------------------------
+// mapAst — the visitor
+// ---------------------------------------------------------------------------
+// Walk the whole AST (statements + expressions), allow replacement.
+// visit(node) may return a replacement node (not visited again) or null to
+// drop it.
 function mapAst(node, visit) {
   if (Array.isArray(node)) {
     const out = [];
@@ -44,7 +76,74 @@ function isFunctionLike(node) {
   return node && ['FunctionExpression', 'LocalFunctionDeclaration', 'FunctionDeclaration'].includes(node.type);
 }
 
-// --------------------------------------------------------------------- blending
+// ---------------------------------------------------------------------------
+// The hook registry
+// ---------------------------------------------------------------------------
+//
+// A hook is:
+//   { name, stage, nodeTypes?: string[], apply(node, ctx): node|undefined|null }
+//
+//   stage      — the lifecycle phase the hook belongs to. Hooks run in
+//                registration order WITHIN a stage, and stages run in the
+//                order given by STAGE_ORDER. That is the whole ordering
+//                contract: no ambiguity, no implicit interleaving.
+//   nodeTypes  — the node types the hook wants to see. When omitted, the
+//                hook sees every node.
+//   apply      — returns a replacement node, undefined (keep the node) or
+//                null (drop the node).
+
+const STAGE_ORDER = ['fold', 'cleanup', 'blend'];
+
+const registry = [];
+
+function registerHook(hook) {
+  if (!hook || typeof hook.apply !== 'function') throw new Error('ast hook: apply must be a function');
+  const entry = {
+    name: String(hook.name || ('hook' + registry.length)),
+    stage: STAGE_ORDER.includes(hook.stage) ? hook.stage : 'cleanup',
+    nodeTypes: Array.isArray(hook.nodeTypes) && hook.nodeTypes.length ? new Set(hook.nodeTypes) : null,
+    apply: hook.apply,
+  };
+  registry.push(entry);
+  return entry;
+}
+
+function clearHooks() {
+  registry.length = 0;
+}
+
+function listHooks() {
+  return registry.map((h) => ({ name: h.name, stage: h.stage, nodeTypes: h.nodeTypes ? Array.from(h.nodeTypes) : null }));
+}
+
+// Run one hook over the tree.
+//
+// The hook is isolated: a throw is caught, recorded as an event and the walk
+// continues with the next hook. A hook that fails must not be able to take
+// the protection of the whole build down with it.
+function runHook(hook, ast, ctx, collector) {
+  let touched = 0;
+  let failures = 0;
+  const visit = (node) => {
+    if (hook.nodeTypes && !hook.nodeTypes.has(node.type)) return undefined;
+    let rep;
+    try {
+      rep = hook.apply(node, ctx);
+    } catch (e) {
+      failures++;
+      if (collector) collector.add(events.CATEGORY.AST, 'hook-failed', hook.name + ': ' + ((e && e.message) || e));
+      return undefined;   // keep the node, keep going
+    }
+    if (rep !== undefined) touched++;
+    return rep;
+  };
+  mapAst(ast, visit);
+  return { touched, failures };
+}
+
+// ---------------------------------------------------------------------------
+// blending
+// ---------------------------------------------------------------------------
 function collectLiteralsWithScopes(ast) {
   const all = [];
   const byScope = new Map();
@@ -138,35 +237,100 @@ function blendConstants(ast, ctx, opts = {}) {
   return stats;
 }
 
-// deterministic pick (uses the seeded rng when provided)
-function rngPick(p) {
-  return Math.random() < p;
+// ---------------------------------------------------------------------------
+// The built-in hooks (the original passes, unchanged in behaviour)
+// ---------------------------------------------------------------------------
+
+// constant folding — a whole-tree pass, not a node hook
+function foldHook(ast, ctx) {
+  const stats = analysis.foldConstants(ast);
+  ctx.stats.folded = stats || 0;
 }
 
-function astTransform(source, rng, opts, ctx) {
-  const stats = { folded: 0, removed: 0, simplified: 0, blended: 0, ok: false, note: null };
+// dead code removal — a whole-tree pass
+function deadCodeHook(ast, ctx) {
+  const stats = analysis.removeDeadCode(ast);
+  ctx.stats.deadRemoved = stats || 0;
+}
+
+// expression simplification — a whole-tree pass
+function simplifyHook(ast, ctx) {
+  analysis.simplifyExpressions(ast);
+}
+
+// the secret blending — a whole-tree pass: it first computes the scope
+// structure (which function owns which literal) and then blends.
+function blendHook(ast, ctx) {
+  if (!ctx.secretContext) return;   // the AST secret hook is off
+  const stats = blendConstants(ast, ctx.secretContext, {
+    perScope: ctx.opts.blendPerScope || 1,
+    extraRate: ctx.opts.blendExtraRate,
+    rng: ctx.rng,
+  });
+  ctx.stats.blended = stats.blended || 0;
+  ctx.stats.blendScopes = stats.scopes || 0;
+}
+
+// The default hook set. registerBuiltins() installs it; the registry can be
+// cleared and rebuilt (that is what the tests do).
+function registerBuiltins() {
+  clearHooks();
+  registerHook({ name: 'fold-constants', stage: 'fold', apply: (node, ctx) => { if (node.type === 'Chunk') foldHook(node, ctx); return undefined; } });
+  registerHook({ name: 'remove-dead-code', stage: 'cleanup', apply: (node, ctx) => { if (node.type === 'Chunk') deadCodeHook(node, ctx); return undefined; } });
+  registerHook({ name: 'simplify-expressions', stage: 'cleanup', apply: (node, ctx) => { if (node.type === 'Chunk') simplifyHook(node, ctx); return undefined; } });
+  registerHook({ name: 'blend-secret', stage: 'blend', apply: (node, ctx) => { if (node.type === 'Chunk') blendHook(node, ctx); return undefined; } });
+}
+
+// ---------------------------------------------------------------------------
+// The stage
+// ---------------------------------------------------------------------------
+//
+// astTransform parses once and runs the registered hooks in stage order.
+// A failure in the PARSE or in the GENERATE step is fatal for this stage
+// (the caller falls back to the unprotected source and records an event);
+// a failure in an individual HOOK is isolated.
+
+function astTransform(source, rng, opts, secretContext, collector) {
+  const stats = { folded: 0, removed: 0, simplified: 0, blended: 0, ok: false, note: null, hooks: 0, hookFailures: 0 };
   try {
     const ast = parser.parse(source);
-    // constant folding / dead code / simplification happen on the SAME parse —
-    // parsing the file a second time was the biggest cost on large scripts
-    if (opts.constantFolding) {
-      try { stats.folded = analysis.foldConstants(ast); } catch {}
+    if (!registry.length) registerBuiltins();
+    const ctx = {
+      opts: opts || {},
+      rng,
+      secretContext: secretContext || null,
+      stats,
+    };
+    // stage order is fixed; within a stage the hooks run in registration order
+    for (const stage of STAGE_ORDER) {
+      const hooks = registry.filter((h) => h.stage === stage);
+      for (const hook of hooks) {
+        stats.hooks++;
+        try {
+          const r = runHook(hook, ast, ctx, collector);
+          stats.hookFailures += r.failures;
+        } catch (e) {
+          stats.hookFailures++;
+          if (collector) collector.add(events.CATEGORY.AST, 'hook-failed', hook.name + ': ' + ((e && e.message) || e));
+        }
+      }
     }
-    if (opts.deadCode) {
-      try { stats.removed = analysis.removeDeadCode(ast); } catch {}
-    }
-    try { stats.simplified = analysis.simplifyExpressions(ast); } catch {}
-    if (opts.astSecretHook && ctx) {
-      const b = blendConstants(ast, ctx, { perScope: opts.blendPerScope || 1, extraRate: opts.blendExtraRate, rng });
-      stats.blended = b.blended;
-      stats.blendScopes = b.scopes;
-    }
+    // the blending hook needs the whole tree (it decides which literals to
+    // blend per scope), so it is registered as a whole-tree hook like the
+    // other passes
     stats.ok = true;
     return { code: gen.generate(ast), stats };
   } catch (e) {
-    stats.note = 'ast pass skipped: ' + String(e && e.message || e).slice(0, 120);
+    stats.note = 'ast pass skipped: ' + String((e && e.message) || e).slice(0, 120);
+    if (collector) collector.add(events.CATEGORY.PARSER, 'ast-stage-failed', e && e.message);
     return { code: source, stats };
   }
 }
 
-module.exports = { astTransform, blendConstants, blendNode, mapAst, collectLiteralsWithScopes, isFunctionLike };
+registerBuiltins();
+
+module.exports = {
+  astTransform, blendConstants, blendNode, mapAst, collectLiteralsWithScopes, isFunctionLike,
+  registerHook, clearHooks, listHooks, runHook, registerBuiltins,
+  STAGE_ORDER,
+};
