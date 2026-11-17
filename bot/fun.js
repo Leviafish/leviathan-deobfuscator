@@ -497,6 +497,7 @@ function defineCommands() {
       options: [{ name: 'user', type: 6, description: 'user (default you)', required: false }], dm_permission: false,
       run: async (i) => {
         const u = i.options.getUser('user') || i.user;
+        await i.deferReply();
         const m = await i.guild.members.fetch(u.id).catch(() => null);
         const em = new EmbedBuilder().setTitle(u.tag).setColor(COLOR.info)
           .addFields(
@@ -507,7 +508,7 @@ function defineCommands() {
             { name: 'warnings', value: String(store.getWarnings(i.guildId, u.id).length), inline: true }
           );
         if (u.displayAvatarURL()) em.setThumbnail(u.displayAvatarURL());
-        await i.reply({ embeds: [em] });
+        await i.editReply({ embeds: [em] });
       },
     },
     {
@@ -528,11 +529,12 @@ function defineCommands() {
         const q = i.options.getString('question');
         const opts = (i.options.getString('options') || 'yes,no').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 5);
         if (opts.length < 2) return i.reply({ content: 'need at least 2 options', flags: MessageFlags.Ephemeral });
+        await i.deferReply({ flags: MessageFlags.Ephemeral });
         const numbers = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'];
         const em = new EmbedBuilder().setTitle('📊 ' + q).setColor(COLOR.info).setDescription(opts.map((o, idx) => `${numbers[idx]} ${o}`).join('\n')).setFooter({ text: 'by ' + i.user.tag });
         const msg = await i.channel.send({ embeds: [em] });
         for (let idx = 0; idx < opts.length; idx++) await msg.react(numbers[idx]).catch(() => {});
-        await i.reply({ content: 'poll created 👆', flags: MessageFlags.Ephemeral });
+        await i.editReply({ content: 'poll created 👆' });
       },
     },
     {

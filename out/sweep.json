@@ -1,0 +1,53 @@
+{
+  "preset": "maximum",
+  "seedCount": 120,
+  "files": [
+    {
+      "file": "D:\\Main Scripts\\Lua Roblox\\Functions Tester .lua",
+      "name": "Functions Tester .lua",
+      "inputBytes": 130266,
+      "attempted": 120,
+      "ok": 120,
+      "refused": 0,
+      "failed": 0,
+      "deterministic": 120,
+      "nondeterministic": [],
+      "collisions": [],
+      "refusals": [],
+      "errors": [],
+      "firstOutputSha": "840897f5bd4b0a4af28c43746b94c1134f566ba1dbf5696e045788c4adc97462"
+    },
+    {
+      "file": "D:\\Main Scripts\\Lua Roblox\\SBSD-Wind.lua",
+      "name": "SBSD-Wind.lua",
+      "inputBytes": 41905,
+      "attempted": 120,
+      "ok": 120,
+      "refused": 0,
+      "failed": 0,
+      "deterministic": 120,
+      "nondeterministic": [],
+      "collisions": [],
+      "refusals": [],
+      "errors": [],
+      "firstOutputSha": "1c6910e2fa188500a5eec809c93040fb36d9b6cde09bca8e08934d5ace4574bb"
+    },
+    {
+      "file": "D:\\Main Scripts\\Lua Roblox\\Tsb-Main.luau",
+      "name": "Tsb-Main.luau",
+      "inputBytes": 118294,
+      "attempted": 120,
+      "ok": 120,
+      "refused": 0,
+      "failed": 0,
+      "deterministic": 120,
+      "nondeterministic": [],
+      "collisions": [],
+      "refusals": [],
+      "errors": [],
+      "firstOutputSha": "dc4c07d9df9cbbacc5e93ae03c5cd84e4c05bd572276bfefe52465393281d96f"
+    }
+  ],
+  "totalBuilds": 720,
+  "failures": 0
+}

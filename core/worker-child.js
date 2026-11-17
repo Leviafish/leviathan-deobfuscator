@@ -16,6 +16,40 @@ const MEM_TOTAL = (() => {
   return 1024 * 1024 * 1024;
 })();
 const LOW_MEM_WORKER_MB = MEM_TOTAL < 1.2 * 1024 * 1024 * 1024 ? 200 : 800;
+const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
+const MAX_RESULT_BYTES = 32 * 1024 * 1024;
+
+function checkedSource(payload) {
+  const source = payload && typeof payload.source === 'string' ? payload.source : '';
+  if (Buffer.byteLength(source, 'utf8') > MAX_SOURCE_BYTES) {
+    throw new Error('worker payload exceeds the ' + (MAX_SOURCE_BYTES / 1024 / 1024) + ' MB source limit');
+  }
+  return source;
+}
+
+function checkedResult(result) {
+  let size = 0;
+  try {
+    if (result && typeof result.output === 'string') size = Buffer.byteLength(result.output, 'utf8');
+  } catch {}
+  if (size > MAX_RESULT_BYTES) {
+    throw new Error('worker result exceeds the ' + (MAX_RESULT_BYTES / 1024 / 1024) + ' MB result limit');
+  }
+  return result;
+}
+
+function sendMessage(message) {
+  if (!parentPort) return;
+  try {
+    parentPort.postMessage(message);
+  } catch (err) {
+    try {
+      parentPort.postMessage({ type: 'result', ok: false, id: message && message.id, error: 'worker result could not be sent: ' + String((err && err.message) || err).slice(0, 200) });
+    } catch {
+      try { process.exitCode = 1; } catch {}
+    }
+  }
+}
 
 let prometheusMod = null;
 let luaobfMod = null;
@@ -30,7 +64,7 @@ const WORKER_TASKS = {
   prometheus: (payload) => {
     if (!prometheusMod) return { rejected: true, reason: 'vendor_missing' };
     try {
-      const out = prometheusMod.deobfuscate(payload.source, payload.options || {});
+      const out = prometheusMod.deobfuscate(checkedSource(payload), payload.options || {});
       const code = out && typeof out === 'object' ? out.code : out;
       return { output: typeof code === 'string' ? code : String(code || ''), family: 'prometheus', notes: out && out.notes, stats: out && out.stats };
     } catch (err) {
@@ -44,7 +78,7 @@ const WORKER_TASKS = {
     if (!luaobfMod) return { rejected: true, reason: 'vendor_missing' };
     let r;
     try {
-      r = luaobfMod.deobf(payload.source, { log: false });
+      r = luaobfMod.deobf(checkedSource(payload), { log: false });
     } catch (err) {
       const det = err && err.detection;
       if (det && det.reason) return { rejected: true, reason: det.reason };
@@ -59,19 +93,20 @@ const WORKER_TASKS = {
   },
   beautify: (payload) => {
     const { beautify } = require('./beautify');
-    return { output: beautify(payload.source) };
+    return { output: beautify(checkedSource(payload)) };
   },
   clyde: (payload) => {
     if (!clydeMod) return { rejected: true, reason: 'vendor_missing' };
-    const det = clydeMod.detectClyde(payload.source);
+    const source = checkedSource(payload);
+    const det = clydeMod.detectClyde(source);
     if (!det || !det.isClyde) return { rejected: true, reason: 'not_clyde' };
-    const out = clydeMod.deobfuscateClyde(payload.source);
+    const out = clydeMod.deobfuscateClyde(source);
     return { output: typeof out === 'string' ? out : String(out) };
   },
   ironveil: (payload) => {
     if (!ironveilMod) return { rejected: true, reason: 'vendor_missing' };
     try {
-      const out = ironveilMod.deobfuscate(payload.source);
+      const out = ironveilMod.deobfuscate(checkedSource(payload));
       return { output: typeof out === 'string' ? out : String(out) };
     } catch (err) {
       return { rejected: true, reason: (err && err.message ? err.message : 'not_ironveil').slice(0, 120) };
@@ -87,8 +122,8 @@ if (parentPort && workerData) {
       if (!fn) throw new Error('unknown task: ' + task);
       return fn(payload);
     })
-    .then((result) => parentPort.postMessage({ type: 'result', ok: true, result }))
-    .catch((err) => parentPort.postMessage({ type: 'result', ok: false, error: (err && err.message) || String(err) }));
+    .then((result) => sendMessage({ type: 'result', ok: true, result: checkedResult(result) }))
+    .catch((err) => sendMessage({ type: 'result', ok: false, error: String((err && err.message) || err).slice(0, 1000) }));
 }
 
 if (parentPort && !workerData) {
@@ -100,10 +135,10 @@ if (parentPort && !workerData) {
         if (!fn) throw new Error('unknown task: ' + msg.task);
         return fn(msg.payload);
       })
-      .then((result) => parentPort.postMessage({ type: 'result', ok: true, id: msg.id, result }))
-      .catch((err) => parentPort.postMessage({ type: 'result', ok: false, id: msg.id, error: (err && err.message) || String(err) }));
+      .then((result) => sendMessage({ type: 'result', ok: true, id: msg.id, result: checkedResult(result) }))
+      .catch((err) => sendMessage({ type: 'result', ok: false, id: msg.id, error: String((err && err.message) || err).slice(0, 1000) }));
   });
-  parentPort.postMessage({ type: 'ready' });
+  sendMessage({ type: 'ready' });
 }
 
 module.exports = { WORKER_TASKS, LOW_MEM_WORKER_MB };

@@ -748,13 +748,6 @@ exec = function(P, upvals, src, base, nargs)
         local v = stack[sp]; sp = sp - 1
         if cellset[slot] then slots[slot].v = v else slots[slot] = v end
       end
-    elseif op == 46 then
-      A = code[pc-3]
-      local n = A
-      if n < 0 then n = sp end
-      local res = {n = n}
-      for i = 1, n do res[i] = stack[sp-n+i] end
-      return res
     else
       C_ERROR("bad vm opcode " .. C_TOSTR(op))
     end

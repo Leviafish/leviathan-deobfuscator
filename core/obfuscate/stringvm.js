@@ -23,12 +23,14 @@
 
 // lazy require to avoid a circular dependency with transforms.js
 function newName(rng, forbidden) {
-  const { genObfuscatedIdentifier } = require('./transforms');
-  for (let i = 0; i < 60; i++) {
-    const n = genObfuscatedIdentifier(rng);
-    if (!forbidden || !forbidden.has(n)) return n;
-  }
-  return genObfuscatedIdentifier(rng) + 'P';
+  const names = require('./names');
+  const factory = names.factoryFor(rng);
+  if (forbidden) factory.forbidAll(forbidden);
+  // The factory guarantees the name is unique within the build and that it
+  // starts with '_' + a letter, so it can never be a keyword. The old
+  // fallback appended 'P' to a generated name WITHOUT checking the forbidden
+  // set, so it could land on a name the script already owned.
+  return factory.next('mixed');
 }
 
 const traps = require('./traps');

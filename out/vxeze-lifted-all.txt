@@ -1,0 +1,2394 @@
+-- BLOCK 1  slots=23
+L1: r1 = upvalue[1]
+L2: if not truthy(r1) then goto L10 end
+L3: -- no operation
+L4: r2 = r0
+L5: r1 = (G["type"] or ENV["type"]); goto L7
+L7: r1, ... = r1(r2, ..., r2)
+L8: if (r1 == "function") ~= false then goto L12 else goto L10 end
+L10: r1 = (0 == 1); goto L11
+L11: return r1, ..., r1
+L12: r1 = (G["pcall"] or ENV["pcall"]); goto L14
+L14: r2 = upvalue[1]
+L15: r3 = r0
+L16: r1, ... = r1(r2, ..., r3)
+L17: r3 = r1
+L18: if not truthy(r3) then goto L23 end
+L19: if (type(r2) == "boolean" and r2 == true) ~= false then goto L22 else goto L21 end
+L21: r3 = (0 == 1); goto L23
+L22: r3 = (1 == 1); goto L23
+L23: return r3, ..., r3
+
+-- BLOCK 2  slots=16
+L1: -- no operation
+L2: r3 = r0
+L3: r2 = (G["type"] or ENV["type"]); goto L5
+L5: r2, ... = r2(r3, ..., r3)
+L6: if (r2 == "table") ~= false then goto L10 else goto L8 end
+L8: r2 = nil
+L9: return r2, ..., r2
+L10: -- no operation; goto L12
+L12: r3 = r0
+L13: r4 = r1
+L14: r2 = upvalue[1]
+L15: r2, ... = r2(r3, ..., r4)
+L16: return r2, ..., r2
+
+-- BLOCK 3  slots=3
+L1: r0 = (G["game"] or ENV["game"])["HttpGet"]; goto L3
+L3: return r0, ..., r0
+
+-- BLOCK 4  slots=28
+L1: -- no operation
+L2: r2 = r0
+L3: r1 = (G["type"] or ENV["type"]); goto L5
+L5: r1, ... = r1(r2, ..., r2)
+L6: if (r1 == "function") ~= false then goto L9 else goto L8 end
+L8: return r0, ..., r-1
+L9: r2 = upvalue[1]
+L10: -- no operation
+L11: r1 = (G["type"] or ENV["type"]); goto L13
+L13: r1, ... = r1(r2, ..., r2)
+L14: if (r1 == "function") ~= true then goto L21 else goto L16 end
+L16: r1 = (G["pcall"] or ENV["pcall"]); goto L18
+L18: r2 = upvalue[1]
+L19: r3 = r0
+L20: r1, ... = r1(r2, ..., r3)
+L21: r1 = upvalue[2]
+L22: if not truthy(r1) then goto L28 end
+L23: r1 = (G["pcall"] or ENV["pcall"]); goto L25
+L25: r2 = upvalue[2]
+L26: r3 = r0
+L27: r1, ... = r1(r2, ..., r3)
+L28: return r0, ..., r-1
+
+-- BLOCK 5  slots=194
+L1: r0 = upvalue[1]
+L2: -- no operation
+L3: r2 = r0
+L4: r1 = (G["type"] or ENV["type"]); goto L6
+L6: r1, ... = r1(r2, ..., r2)
+L7: if (r1 == "function") ~= false then goto L10 else goto L9 end
+L9: -- unconditional branch; goto L29
+L10: r2 = upvalue[2]
+L11: -- no operation
+L12: r1 = (G["type"] or ENV["type"]); goto L14
+L14: r1, ... = r1(r2, ..., r2)
+L15: if (r1 == "function") ~= true then goto L22 else goto L17 end
+L17: r1 = (G["pcall"] or ENV["pcall"]); goto L19
+L19: r2 = upvalue[2]
+L20: r3 = r0
+L21: r1, ... = r1(r2, ..., r3)
+L22: r1 = upvalue[3]
+L23: if not truthy(r1) then goto L29 end
+L24: r1 = (G["pcall"] or ENV["pcall"]); goto L26
+L26: r2 = upvalue[3]
+L27: r3 = r0
+L28: r1, ... = r1(r2, ..., r3)
+L29: r0 = (G["loadstring"] or ENV["loadstring"]); goto L31
+L31: if truthy(r0) then goto L34 end
+L32: r0 = (G["load"] or ENV["load"]); goto L34
+L34: -- no operation
+L35: r2 = r0
+L36: r1 = (G["type"] or ENV["type"]); goto L38
+L38: r1, ... = r1(r2, ..., r2)
+L39: if (r1 == "function") ~= false then goto L42 else goto L41 end
+L41: -- unconditional branch; goto L61
+L42: r2 = upvalue[2]
+L43: -- no operation
+L44: r1 = (G["type"] or ENV["type"]); goto L46
+L46: r1, ... = r1(r2, ..., r2)
+L47: if (r1 == "function") ~= true then goto L54 else goto L49 end
+L49: r1 = (G["pcall"] or ENV["pcall"]); goto L51
+L51: r2 = upvalue[2]
+L52: r3 = r0
+L53: r1, ... = r1(r2, ..., r3)
+L54: r1 = upvalue[3]
+L55: if not truthy(r1) then goto L61 end
+L56: r1 = (G["pcall"] or ENV["pcall"]); goto L58
+L58: r2 = upvalue[3]
+L59: r3 = r0
+L60: r1, ... = r1(r2, ..., r3)
+L61: r0 = upvalue[4]
+L62: -- no operation
+L63: r2 = r0
+L64: r1 = (G["type"] or ENV["type"]); goto L66
+L66: r1, ... = r1(r2, ..., r2)
+L67: if (r1 == "function") ~= false then goto L70 else goto L69 end
+L69: -- unconditional branch; goto L89
+L70: r2 = upvalue[2]
+L71: -- no operation
+L72: r1 = (G["type"] or ENV["type"]); goto L74
+L74: r1, ... = r1(r2, ..., r2)
+L75: if (r1 == "function") ~= true then goto L82 else goto L77 end
+L77: r1 = (G["pcall"] or ENV["pcall"]); goto L79
+L79: r2 = upvalue[2]
+L80: r3 = r0
+L81: r1, ... = r1(r2, ..., r3)
+L82: r1 = upvalue[3]
+L83: if not truthy(r1) then goto L89 end
+L84: r1 = (G["pcall"] or ENV["pcall"]); goto L86
+L86: r2 = upvalue[3]
+L87: r3 = r0
+L88: r1, ... = r1(r2, ..., r3)
+L89: r0 = upvalue[5]
+L90: -- no operation
+L91: r2 = r0
+L92: r1 = (G["type"] or ENV["type"]); goto L94
+L94: r1, ... = r1(r2, ..., r2)
+L95: if (r1 == "function") ~= false then goto L98 else goto L97 end
+L97: -- unconditional branch; goto L117
+L98: r2 = upvalue[2]
+L99: -- no operation
+L100: r1 = (G["type"] or ENV["type"]); goto L102
+L102: r1, ... = r1(r2, ..., r2)
+L103: if (r1 == "function") ~= true then goto L110 else goto L105 end
+L105: r1 = (G["pcall"] or ENV["pcall"]); goto L107
+L107: r2 = upvalue[2]
+L108: r3 = r0
+L109: r1, ... = r1(r2, ..., r3)
+L110: r1 = upvalue[3]
+L111: if not truthy(r1) then goto L117 end
+L112: r1 = (G["pcall"] or ENV["pcall"]); goto L114
+L114: r2 = upvalue[3]
+L115: r3 = r0
+L116: r1, ... = r1(r2, ..., r3)
+L117: r1 = upvalue[1]
+L118: r2 = upvalue[6]
+L119: if not truthy(r2) then goto L127 end
+L120: -- no operation
+L121: r3 = r1
+L122: r2 = (G["type"] or ENV["type"]); goto L124
+L124: r2, ... = r2(r3, ..., r3)
+L125: if (r2 == "function") ~= false then goto L129 else goto L127 end
+L127: r0 = (0 == 1); goto L128
+L128: -- unconditional branch; goto L140
+L129: r2 = (G["pcall"] or ENV["pcall"]); goto L131
+L131: r3 = upvalue[6]
+L132: r4 = r1
+L133: r2, ... = r2(r3, ..., r4)
+L134: r0 = r2
+L135: if not truthy(r0) then goto L140 end
+L136: if (type(r3) == "boolean" and r3 == true) ~= false then goto L139 else goto L138 end
+L138: r0 = (0 == 1); goto L140
+L139: r0 = (1 == 1); goto L140
+L140: if truthy(r0) then goto L189 end
+L141: r1 = upvalue[4]
+L142: r2 = upvalue[6]
+L143: if not truthy(r2) then goto L151 end
+L144: -- no operation
+L145: r3 = r1
+L146: r2 = (G["type"] or ENV["type"]); goto L148
+L148: r2, ... = r2(r3, ..., r3)
+L149: if (r2 == "function") ~= false then goto L153 else goto L151 end
+L151: r0 = (0 == 1); goto L152
+L152: -- unconditional branch; goto L164
+L153: r2 = (G["pcall"] or ENV["pcall"]); goto L155
+L155: r3 = upvalue[6]
+L156: r4 = r1
+L157: r2, ... = r2(r3, ..., r4)
+L158: r0 = r2
+L159: if not truthy(r0) then goto L164 end
+L160: if (type(r3) == "boolean" and r3 == true) ~= false then goto L163 else goto L162 end
+L162: r0 = (0 == 1); goto L164
+L163: r0 = (1 == 1); goto L164
+L164: if truthy(r0) then goto L189 end
+L165: r1 = upvalue[5]
+L166: r2 = upvalue[6]
+L167: if not truthy(r2) then goto L175 end
+L168: -- no operation
+L169: r3 = r1
+L170: r2 = (G["type"] or ENV["type"]); goto L172
+L172: r2, ... = r2(r3, ..., r3)
+L173: if (r2 == "function") ~= false then goto L177 else goto L175 end
+L175: r0 = (0 == 1); goto L176
+L176: -- unconditional branch; goto L188
+L177: r2 = (G["pcall"] or ENV["pcall"]); goto L179
+L179: r3 = upvalue[6]
+L180: r4 = r1
+L181: r2, ... = r2(r3, ..., r4)
+L182: r0 = r2
+L183: if not truthy(r0) then goto L188 end
+L184: if (type(r3) == "boolean" and r3 == true) ~= false then goto L187 else goto L186 end
+L186: r0 = (0 == 1); goto L188
+L187: r0 = (1 == 1); goto L188
+L188: if not truthy(r0) then goto L194 end
+L189: r0 = (G["error"] or ENV["error"]); goto L191
+L191: r1 = "Hook Detected"
+L192: r2 = 0
+L193: r0, ... = r0(r1, ..., r2)
+L194: return r0, ..., r-1
+
+-- BLOCK 6  slots=14
+L1: r1 = (G["game"] or ENV["game"]); goto L3
+L3: r3 = "Players"
+L4: r1 = r1["GetService"] -- the fast-call path replaces this and advances by 2; goto L6
+L6: r1, ... = r1(r2, ..., r3)
+L7: r0 = r1["LocalPlayer"]; goto L9
+L9: if not truthy(r0) then goto L14 end
+L10: r3 = "Hook Detected"
+L11: r1 = r0["Kick"] -- the fast-call path replaces this and advances by 2; goto L13
+L13: r1, ... = r1(r2, ..., r3)
+L14: return r0, ..., r-1
+
+-- BLOCK 7  slots=57
+L1: r5 = upvalue[1]
+L2: r4 = r5 * 48271
+L3: r3 = r4 + 1
+L4: r2 = r3 % 2147483647
+L5: upvalue[1] = r2
+L6: r3 = 3
+L7: r5 = 60
+L8: r7 = 2
+L9: -- no operation; goto L11
+L11: r9 = r0
+L12: r10 = 6
+L13: r8 = (G["math"] or ENV["math"])["min"]; goto L15
+L15: r8, ... = r8(r9, ..., r10)
+L16: r6 = r7 ^ r8
+L17: -- no operation; goto L19
+L19: r4 = (G["math"] or ENV["math"])["min"]; goto L21
+L21: r4, ... = r4(r5, ..., r6)
+L22: -- no operation; goto L24
+L24: r2 = (G["math"] or ENV["math"])["max"]; goto L26
+L26: r2, ... = r2(r3, ..., r4)
+L27: r6 = 300
+L28: r8 = 0
+L29: -- no operation
+L30: r11 = r1
+L31: r10 = (G["tonumber"] or ENV["tonumber"]); goto L33
+L33: r10, ... = r10(r11, ..., r11)
+L34: r9 = r10 or (0 or false)
+L35: -- no operation; goto L37
+L37: r7 = (G["math"] or ENV["math"])["max"]; goto L39
+L39: r7, ... = r7(r8, ..., r9)
+L40: -- no operation; goto L42
+L42: r5 = (G["math"] or ENV["math"])["min"]; goto L44
+L44: r5, ... = r5(r6, ..., r7)
+L45: -- no operation; goto L47
+L47: r4 = r2
+L48: r3 = (G["math"] or ENV["math"])["max"]; goto L50
+L50: r3, ... = r3(r4, ..., r5)
+L51: r2 = r3
+L52: r5 = r2 * 0.25000000000000000
+L53: r7 = upvalue[1]
+L54: r6 = r7 / 2147483647
+L55: r4 = r5 * r6
+L56: r3 = r2 + r4
+L57: return r3, ..., r3
+
+-- BLOCK 8  slots=77
+L1: r6 = upvalue[1]
+L2: r5 = r6 * 48271
+L3: r4 = r5 + 1
+L4: r3 = r4 % 2147483647
+L5: upvalue[1] = r3
+L6: r4 = 3
+L7: r6 = 60
+L8: r8 = 2
+L9: -- no operation; goto L11
+L11: r10 = r0
+L12: r11 = 6
+L13: r9 = (G["math"] or ENV["math"])["min"]; goto L15
+L15: r9, ... = r9(r10, ..., r11)
+L16: r7 = r8 ^ r9
+L17: -- no operation; goto L19
+L19: r5 = (G["math"] or ENV["math"])["min"]; goto L21
+L21: r5, ... = r5(r6, ..., r7)
+L22: -- no operation; goto L24
+L24: r3 = (G["math"] or ENV["math"])["max"]; goto L26
+L26: r3, ... = r3(r4, ..., r5)
+L27: r7 = 300
+L28: r9 = 0
+L29: -- no operation
+L30: r12 = r1
+L31: r11 = (G["tonumber"] or ENV["tonumber"]); goto L33
+L33: r11, ... = r11(r12, ..., r12)
+L34: r10 = r11 or (0 or false)
+L35: -- no operation; goto L37
+L37: r8 = (G["math"] or ENV["math"])["max"]; goto L39
+L39: r8, ... = r8(r9, ..., r10)
+L40: -- no operation; goto L42
+L42: r6 = (G["math"] or ENV["math"])["min"]; goto L44
+L44: r6, ... = r6(r7, ..., r8)
+L45: -- no operation; goto L47
+L47: r5 = r3
+L48: r4 = (G["math"] or ENV["math"])["max"]; goto L50
+L50: r4, ... = r4(r5, ..., r6)
+L51: r3 = r4
+L52: r5 = r3 * 0.25000000000000000
+L53: r7 = upvalue[1]
+L54: r6 = r7 / 2147483647
+L55: r4 = r5 * r6
+L56: r2 = r3 + r4
+L57: r3 = (G["task"] or ENV["task"]); goto L59
+L59: if not truthy(r3) then goto L73 end
+L60: r4 = (G["task"] or ENV["task"])["wait"]; goto L62
+L62: -- no operation
+L63: r3 = (G["type"] or ENV["type"]); goto L65
+L65: r3, ... = r3(r4, ..., r4)
+L66: if (r3 == "function") ~= true then goto L73 else goto L68 end
+L68: r3 = (G["task"] or ENV["task"])["wait"]; goto L70
+L70: r4 = r2
+L71: r3, ... = r3(r4, ..., r4)
+L72: return r0, ..., r-1
+L73: r3 = (G["wait"] or ENV["wait"]); goto L75
+L75: r4 = r2
+L76: r3, ... = r3(r4, ..., r4)
+L77: return r0, ..., r-1
+
+-- BLOCK 9  slots=68
+L1: if truthy(r0) then goto L6 end
+L2: r2 = 0
+L3: r3 = nil
+L4: r4 = nil
+L5: return r2, ..., r4
+L6: -- no operation
+L7: r3 = r1
+L8: r2 = (G["type"] or ENV["type"]); goto L10
+L10: r2, ... = r2(r3, ..., r3)
+L11: if (r2 == "string") ~= true then goto L17 else goto L13 end
+L13: r2 = 200
+L14: r3 = r1
+L15: r4 = nil
+L16: return r2, ..., r4
+L17: -- no operation
+L18: r3 = r1
+L19: r2 = (G["type"] or ENV["type"]); goto L21
+L21: r2, ... = r2(r3, ..., r3)
+L22: if (r2 == "table") ~= false then goto L28 else goto L24 end
+L24: r2 = 0
+L25: r3 = nil
+L26: r4 = nil
+L27: return r2, ..., r4
+L28: r3 = r1["StatusCode"]; goto L30
+L30: if truthy(r3) then goto L39 end
+L31: r3 = r1["Status"]; goto L33
+L33: if truthy(r3) then goto L39 end
+L34: r3 = r1["status_code"]; goto L36
+L36: if truthy(r3) then goto L39 end
+L37: r3 = r1["status"]; goto L39
+L39: -- no operation
+L40: r2 = (G["tonumber"] or ENV["tonumber"]); goto L42
+L42: r2, ... = r2(r3, ..., r3)
+L43: if truthy(r2) then goto L51 end
+L44: r3 = r1["Success"]; goto L46
+L46: if (type(r3) == "boolean" and r3 == false) ~= true then goto L50 else goto L48 end
+L48: r2 = 0
+L49: -- unconditional branch; goto L51
+L50: r2 = 200
+L51: r3 = r2
+L52: r4 = r1["Body"]; goto L54
+L54: if truthy(r4) then goto L63 end
+L55: r4 = r1["body"]; goto L57
+L57: if truthy(r4) then goto L63 end
+L58: r4 = r1["ResponseBody"]; goto L60
+L60: if truthy(r4) then goto L63 end
+L61: r4 = r1["response_body"]; goto L63
+L63: r5 = r1["Headers"]; goto L65
+L65: if truthy(r5) then goto L68 end
+L66: r5 = r1["headers"]; goto L68
+L68: return r3, ..., r5
+
+-- BLOCK 10  slots=59
+L1: -- no operation
+L2: r4 = r1
+L3: r3 = (G["type"] or ENV["type"]); goto L5
+L5: r3, ... = r3(r4, ..., r4)
+L6: if (r3 == "table") ~= true then goto L15 else goto L8 end
+L8: r3 = r1["retryAfterSeconds"]; goto L10
+L10: -- no operation
+L11: r2 = (G["tonumber"] or ENV["tonumber"]); goto L13
+L13: r2, ... = r2(r3, ..., r3)
+L14: if truthy(r2) then goto L16 end
+L15: r2 = nil
+L16: -- no operation
+L17: r4 = r0
+L18: r3 = (G["type"] or ENV["type"]); goto L20
+L20: r3, ... = r3(r4, ..., r4)
+L21: if (r3 == "table") ~= true then goto L46 else goto L23 end
+L23: r3 = (G["pairs"] or ENV["pairs"]); goto L25
+L25: r4 = r0
+L26: r3, ... = r3(r4, ..., r4)
+L27: if type(r3) ~= "function" then error("attempt to iterate over a " .. type(r3) .. " value") end; goto L44
+L28: -- no operation
+L29: r9 = r6
+L30: r8 = (G["tostring"] or ENV["tostring"]); goto L32
+L32: r8, ... = r8(r9, ..., r9)
+L33: r8 = r8["lower"] -- the fast-call path replaces this and advances by 2; goto L35
+L35: r8, ... = r8(r9, ..., r9)
+L36: if (r8 == "retry-after") ~= true then goto L44 else goto L38 end
+L38: -- no operation
+L39: r9 = r7
+L40: r8 = (G["tonumber"] or ENV["tonumber"]); goto L42
+L42: r8, ... = r8(r9, ..., r9)
+L43: r2 = r8 or (r2 or false)
+L44: r6, ... = r3(r4, r5); if r6 ~= nil then goto L28 else goto L46 end
+L46: r4 = 300
+L47: r6 = 0
+L48: r7 = r2 or (3 or false)
+L49: -- no operation; goto L51
+L51: r5 = (G["math"] or ENV["math"])["max"]; goto L53
+L53: r5, ... = r5(r6, ..., r7)
+L54: -- no operation; goto L56
+L56: r3 = (G["math"] or ENV["math"])["min"]; goto L58
+L58: r3, ... = r3(r4, ..., r5)
+L59: return r3, ..., r3
+
+-- BLOCK 11  slots=52
+L1: if (r0 == 429) ~= true then goto L16 else goto L3 end
+L3: -- no operation
+L4: r3 = r1
+L5: r2 = (G["type"] or ENV["type"]); goto L7
+L7: r2, ... = r2(r3, ..., r3)
+L8: if (r2 == "table") ~= true then goto L16 else goto L10 end
+L10: r2 = r1["code"]; goto L12
+L12: if (r2 == "ACTIVE_SESSIONS_FULL") ~= true then goto L16 else goto L14 end
+L14: r2 = (0 == 1); goto L15
+L15: return r2, ..., r2
+L16: r2 = (1 == 1); goto L17
+L17: if (r0 == 0) ~= false then goto L52 else goto L19 end
+L19: r2 = (1 == 1); goto L20
+L20: if (r0 == 408) ~= false then goto L52 else goto L22 end
+L22: r2 = (1 == 1); goto L23
+L23: if (r0 == 425) ~= false then goto L52 else goto L25 end
+L25: r2 = (1 == 1); goto L26
+L26: if (r0 == 429) ~= false then goto L52 else goto L28 end
+L28: r3 = 500
+L29: if r3 <= r0 then goto L31 else goto L35 end
+L31: r2 = (1 == 1); goto L32
+L32: r3 = 599
+L33: if r0 <= r3 then goto L52 else goto L35 end
+L35: r2 = (0 == 1); goto L36
+L36: if (r0 == 409) ~= true then goto L52 else goto L38 end
+L38: r2 = (0 == 1); goto L39
+L39: -- no operation
+L40: r4 = r1
+L41: r3 = (G["type"] or ENV["type"]); goto L43
+L43: r3, ... = r3(r4, ..., r4)
+L44: if (r3 == "table") ~= true then goto L52 else goto L46 end
+L46: r3 = r1["code"]; goto L48
+L48: if (r3 == "VERIFY_IN_PROGRESS") ~= false then goto L51 else goto L50 end
+L50: r2 = (0 == 1); goto L52
+L51: r2 = (1 == 1); goto L52
+L52: return r2, ..., r2
+
+-- BLOCK 12  slots=16
+L1: r0 = upvalue[1]
+L2: r1 = upvalue[1]
+L3: r2 = (G["pcall"] or ENV["pcall"]); goto L5
+L5: r3 = upvalue[2]
+L6: r4 = upvalue[3]
+L7: r2, ... = r2(r3, ..., r4)
+L8: r0["ok"] = r2; goto L10
+L10: r1["response"] = r3; goto L12
+L12: r0 = upvalue[1]
+L13: r1 = (1 == 1); goto L14
+L14: r0["done"] = r1; goto L16
+L16: return r0, ..., r-1
+
+-- BLOCK 13  slots=96
+L1: r3 = r0["Url"]; goto L3
+L3: r5 = r0["Headers"]; goto L5
+L5: if not truthy(r5) then goto L11 end
+L6: r5 = r0["Headers"]; goto L8
+L8: r4 = r5["Authorization"]; goto L10
+L10: if truthy(r4) then goto L12 end
+L11: r4 = ""
+L12: r6 = upvalue[1]
+L13: r5 = r6[r3]
+L14: if not truthy(r5) then goto L37 end
+L15: r6 = r5["body"]; goto L17
+L17: r7 = r0["Body"]; goto L19
+L19: if r6 == r7 then goto L21 else goto L25 end
+L21: r6 = r5["authorization"]; goto L23
+L23: if r6 == r4 then goto L37 else goto L25 end
+L25: r6 = r5["done"]; goto L27
+L27: if truthy(r6) then goto L33 end
+L28: r6 = (0 == 1); goto L29
+L29: r7 = "[VXEZE_TRANSIENT] request still pending"
+L30: r8 = (1 == 1); goto L31
+L31: close_upvalues(r5)
+L32: return r6, ..., r8
+L33: r6 = upvalue[1]
+L34: r7 = nil
+L35: r6[r3] = r7
+L36: r5 = nil
+L37: if truthy(r5) then goto L62 end
+L38: r6 = { ... } -- table literal from {7, 4, 6}
+L39: r7 = (0 == 1); goto L40
+L40: r6["done"] = r7; goto L42
+L42: r7 = r0["Body"]; goto L44
+L44: r6["body"] = r7; goto L46
+L46: r6["authorization"] = r4; goto L48
+L48: r5 = r6
+L49: r6 = upvalue[1]
+L50: r6[r3] = r5
+L51: r6 = r2
+L52: if truthy(r6) then goto L55 end
+L53: r6 = (G["httpRequest"] or ENV["httpRequest"]); goto L55
+L55: r7 = (G["task"] or ENV["task"])["spawn"]; goto L57
+L57: r8 = closure(BLOCK_CLOSURES[1]); goto L61
+L58: -- CAPTURE: open upvalue 5
+L59: -- CAPTURE: register r6
+L60: -- CAPTURE: register r0
+L61: r7, ... = r7(r8, ..., r8)
+L62: r6 = (G["os"] or ENV["os"])["clock"]; goto L64
+L64: r6, ... = r6(r7, ..., r6)
+L65: r7 = r5["done"]; goto L67
+L67: if truthy(r7) then goto L79 end
+L68: r8 = (G["os"] or ENV["os"])["clock"]; goto L70
+L70: r8, ... = r8(r9, ..., r8)
+L71: r7 = r8 - r6
+L72: if r7 < r1 then goto L74 else goto L79 end
+L74: r7 = (G["task"] or ENV["task"])["wait"]; goto L76
+L76: r8 = 0.050000000000000003
+L77: r7, ... = r7(r8, ..., r8)
+L78: -- interrupt hook, then the branch; goto L65
+L79: r7 = r5["done"]; goto L81
+L81: if truthy(r7) then goto L87 end
+L82: r7 = (0 == 1); goto L83
+L83: r8 = "[VXEZE_TRANSIENT] request timed out"
+L84: r9 = (1 == 1); goto L85
+L85: close_upvalues(r5)
+L86: return r7, ..., r9
+L87: r7 = upvalue[1]
+L88: r8 = nil
+L89: r7[r3] = r8
+L90: r7 = r5["ok"]; goto L92
+L92: r8 = r5["response"]; goto L94
+L94: r9 = (0 == 1); goto L95
+L95: close_upvalues(r5)
+L96: return r7, ..., r9
+
+-- BLOCK 14  slots=8
+L1: r0 = upvalue[1]
+L2: r1 = (G["game"] or ENV["game"]); goto L4
+L4: r3 = upvalue[2]
+L5: r2 = r3["Url"]; goto L7
+L7: r0, ... = r0(r1, ..., r2)
+L8: return r0, ... (to the top)
+
+-- BLOCK 15  slots=51
+L1: r1 = upvalue[1]
+L2: -- no operation
+L3: r3 = r1
+L4: r2 = (G["type"] or ENV["type"]); goto L6
+L6: r2, ... = r2(r3, ..., r3)
+L7: if (r2 == "function") ~= true then goto L13 else goto L9 end
+L9: r2 = r1
+L10: r3 = r0
+L11: r2, ... = r2(r3, ..., r3)
+L12: return r2, ... (to the top)
+L13: r2 = (G["pcall"] or ENV["pcall"]); goto L15
+L15: r3 = closure(BLOCK_CLOSURES[1]); goto L18
+L16: -- CAPTURE: parent upvalue 2
+L17: -- CAPTURE: register r0
+L18: r2, ... = r2(r3, ..., r3)
+L19: if not truthy(r2) then goto L27 end
+L20: r4 = { ... } -- table literal from {5, 6}
+L21: r5 = 200
+L22: r4["StatusCode"] = r5; goto L24
+L24: r4["Body"] = r3; goto L26
+L26: return r4, ..., r4
+L27: -- no operation
+L28: r7 = r3
+L29: r6 = (G["tostring"] or ENV["tostring"]); goto L31
+L31: r6, ... = r6(r7, ..., r7)
+L32: r8 = "[Hh][Tt][Tt][Pp][^%d]*(%d%d%d)"
+L33: r6 = r6["match"] -- the fast-call path replaces this and advances by 2; goto L35
+L35: r6, ... = r6(r7, ..., r8)
+L36: -- no operation
+L37: r5 = (G["tonumber"] or ENV["tonumber"]); goto L39
+L39: r5, ... = r5(... (to the top))
+L40: r4 = r5 or (0 or false)
+L41: r5 = { ... } -- table literal from {5, 6}
+L42: r5["StatusCode"] = r4; goto L44
+L44: -- no operation
+L45: r7 = r3
+L46: r6 = (G["tostring"] or ENV["tostring"]); goto L48
+L48: r6, ... = r6(r7, ..., r7)
+L49: r5["Body"] = r6; goto L51
+L51: return r5, ..., r5
+
+-- BLOCK 16  slots=212
+L1: r1 = nil
+L2: r2 = nil
+L3: r3 = nil
+L4: r4 = 0
+L5: r5 = upvalue[1]
+L6: r6 = { ... } -- table literal from {0, 1}
+L7: r6["Url"] = r0; goto L9
+L9: r7 = "GET"
+L10: r6["Method"] = r7; goto L12
+L12: r7 = 15
+L13: r8 = upvalue[2]
+L14: r5, ... = r5(r6, ..., r8)
+L15: r1 = r5
+L16: r2 = r6
+L17: r3 = r7
+L18: if not truthy(r3) then goto L97 end
+L19: r4 = r4 + 1
+L20: r5 = r4
+L21: r10 = upvalue[3]
+L22: r9 = r10 * 48271
+L23: r8 = r9 + 1
+L24: r7 = r8 % 2147483647
+L25: upvalue[3] = r7
+L26: r8 = 3
+L27: r10 = 60
+L28: r12 = 2
+L29: -- no operation; goto L31
+L31: r14 = r5
+L32: r15 = 6
+L33: r13 = (G["math"] or ENV["math"])["min"]; goto L35
+L35: r13, ... = r13(r14, ..., r15)
+L36: r11 = r12 ^ r13
+L37: -- no operation; goto L39
+L39: r9 = (G["math"] or ENV["math"])["min"]; goto L41
+L41: r9, ... = r9(r10, ..., r11)
+L42: -- no operation; goto L44
+L44: r7 = (G["math"] or ENV["math"])["max"]; goto L46
+L46: r7, ... = r7(r8, ..., r9)
+L47: r11 = 300
+L48: r13 = 0
+L49: r16 = 3
+L50: -- no operation
+L51: r15 = (G["tonumber"] or ENV["tonumber"]); goto L53
+L53: r15, ... = r15(r16, ..., r16)
+L54: r14 = r15 or (0 or false)
+L55: -- no operation; goto L57
+L57: r12 = (G["math"] or ENV["math"])["max"]; goto L59
+L59: r12, ... = r12(r13, ..., r14)
+L60: -- no operation; goto L62
+L62: r10 = (G["math"] or ENV["math"])["min"]; goto L64
+L64: r10, ... = r10(r11, ..., r12)
+L65: -- no operation; goto L67
+L67: r9 = r7
+L68: r8 = (G["math"] or ENV["math"])["max"]; goto L70
+L70: r8, ... = r8(r9, ..., r10)
+L71: r7 = r8
+L72: r9 = r7 * 0.25000000000000000
+L73: r11 = upvalue[3]
+L74: r10 = r11 / 2147483647
+L75: r8 = r9 * r10
+L76: r6 = r7 + r8
+L77: r7 = (G["task"] or ENV["task"]); goto L79
+L79: if not truthy(r7) then goto L93 end
+L80: r8 = (G["task"] or ENV["task"])["wait"]; goto L82
+L82: -- no operation
+L83: r7 = (G["type"] or ENV["type"]); goto L85
+L85: r7, ... = r7(r8, ..., r8)
+L86: if (r7 == "function") ~= true then goto L93 else goto L88 end
+L88: r7 = (G["task"] or ENV["task"])["wait"]; goto L90
+L90: r8 = r6
+L91: r7, ... = r7(r8, ..., r8)
+L92: -- unconditional branch; goto L97
+L93: r7 = (G["wait"] or ENV["wait"]); goto L95
+L95: r8 = r6
+L96: r7, ... = r7(r8, ..., r8)
+L97: if not truthy(r3) then goto L99 end
+L98: -- interrupt hook, then the branch; goto L5
+L99: r5 = upvalue[4]
+L100: r6 = r1
+L101: r7 = r2
+L102: r5, ... = r5(r6, ..., r7)
+L103: if (r5 == 429) ~= true then goto L113 else goto L105 end
+L105: -- unconditional branch; goto L113
+L106: r10 = nil
+L107: r9 = r10["code"]; goto L109
+L109: if (r9 == "ACTIVE_SESSIONS_FULL") ~= true then goto L113 else goto L111 end
+L111: r8 = (0 == 1); goto L112
+L112: -- unconditional branch; goto L144
+L113: r8 = (1 == 1); goto L114
+L114: if (r5 == 0) ~= false then goto L144 else goto L116 end
+L116: r8 = (1 == 1); goto L117
+L117: if (r5 == 408) ~= false then goto L144 else goto L119 end
+L119: r8 = (1 == 1); goto L120
+L120: if (r5 == 425) ~= false then goto L144 else goto L122 end
+L122: r8 = (1 == 1); goto L123
+L123: if (r5 == 429) ~= false then goto L144 else goto L125 end
+L125: r9 = 500
+L126: if r9 <= r5 then goto L128 else goto L132 end
+L128: r8 = (1 == 1); goto L129
+L129: r9 = 599
+L130: if r5 <= r9 then goto L144 else goto L132 end
+L132: r8 = (0 == 1); goto L133
+L133: if (r5 == 409) ~= true then goto L144 else goto L135 end
+L135: r8 = (0 == 1); goto L136
+L136: -- unconditional branch; goto L144
+L137: r10 = nil
+L138: r9 = r10["code"]; goto L140
+L140: if (r9 == "VERIFY_IN_PROGRESS") ~= false then goto L143 else goto L142 end
+L142: r8 = (0 == 1); goto L144
+L143: r8 = (1 == 1); goto L144
+L144: if not truthy(r8) then goto L188 end
+L145: r8 = (G["getgenv"] or ENV["getgenv"]); goto L147
+L147: if not truthy(r8) then goto L151 end
+L148: r8 = (G["getgenv"] or ENV["getgenv"]); goto L150
+L150: r8, ... = r8(r9, ..., r8)
+L151: r9 = r8
+L152: if not truthy(r9) then goto L155 end
+L153: r9 = r8["VxezeProtectedBootstrap"]; goto L155
+L155: -- no operation
+L156: r11 = r9
+L157: r10 = (G["type"] or ENV["type"]); goto L159
+L159: r10, ... = r10(r11, ..., r11)
+L160: if (r10 == "table") ~= true then goto L167 else goto L162 end
+L162: r10 = upvalue[5]
+L163: r11 = r7
+L164: r10, ... = r10(r11, ..., r11)
+L165: r9["RetryAfter"] = r10; goto L167
+L167: r10 = upvalue[6]
+L168: if not truthy(r10) then goto L183 end
+L169: r11 = upvalue[6]
+L170: r10 = r11["PayloadStarted"]; goto L172
+L172: if truthy(r10) then goto L183 end
+L173: r10 = upvalue[6]
+L174: r11 = (1 == 1); goto L175
+L175: r10["Retryable"] = r11; goto L177
+L177: r10 = upvalue[6]
+L178: r11 = upvalue[5]
+L179: r12 = r7
+L180: r11, ... = r11(r12, ..., r12)
+L181: r10["RetryAfter"] = r11; goto L183
+L183: r10 = (G["error"] or ENV["error"]); goto L185
+L185: r11 = "[VXEZE_TRANSIENT] protected transport unavailable"
+L186: r12 = 0
+L187: r10, ... = r10(r11, ..., r12)
+L188: r8 = 200
+L189: if r5 < r8 then goto L201 else goto L191 end
+L191: r8 = 300
+L192: if r8 <= r5 then goto L201 else goto L194 end
+L194: -- no operation
+L195: r9 = r6
+L196: r8 = (G["type"] or ENV["type"]); goto L198
+L198: r8, ... = r8(r9, ..., r9)
+L199: if (r8 == "string") ~= false then goto L212 else goto L201 end
+L201: r8 = (G["error"] or ENV["error"]); goto L203
+L203: r10 = "Protected request rejected: HTTP "
+L204: -- no operation
+L205: r12 = r5
+L206: r11 = (G["tostring"] or ENV["tostring"]); goto L208
+L208: r11, ... = r11(r12, ..., r12)
+L209: r9 = table.concat({r10, ..., r11}, "")
+L210: r10 = 0
+L211: r8, ... = r8(r9, ..., r10)
+L212: return r6, ..., r6
+
+-- BLOCK 17  slots=9
+L1: r0 = upvalue[1]
+L2: r1 = upvalue[2]
+L3: if truthy(r1) then goto L7 end
+L4: r2 = upvalue[1]
+L5: r1 = r2["Text"]; goto L7
+L7: r0["Text"] = r1; goto L9
+L9: return r0, ..., r-1
+
+-- BLOCK 18  slots=11
+L1: r0 = upvalue[1]
+L2: r1 = (G["UDim2"] or ENV["UDim2"])["new"]; goto L4
+L4: r2 = upvalue[2]
+L5: r3 = 0
+L6: r4 = 1
+L7: r5 = 0
+L8: r1, ... = r1(r2, ..., r5)
+L9: r0["Size"] = r1; goto L11
+L11: return r0, ..., r-1
+
+-- BLOCK 19  slots=29
+L1: r2 = upvalue[1]
+L2: if not truthy(r2) then goto L9 end
+L3: r2 = (G["pcall"] or ENV["pcall"]); goto L5
+L5: r3 = closure(BLOCK_CLOSURES[1]); goto L8
+L6: -- CAPTURE: parent upvalue 1
+L7: -- CAPTURE: register r1
+L8: r2, ... = r2(r3, ..., r3)
+L9: r2 = upvalue[2]
+L10: if not truthy(r2) then goto L29 end
+L11: if (r0 == nil) ~= false then goto L29 else goto L13 end
+L13: r2 = r0
+L14: r3 = 0
+L15: if r2 < r3 then goto L17 else goto L18 end
+L17: r2 = 0
+L18: r3 = 1
+L19: if r3 < r2 then goto L21 else goto L22 end
+L21: r2 = 1
+L22: r3 = (G["pcall"] or ENV["pcall"]); goto L24
+L24: r4 = closure(BLOCK_CLOSURES[2]); goto L27
+L25: -- CAPTURE: parent upvalue 2
+L26: -- CAPTURE: open upvalue 2
+L27: r3, ... = r3(r4, ..., r4)
+L28: close_upvalues(r2)
+L29: return r0, ..., r-1
+
+-- BLOCK 20  slots=5
+L1: r0 = upvalue[1]
+L2: r0 = r0["Destroy"] -- the fast-call path replaces this and advances by 2; goto L4
+L4: r0, ... = r0(r1, ..., r1)
+L5: return r0, ..., r-1
+
+-- BLOCK 21  slots=15
+L1: r0 = upvalue[1]
+L2: if truthy(r0) then goto L4 end
+L3: return r0, ..., r-1
+L4: r0 = (G["pcall"] or ENV["pcall"]); goto L6
+L6: r1 = closure(BLOCK_CLOSURES[1]); goto L8
+L7: -- CAPTURE: parent upvalue 1
+L8: r0, ... = r0(r1, ..., r1)
+L9: r0 = nil
+L10: upvalue[1] = r0
+L11: r0 = nil
+L12: upvalue[2] = r0
+L13: r0 = nil
+L14: upvalue[3] = r0
+L15: return r0, ..., r-1
+
+-- BLOCK 22  slots=7
+L1: r0 = (G["game"] or ENV["game"]); goto L3
+L3: r2 = "CoreGui"
+L4: r0 = r0["GetService"] -- the fast-call path replaces this and advances by 2; goto L6
+L6: r0, ... = r0(r1, ..., r2)
+L7: return r0, ... (to the top)
+
+-- BLOCK 23  slots=344
+L1: r0 = (G["Instance"] or ENV["Instance"])["new"]; goto L3
+L3: r1 = "ScreenGui"
+L4: r0, ... = r0(r1, ..., r1)
+L5: r1 = "LoadingShield"
+L6: r0["Name"] = r1; goto L8
+L8: r1 = (0 == 1); goto L9
+L9: r0["ResetOnSpawn"] = r1; goto L11
+L11: r1 = (1 == 1); goto L12
+L12: r0["IgnoreGuiInset"] = r1; goto L14
+L14: r1 = nil
+L15: r3 = (G["gethui"] or ENV["gethui"]); goto L17
+L17: -- no operation
+L18: r2 = (G["type"] or ENV["type"]); goto L20
+L20: r2, ... = r2(r3, ..., r3)
+L21: if (r2 == "function") ~= true then goto L30 else goto L23 end
+L23: r2 = (G["pcall"] or ENV["pcall"]); goto L25
+L25: r3 = (G["gethui"] or ENV["gethui"]); goto L27
+L27: r2, ... = r2(r3, ..., r3)
+L28: if not truthy(r2) then goto L30 end
+L29: r1 = r3
+L30: if truthy(r1) then goto L37 end
+L31: r2 = (G["pcall"] or ENV["pcall"]); goto L33
+L33: r3 = closure(GLOBAL[21 + 1]); goto L34
+L34: r2, ... = r2(r3, ..., r3)
+L35: if not truthy(r2) then goto L37 end
+L36: r1 = r3
+L37: if truthy(r1) then goto L54 end
+L38: r2 = (G["game"] or ENV["game"]); goto L40
+L40: r4 = "Players"
+L41: r2 = r2["GetService"] -- the fast-call path replaces this and advances by 2; goto L43
+L43: r2, ... = r2(r3, ..., r4)
+L44: r3 = r2["LocalPlayer"]; goto L46
+L46: if not truthy(r3) then goto L53 end
+L47: r3 = r2["LocalPlayer"]; goto L49
+L49: r5 = "PlayerGui"
+L50: r3 = r3["FindFirstChildOfClass"] -- the fast-call path replaces this and advances by 2; goto L52
+L52: r3, ... = r3(r4, ..., r5)
+L53: r1 = r3
+L54: r3 = (G["syn"] or ENV["syn"]); goto L56
+L56: -- no operation
+L57: r2 = (G["type"] or ENV["type"]); goto L59
+L59: r2, ... = r2(r3, ..., r3)
+L60: if (r2 == "table") ~= true then goto L76 else goto L62 end
+L62: r3 = (G["syn"] or ENV["syn"])["protect_gui"]; goto L64
+L64: -- no operation
+L65: r2 = (G["type"] or ENV["type"]); goto L67
+L67: r2, ... = r2(r3, ..., r3)
+L68: if (r2 == "function") ~= true then goto L76 else goto L70 end
+L70: r2 = (G["pcall"] or ENV["pcall"]); goto L72
+L72: r3 = (G["syn"] or ENV["syn"])["protect_gui"]; goto L74
+L74: r4 = r0
+L75: r2, ... = r2(r3, ..., r4)
+L76: r0["Parent"] = r1; goto L78
+L78: upvalue[1] = r0
+L79: r2 = (G["Instance"] or ENV["Instance"])["new"]; goto L81
+L81: r3 = "Frame"
+L82: r2, ... = r2(r3, ..., r3)
+L83: r3 = "Card"
+L84: r2["Name"] = r3; goto L86
+L86: r3 = (G["Vector2"] or ENV["Vector2"])["new"]; goto L88
+L88: r4 = 0.50000000000000000
+L89: r5 = 0.50000000000000000
+L90: r3, ... = r3(r4, ..., r5)
+L91: r2["AnchorPoint"] = r3; goto L93
+L93: r3 = (G["UDim2"] or ENV["UDim2"])["new"]; goto L95
+L95: r4 = 0
+L96: r5 = 360
+L97: r6 = 0
+L98: r7 = 120
+L99: r3, ... = r3(r4, ..., r7)
+L100: r2["Size"] = r3; goto L102
+L102: r3 = (G["UDim2"] or ENV["UDim2"])["new"]; goto L104
+L104: r4 = 0.50000000000000000
+L105: r5 = 0
+L106: r6 = 0.50000000000000000
+L107: r7 = 0
+L108: r3, ... = r3(r4, ..., r7)
+L109: r2["Position"] = r3; goto L111
+L111: r3 = (G["Color3"] or ENV["Color3"])["fromRGB"]; goto L113
+L113: r4 = 248
+L114: r5 = 251
+L115: r6 = 255
+L116: r3, ... = r3(r4, ..., r6)
+L117: r2["BackgroundColor3"] = r3; goto L119
+L119: r3 = 0
+L120: r2["BorderSizePixel"] = r3; goto L122
+L122: r2["Parent"] = r0; goto L124
+L124: r3 = (G["Instance"] or ENV["Instance"])["new"]; goto L126
+L126: r4 = "UICorner"
+L127: r3, ... = r3(r4, ..., r4)
+L128: r4 = (G["UDim"] or ENV["UDim"])["new"]; goto L130
+L130: r5 = 0
+L131: r6 = 14
+L132: r4, ... = r4(r5, ..., r6)
+L133: r3["CornerRadius"] = r4; goto L135
+L135: r3["Parent"] = r2; goto L137
+L137: r4 = (G["Instance"] or ENV["Instance"])["new"]; goto L139
+L139: r5 = "UIStroke"
+L140: r4, ... = r4(r5, ..., r5)
+L141: r5 = (G["Color3"] or ENV["Color3"])["fromRGB"]; goto L143
+L143: r6 = 147
+L144: r7 = 197
+L145: r8 = 253
+L146: r5, ... = r5(r6, ..., r8)
+L147: r4["Color"] = r5; goto L149
+L149: r5 = 0.080000000000000002
+L150: r4["Transparency"] = r5; goto L152
+L152: r5 = 1
+L153: r4["Thickness"] = r5; goto L155
+L155: r4["Parent"] = r2; goto L157
+L157: r5 = (G["Instance"] or ENV["Instance"])["new"]; goto L159
+L159: r6 = "TextLabel"
+L160: r5, ... = r5(r6, ..., r6)
+L161: r6 = 1
+L162: r5["BackgroundTransparency"] = r6; goto L164
+L164: r6 = (G["UDim2"] or ENV["UDim2"])["new"]; goto L166
+L166: r7 = 0
+L167: r8 = 18
+L168: r9 = 0
+L169: r10 = 16
+L170: r6, ... = r6(r7, ..., r10)
+L171: r5["Position"] = r6; goto L173
+L173: r6 = (G["UDim2"] or ENV["UDim2"])["new"]; goto L175
+L175: r7 = 1
+L176: r8 = -36
+L177: r9 = 0
+L178: r10 = 24
+L179: r6, ... = r6(r7, ..., r10)
+L180: r5["Size"] = r6; goto L182
+L182: r6 = (G["Enum"] or ENV["Enum"])["Font"]["GothamSemibold"]; goto L184
+L184: r5["Font"] = r6; goto L186
+L186: r6 = "Vxeze Protected Loader"
+L187: r5["Text"] = r6; goto L189
+L189: r6 = (G["Color3"] or ENV["Color3"])["fromRGB"]; goto L191
+L191: r7 = 30
+L192: r8 = 64
+L193: r9 = 175
+L194: r6, ... = r6(r7, ..., r9)
+L195: r5["TextColor3"] = r6; goto L197
+L197: r6 = 18
+L198: r5["TextSize"] = r6; goto L200
+L200: r6 = (G["Enum"] or ENV["Enum"])["TextXAlignment"]["Left"]; goto L202
+L202: r5["TextXAlignment"] = r6; goto L204
+L204: r5["Parent"] = r2; goto L206
+L206: r6 = (G["Instance"] or ENV["Instance"])["new"]; goto L208
+L208: r7 = "TextLabel"
+L209: r6, ... = r6(r7, ..., r7)
+L210: r7 = 1
+L211: r6["BackgroundTransparency"] = r7; goto L213
+L213: r7 = (G["UDim2"] or ENV["UDim2"])["new"]; goto L215
+L215: r8 = 0
+L216: r9 = 18
+L217: r10 = 0
+L218: r11 = 46
+L219: r7, ... = r7(r8, ..., r11)
+L220: r6["Position"] = r7; goto L222
+L222: r7 = (G["UDim2"] or ENV["UDim2"])["new"]; goto L224
+L224: r8 = 1
+L225: r9 = -36
+L226: r10 = 0
+L227: r11 = 18
+L228: r7, ... = r7(r8, ..., r11)
+L229: r6["Size"] = r7; goto L231
+L231: r7 = (G["Enum"] or ENV["Enum"])["Font"]["Gotham"]; goto L233
+L233: r6["Font"] = r7; goto L235
+L235: r7 = "Preparing secure stream..."
+L236: r6["Text"] = r7; goto L238
+L238: r7 = (G["Color3"] or ENV["Color3"])["fromRGB"]; goto L240
+L240: r8 = 71
+L241: r9 = 85
+L242: r10 = 105
+L243: r7, ... = r7(r8, ..., r10)
+L244: r6["TextColor3"] = r7; goto L246
+L246: r7 = 13
+L247: r6["TextSize"] = r7; goto L249
+L249: r7 = (G["Enum"] or ENV["Enum"])["TextXAlignment"]["Left"]; goto L251
+L251: r6["TextXAlignment"] = r7; goto L253
+L253: r6["Parent"] = r2; goto L255
+L255: upvalue[2] = r6
+L256: r7 = (G["Instance"] or ENV["Instance"])["new"]; goto L258
+L258: r8 = "Frame"
+L259: r7, ... = r7(r8, ..., r8)
+L260: r8 = (G["UDim2"] or ENV["UDim2"])["new"]; goto L262
+L262: r9 = 0
+L263: r10 = 18
+L264: r11 = 1
+L265: r12 = -26
+L266: r8, ... = r8(r9, ..., r12)
+L267: r7["Position"] = r8; goto L269
+L269: r8 = (G["UDim2"] or ENV["UDim2"])["new"]; goto L271
+L271: r9 = 1
+L272: r10 = -36
+L273: r11 = 0
+L274: r12 = 8
+L275: r8, ... = r8(r9, ..., r12)
+L276: r7["Size"] = r8; goto L278
+L278: r8 = (G["Color3"] or ENV["Color3"])["fromRGB"]; goto L280
+L280: r9 = 219
+L281: r10 = 234
+L282: r11 = 254
+L283: r8, ... = r8(r9, ..., r11)
+L284: r7["BackgroundColor3"] = r8; goto L286
+L286: r8 = 0
+L287: r7["BorderSizePixel"] = r8; goto L289
+L289: r7["Parent"] = r2; goto L291
+L291: r8 = (G["Instance"] or ENV["Instance"])["new"]; goto L293
+L293: r9 = "UICorner"
+L294: r8, ... = r8(r9, ..., r9)
+L295: r9 = (G["UDim"] or ENV["UDim"])["new"]; goto L297
+L297: r10 = 1
+L298: r11 = 0
+L299: r9, ... = r9(r10, ..., r11)
+L300: r8["CornerRadius"] = r9; goto L302
+L302: r8["Parent"] = r7; goto L304
+L304: r9 = (G["Instance"] or ENV["Instance"])["new"]; goto L306
+L306: r10 = "Frame"
+L307: r9, ... = r9(r10, ..., r10)
+L308: r10 = (G["UDim2"] or ENV["UDim2"])["new"]; goto L310
+L310: r11 = 0.080000000000000002
+L311: r12 = 0
+L312: r13 = 1
+L313: r14 = 0
+L314: r10, ... = r10(r11, ..., r14)
+L315: r9["Size"] = r10; goto L317
+L317: r10 = (G["Color3"] or ENV["Color3"])["fromRGB"]; goto L319
+L319: r11 = 96
+L320: r12 = 165
+L321: r13 = 250
+L322: r10, ... = r10(r11, ..., r13)
+L323: r9["BackgroundColor3"] = r10; goto L325
+L325: r10 = 0
+L326: r9["BorderSizePixel"] = r10; goto L328
+L328: r9["Parent"] = r7; goto L330
+L330: r10 = (G["Instance"] or ENV["Instance"])["new"]; goto L332
+L332: r11 = "UICorner"
+L333: r10, ... = r10(r11, ..., r11)
+L334: r11 = (G["UDim"] or ENV["UDim"])["new"]; goto L336
+L336: r12 = 1
+L337: r13 = 0
+L338: r11, ... = r11(r12, ..., r13)
+L339: r10["CornerRadius"] = r11; goto L341
+L341: r10["Parent"] = r9; goto L343
+L343: upvalue[3] = r9
+L344: return r0, ..., r-1
+
+-- BLOCK 24  slots=34
+L1: r2 = (G["task"] or ENV["task"]); goto L3
+L3: -- no operation
+L4: r1 = (G["type"] or ENV["type"]); goto L6
+L6: r1, ... = r1(r2, ..., r2)
+L7: if (r1 == "table") ~= true then goto L22 else goto L9 end
+L9: r2 = (G["task"] or ENV["task"])["wait"]; goto L11
+L11: -- no operation
+L12: r1 = (G["type"] or ENV["type"]); goto L14
+L14: r1, ... = r1(r2, ..., r2)
+L15: if (r1 == "function") ~= true then goto L22 else goto L17 end
+L17: r1 = (G["task"] or ENV["task"])["wait"]; goto L19
+L19: r2 = r0
+L20: r1, ... = r1(r2, ..., r2)
+L21: return r0, ..., r-1
+L22: r2 = (G["wait"] or ENV["wait"]); goto L24
+L24: -- no operation
+L25: r1 = (G["type"] or ENV["type"]); goto L27
+L27: r1, ... = r1(r2, ..., r2)
+L28: if (r1 == "function") ~= true then goto L34 else goto L30 end
+L30: r1 = (G["wait"] or ENV["wait"]); goto L32
+L32: r2 = r0
+L33: r1, ... = r1(r2, ..., r2)
+L34: return r0, ..., r-1
+
+-- BLOCK 25  slots=20
+L1: r0 = (G["game"] or ENV["game"]); goto L3
+L3: r3 = "https://vxezestudio.online/api/scripts/script_Q1o1wz1psLTUY"
+L4: r4 = "/presence?session="
+L5: r5 = "96888c64-bab3-4561-8158-0e789def641f"
+L6: r6 = "&token="
+L7: r7 = "sp1.eyJzY3JpcHRJZCI6InNjcmlwdF9RMW8xd3oxcHNMVFVZIiwic2Vzc2lvbklkIjoiOTY4ODhjNjQtYmFiMy00NTYxLTgxNTgtMGU3ODlkZWY2NDFmIiwiZXhwaXJlc0F0IjoxNzk0OTMzNTA0OTk4fQ.Wjdz47CNNj0UWwF1jZCvYyF72_lFO0jkE2tHW0JI5HI"
+L8: r8 = "&_="
+L9: r10 = (G["os"] or ENV["os"])["time"]; goto L11
+L11: r10, ... = r10(r11, ..., r10)
+L12: -- no operation
+L13: r9 = (G["tostring"] or ENV["tostring"]); goto L15
+L15: r9, ... = r9(... (to the top))
+L16: r2 = table.concat({r3, ..., r9}, "")
+L17: r0 = r0["HttpGet"] -- the fast-call path replaces this and advances by 2; goto L19
+L19: r0, ... = r0(r1, ..., r2)
+L20: return r0, ..., r-1
+
+-- BLOCK 26  slots=22
+L1: r0 = (G["task"] or ENV["task"])["wait"]; goto L3
+L3: r2 = (G["math"] or ENV["math"])["random"]; goto L5
+L5: r2, ... = r2(r3, ..., r2)
+L6: r1 = r2 * 3
+L7: r0, ... = r0(r1, ..., r1)
+L8: r0 = (G["pcall"] or ENV["pcall"]); goto L10
+L10: r1 = closure(GLOBAL[24 + 1]); goto L11
+L11: r0, ... = r0(r1, ..., r1)
+L12: r0 = (G["task"] or ENV["task"])["wait"]; goto L14
+L14: r2 = 15
+L15: r4 = (G["math"] or ENV["math"])["random"]; goto L17
+L17: r4, ... = r4(r5, ..., r4)
+L18: r3 = r4 * 3
+L19: r1 = r2 + r3
+L20: r0, ... = r0(r1, ..., r1)
+L21: -- interrupt hook, then the branch; goto L8
+L22: return r0, ..., r-1
+
+-- BLOCK 27  slots=22
+L1: r1 = (G["task"] or ENV["task"]); goto L3
+L3: -- no operation
+L4: r0 = (G["type"] or ENV["type"]); goto L6
+L6: r0, ... = r0(r1, ..., r1)
+L7: if (r0 == "table") ~= true then goto L17 else goto L9 end
+L9: r1 = (G["task"] or ENV["task"])["spawn"]; goto L11
+L11: -- no operation
+L12: r0 = (G["type"] or ENV["type"]); goto L14
+L14: r0, ... = r0(r1, ..., r1)
+L15: if (r0 == "function") ~= false then goto L18 else goto L17 end
+L17: return r0, ..., r-1
+L18: r0 = (G["task"] or ENV["task"])["spawn"]; goto L20
+L20: r1 = closure(GLOBAL[25 + 1]); goto L21
+L21: r0, ... = r0(r1, ..., r1)
+L22: return r0, ..., r-1
+
+-- BLOCK 28  slots=112
+L1: r1 = new_array(0); goto L3
+L3: r3 = (G["crypt"] or ENV["crypt"]); goto L5
+L5: -- no operation
+L6: r2 = (G["type"] or ENV["type"]); goto L8
+L8: r2, ... = r2(r3, ..., r3)
+L9: if (r2 == "table") ~= true then goto L45 else goto L11 end
+L11: r3 = (G["crypt"] or ENV["crypt"])["base64decode"]; goto L13
+L13: -- no operation
+L14: r2 = (G["type"] or ENV["type"]); goto L16
+L16: r2, ... = r2(r3, ..., r3)
+L17: if (r2 == "function") ~= true then goto L24 else goto L19 end
+L19: r3 = #r1
+L20: r2 = r3 + 1
+L21: r3 = (G["crypt"] or ENV["crypt"])["base64decode"]; goto L23
+L23: r1[r2] = r3
+L24: r3 = (G["crypt"] or ENV["crypt"])["base64"]; goto L26
+L26: -- no operation
+L27: r2 = (G["type"] or ENV["type"]); goto L29
+L29: r2, ... = r2(r3, ..., r3)
+L30: if (r2 == "table") ~= true then goto L45 else goto L32 end
+L32: r3 = (G["crypt"] or ENV["crypt"])["base64"]["decode"]; goto L34
+L34: -- no operation
+L35: r2 = (G["type"] or ENV["type"]); goto L37
+L37: r2, ... = r2(r3, ..., r3)
+L38: if (r2 == "function") ~= true then goto L45 else goto L40 end
+L40: r3 = #r1
+L41: r2 = r3 + 1
+L42: r3 = (G["crypt"] or ENV["crypt"])["base64"]["decode"]; goto L44
+L44: r1[r2] = r3
+L45: r3 = (G["syn"] or ENV["syn"]); goto L47
+L47: -- no operation
+L48: r2 = (G["type"] or ENV["type"]); goto L50
+L50: r2, ... = r2(r3, ..., r3)
+L51: if (r2 == "table") ~= true then goto L86 else goto L53 end
+L53: r3 = (G["syn"] or ENV["syn"])["crypt"]; goto L55
+L55: -- no operation
+L56: r2 = (G["type"] or ENV["type"]); goto L58
+L58: r2, ... = r2(r3, ..., r3)
+L59: if (r2 == "table") ~= true then goto L86 else goto L61 end
+L61: r3 = (G["syn"] or ENV["syn"])["crypt"]["base64"]; goto L63
+L63: -- no operation
+L64: r2 = (G["type"] or ENV["type"]); goto L66
+L66: r2, ... = r2(r3, ..., r3)
+L67: if (r2 == "table") ~= true then goto L86 else goto L69 end
+L69: r4 = (G["syn"] or ENV["syn"])["crypt"]["base64"]; goto L71
+L71: r3 = r4["decode"]; goto L73
+L73: -- no operation
+L74: r2 = (G["type"] or ENV["type"]); goto L76
+L76: r2, ... = r2(r3, ..., r3)
+L77: if (r2 == "function") ~= true then goto L86 else goto L79 end
+L79: r3 = #r1
+L80: r2 = r3 + 1
+L81: r4 = (G["syn"] or ENV["syn"])["crypt"]["base64"]; goto L83
+L83: r3 = r4["decode"]; goto L85
+L85: r1[r2] = r3
+L86: r2 = (G["ipairs"] or ENV["ipairs"]); goto L88
+L88: r3 = r1
+L89: r2, ... = r2(r3, ..., r3)
+L90: if type(r2) ~= "function" then error("attempt to iterate over a " .. type(r2) .. " value") end; goto L109
+L91: r7 = (G["pcall"] or ENV["pcall"]); goto L93
+L93: r8 = r6
+L94: r9 = r0
+L95: r7, ... = r7(r8, ..., r9)
+L96: if not truthy(r7) then goto L109 end
+L97: -- no operation
+L98: r10 = r8
+L99: r9 = (G["type"] or ENV["type"]); goto L101
+L101: r9, ... = r9(r10, ..., r10)
+L102: if (r9 == "string") ~= true then goto L109 else goto L104 end
+L104: r9 = #r8
+L105: r10 = 0
+L106: if r10 < r9 then goto L108 else goto L109 end
+L108: return r8, ..., r8
+L109: r5, ... = r2(r3, r4); if r5 ~= nil then goto L91 else goto L111 end
+L111: r2 = nil
+L112: return r2, ..., r2
+
+-- BLOCK 29  slots=157
+L1: r1 = upvalue[1]
+L2: r2 = r0
+L3: r1, ... = r1(r2, ..., r2)
+L4: if not truthy(r1) then goto L6 end
+L5: return r1, ..., r1
+L6: r2 = new_array(0); goto L8
+L8: r5 = 65
+L9: r3 = 90
+L10: r4 = 1
+L11: r3, r4, r5 = tonumber(r3), tonumber(r4), tonumber(r5); if not ((r4 > 0 and r5 <= r3) or (r4 <= 0 and r3 <= r5)) then goto L15 end
+L12: r6 = r5 - 65
+L13: r2[r5] = r6
+L14: r5 = r5 + r4; if (r4 > 0 and r5 <= r3) or (r4 <= 0 and r3 <= r5) then goto L12 end
+L15: r5 = 97
+L16: r3 = 122
+L17: r4 = 1
+L18: r3, r4, r5 = tonumber(r3), tonumber(r4), tonumber(r5); if not ((r4 > 0 and r5 <= r3) or (r4 <= 0 and r3 <= r5)) then goto L22 end
+L19: r6 = r5 - 71
+L20: r2[r5] = r6
+L21: r5 = r5 + r4; if (r4 > 0 and r5 <= r3) or (r4 <= 0 and r3 <= r5) then goto L19 end
+L22: r3 = 52
+L23: r2[48] = r3
+L24: r3 = 53
+L25: r2[49] = r3
+L26: r3 = 54
+L27: r2[50] = r3
+L28: r3 = 55
+L29: r2[51] = r3
+L30: r3 = 56
+L31: r2[52] = r3
+L32: r3 = 57
+L33: r2[53] = r3
+L34: r3 = 58
+L35: r2[54] = r3
+L36: r3 = 59
+L37: r2[55] = r3
+L38: r3 = 60
+L39: r2[56] = r3
+L40: r3 = 61
+L41: r2[57] = r3
+L42: r3 = 62
+L43: r2[43] = r3
+L44: r3 = 63
+L45: r2[47] = r3
+L46: r3 = new_array(0); goto L48
+L48: r4 = 1
+L49: r5 = 1
+L50: r6 = #r0
+L51: if r5 <= r6 then goto L53 else goto L153 end
+L53: r9 = r5 + 3
+L54: -- wide no-operation: the arm only advances the program counter; goto L56
+L56: r7 = r0
+L57: r8 = r5
+L58: r6 = (G["string"] or ENV["string"])["byte"]; goto L60
+L60: r6, ... = r6(r7, ..., r9)
+L61: r11 = r2[r6]
+L62: r10 = r11 or (0 or false)
+L63: r12 = r2[r7]
+L64: r11 = r12 or (0 or false)
+L65: if not truthy(r8) then goto L70 end
+L66: if (r8 == 61) ~= false then goto L70 else goto L68 end
+L68: r12 = r2[r8]
+L69: if truthy(r12) then goto L71 end
+L70: r12 = nil
+L71: if not truthy(r9) then goto L76 end
+L72: if (r9 == 61) ~= false then goto L76 else goto L74 end
+L74: r13 = r2[r9]
+L75: if truthy(r13) then goto L77 end
+L76: r13 = nil
+L77: r16 = r10 * 4
+L78: r18 = r11 / 16
+L79: -- no operation
+L80: r17 = (G["math"] or ENV["math"])["floor"]; goto L82
+L82: r17, ... = r17(r18, ..., r18)
+L83: r15 = r16 + r17
+L84: -- no operation
+L85: r14 = (G["string"] or ENV["string"])["char"]; goto L87
+L87: r14, ... = r14(r15, ..., r15)
+L88: r3[r4] = r14
+L89: r4 = r4 + 1
+L90: if not truthy(r12) then goto L105 end
+L91: r17 = r11 % 16
+L92: r16 = r17 * 16
+L93: r18 = r12 / 4
+L94: -- no operation
+L95: r17 = (G["math"] or ENV["math"])["floor"]; goto L97
+L97: r17, ... = r17(r18, ..., r18)
+L98: r15 = r16 + r17
+L99: -- no operation
+L100: r14 = (G["string"] or ENV["string"])["char"]; goto L102
+L102: r14, ... = r14(r15, ..., r15)
+L103: r3[r4] = r14
+L104: r4 = r4 + 1
+L105: if not truthy(r13) then goto L115 end
+L106: r17 = r12 % 4
+L107: r16 = r17 * 64
+L108: r15 = r16 + r13
+L109: -- no operation
+L110: r14 = (G["string"] or ENV["string"])["char"]; goto L112
+L112: r14, ... = r14(r15, ..., r15)
+L113: r3[r4] = r14
+L114: r4 = r4 + 1
+L115: r5 = r5 + 4
+L116: r14 = r5 % 32768
+L117: if (r14 == 1) ~= true then goto L152 else goto L119 end
+L119: r15 = (G["task"] or ENV["task"]); goto L121
+L121: -- no operation
+L122: r14 = (G["type"] or ENV["type"]); goto L124
+L124: r14, ... = r14(r15, ..., r15)
+L125: if (r14 == "table") ~= true then goto L140 else goto L127 end
+L127: r15 = (G["task"] or ENV["task"])["wait"]; goto L129
+L129: -- no operation
+L130: r14 = (G["type"] or ENV["type"]); goto L132
+L132: r14, ... = r14(r15, ..., r15)
+L133: if (r14 == "function") ~= true then goto L140 else goto L135 end
+L135: r14 = (G["task"] or ENV["task"])["wait"]; goto L137
+L137: r15 = nil
+L138: r14, ... = r14(r15, ..., r15)
+L139: -- unconditional branch; goto L152
+L140: r15 = (G["wait"] or ENV["wait"]); goto L142
+L142: -- no operation
+L143: r14 = (G["type"] or ENV["type"]); goto L145
+L145: r14, ... = r14(r15, ..., r15)
+L146: if (r14 == "function") ~= true then goto L152 else goto L148 end
+L148: r14 = (G["wait"] or ENV["wait"]); goto L150
+L150: r15 = nil
+L151: r14, ... = r14(r15, ..., r15)
+L152: -- interrupt hook, then the branch; goto L50
+L153: r6 = (G["table"] or ENV["table"])["concat"]; goto L155
+L155: r7 = r3
+L156: r6, ... = r6(r7, ..., r7)
+L157: return r6, ... (to the top)
+
+-- BLOCK 30  slots=202
+L1: r1 = upvalue[1]
+L2: r2 = r0
+L3: r1, ... = r1(r2, ..., r2)
+L4: r3 = (G["buffer"] or ENV["buffer"]); goto L6
+L6: -- no operation
+L7: r2 = (G["type"] or ENV["type"]); goto L9
+L9: r2, ... = r2(r3, ..., r3)
+L10: if (r2 == "table") ~= true then goto L132 else goto L12 end
+L12: r3 = (G["buffer"] or ENV["buffer"])["fromstring"]; goto L14
+L14: -- no operation
+L15: r2 = (G["type"] or ENV["type"]); goto L17
+L17: r2, ... = r2(r3, ..., r3)
+L18: if (r2 == "function") ~= true then goto L132 else goto L20 end
+L20: r3 = (G["buffer"] or ENV["buffer"])["create"]; goto L22
+L22: -- no operation
+L23: r2 = (G["type"] or ENV["type"]); goto L25
+L25: r2, ... = r2(r3, ..., r3)
+L26: if (r2 == "function") ~= true then goto L132 else goto L28 end
+L28: r3 = (G["buffer"] or ENV["buffer"])["readu8"]; goto L30
+L30: -- no operation
+L31: r2 = (G["type"] or ENV["type"]); goto L33
+L33: r2, ... = r2(r3, ..., r3)
+L34: if (r2 == "function") ~= true then goto L132 else goto L36 end
+L36: r3 = (G["buffer"] or ENV["buffer"])["writeu8"]; goto L38
+L38: -- no operation
+L39: r2 = (G["type"] or ENV["type"]); goto L41
+L41: r2, ... = r2(r3, ..., r3)
+L42: if (r2 == "function") ~= true then goto L132 else goto L44 end
+L44: r3 = (G["buffer"] or ENV["buffer"])["tostring"]; goto L46
+L46: -- no operation
+L47: r2 = (G["type"] or ENV["type"]); goto L49
+L49: r2, ... = r2(r3, ..., r3)
+L50: if (r2 == "function") ~= true then goto L132 else goto L52 end
+L52: r2 = (G["buffer"] or ENV["buffer"])["fromstring"]; goto L54
+L54: r3 = r1
+L55: r2, ... = r2(r3, ..., r3)
+L56: r3 = (G["buffer"] or ENV["buffer"])["create"]; goto L58
+L58: r4 = #r1
+L59: r3, ... = r3(r4, ..., r4)
+L60: r6 = 0
+L61: r7 = #r1
+L62: r4 = r7 - 1
+L63: r5 = 1
+L64: r4, r5, r6 = tonumber(r4), tonumber(r5), tonumber(r6); if not ((r5 > 0 and r6 <= r4) or (r5 <= 0 and r4 <= r6)) then goto L127 end
+L65: -- no operation; goto L67
+L67: r12 = r2
+L68: r13 = r6
+L69: r11 = (G["buffer"] or ENV["buffer"])["readu8"]; goto L71
+L71: r11, ... = r11(r12, ..., r13)
+L72: r14 = 93
+L73: r13 = r14 + r6
+L74: r12 = r13 % 256
+L75: -- no operation; goto L77
+L77: r10 = (G["bit32"] or ENV["bit32"])["bxor"]; goto L79
+L79: r10, ... = r10(r11, ..., r12)
+L80: -- wide no-operation: the arm only advances the program counter; goto L82
+L82: r8 = r3
+L83: r9 = r6
+L84: r7 = (G["buffer"] or ENV["buffer"])["writeu8"]; goto L86
+L86: r7, ... = r7(r8, ..., r10)
+L87: r7 = 0
+L88: if r7 < r6 then goto L90 else goto L126 end
+L90: r7 = r6 % 32768
+L91: if (r7 == 0) ~= true then goto L126 else goto L93 end
+L93: r8 = (G["task"] or ENV["task"]); goto L95
+L95: -- no operation
+L96: r7 = (G["type"] or ENV["type"]); goto L98
+L98: r7, ... = r7(r8, ..., r8)
+L99: if (r7 == "table") ~= true then goto L114 else goto L101 end
+L101: r8 = (G["task"] or ENV["task"])["wait"]; goto L103
+L103: -- no operation
+L104: r7 = (G["type"] or ENV["type"]); goto L106
+L106: r7, ... = r7(r8, ..., r8)
+L107: if (r7 == "function") ~= true then goto L114 else goto L109 end
+L109: r7 = (G["task"] or ENV["task"])["wait"]; goto L111
+L111: r8 = nil
+L112: r7, ... = r7(r8, ..., r8)
+L113: -- unconditional branch; goto L126
+L114: r8 = (G["wait"] or ENV["wait"]); goto L116
+L116: -- no operation
+L117: r7 = (G["type"] or ENV["type"]); goto L119
+L119: r7, ... = r7(r8, ..., r8)
+L120: if (r7 == "function") ~= true then goto L126 else goto L122 end
+L122: r7 = (G["wait"] or ENV["wait"]); goto L124
+L124: r8 = nil
+L125: r7, ... = r7(r8, ..., r8)
+L126: r6 = r6 + r5; if (r5 > 0 and r6 <= r4) or (r5 <= 0 and r4 <= r6) then goto L65 end
+L127: r4 = (G["buffer"] or ENV["buffer"])["tostring"]; goto L129
+L129: r5 = r3
+L130: r4, ... = r4(r5, ..., r5)
+L131: return r4, ... (to the top)
+L132: r2 = (G["table"] or ENV["table"])["create"]; goto L134
+L134: r3 = #r1
+L135: r2, ... = r2(r3, ..., r3)
+L136: r5 = 1
+L137: r3 = #r1
+L138: r4 = 1
+L139: r3, r4, r5 = tonumber(r3), tonumber(r4), tonumber(r5); if not ((r4 > 0 and r5 <= r3) or (r4 <= 0 and r3 <= r5)) then goto L198 end
+L140: -- no operation; goto L142
+L142: r9 = r1
+L143: r10 = r5
+L144: r8 = (G["string"] or ENV["string"])["byte"]; goto L146
+L146: r8, ... = r8(r9, ..., r10)
+L147: r12 = 93
+L148: r11 = r12 + r5
+L149: r10 = r11 - 1
+L150: r9 = r10 % 256
+L151: -- no operation; goto L153
+L153: r7 = (G["bit32"] or ENV["bit32"])["bxor"]; goto L155
+L155: r7, ... = r7(r8, ..., r9)
+L156: -- no operation
+L157: r6 = (G["string"] or ENV["string"])["char"]; goto L159
+L159: r6, ... = r6(r7, ..., r7)
+L160: r2[r5] = r6
+L161: r6 = r5 % 32768
+L162: if (r6 == 0) ~= true then goto L197 else goto L164 end
+L164: r7 = (G["task"] or ENV["task"]); goto L166
+L166: -- no operation
+L167: r6 = (G["type"] or ENV["type"]); goto L169
+L169: r6, ... = r6(r7, ..., r7)
+L170: if (r6 == "table") ~= true then goto L185 else goto L172 end
+L172: r7 = (G["task"] or ENV["task"])["wait"]; goto L174
+L174: -- no operation
+L175: r6 = (G["type"] or ENV["type"]); goto L177
+L177: r6, ... = r6(r7, ..., r7)
+L178: if (r6 == "function") ~= true then goto L185 else goto L180 end
+L180: r6 = (G["task"] or ENV["task"])["wait"]; goto L182
+L182: r7 = nil
+L183: r6, ... = r6(r7, ..., r7)
+L184: -- unconditional branch; goto L197
+L185: r7 = (G["wait"] or ENV["wait"]); goto L187
+L187: -- no operation
+L188: r6 = (G["type"] or ENV["type"]); goto L190
+L190: r6, ... = r6(r7, ..., r7)
+L191: if (r6 == "function") ~= true then goto L197 else goto L193 end
+L193: r6 = (G["wait"] or ENV["wait"]); goto L195
+L195: r7 = nil
+L196: r6, ... = r6(r7, ..., r7)
+L197: r5 = r5 + r4; if (r4 > 0 and r5 <= r3) or (r4 <= 0 and r3 <= r5) then goto L140 end
+L198: r3 = (G["table"] or ENV["table"])["concat"]; goto L200
+L200: r4 = r2
+L201: r3, ... = r3(r4, ..., r4)
+L202: return r3, ... (to the top)
+
+-- BLOCK 31  slots=57
+L1: r1 = 1
+L2: r2 = 0
+L3: r5 = 1
+L4: r3 = #r0
+L5: r4 = 1
+L6: r3, r4, r5 = tonumber(r3), tonumber(r4), tonumber(r5); if not ((r4 > 0 and r5 <= r3) or (r4 <= 0 and r3 <= r5)) then goto L55 end
+L7: -- no operation; goto L9
+L9: r8 = r0
+L10: r9 = r5
+L11: r7 = (G["string"] or ENV["string"])["byte"]; goto L13
+L13: r7, ... = r7(r8, ..., r9)
+L14: r6 = r1 + r7
+L15: r1 = r6 % 65521
+L16: r6 = r2 + r1
+L17: r2 = r6 % 65521
+L18: r6 = r5 % 32768
+L19: if (r6 == 0) ~= true then goto L54 else goto L21 end
+L21: r7 = (G["task"] or ENV["task"]); goto L23
+L23: -- no operation
+L24: r6 = (G["type"] or ENV["type"]); goto L26
+L26: r6, ... = r6(r7, ..., r7)
+L27: if (r6 == "table") ~= true then goto L42 else goto L29 end
+L29: r7 = (G["task"] or ENV["task"])["wait"]; goto L31
+L31: -- no operation
+L32: r6 = (G["type"] or ENV["type"]); goto L34
+L34: r6, ... = r6(r7, ..., r7)
+L35: if (r6 == "function") ~= true then goto L42 else goto L37 end
+L37: r6 = (G["task"] or ENV["task"])["wait"]; goto L39
+L39: r7 = nil
+L40: r6, ... = r6(r7, ..., r7)
+L41: -- unconditional branch; goto L54
+L42: r7 = (G["wait"] or ENV["wait"]); goto L44
+L44: -- no operation
+L45: r6 = (G["type"] or ENV["type"]); goto L47
+L47: r6, ... = r6(r7, ..., r7)
+L48: if (r6 == "function") ~= true then goto L54 else goto L50 end
+L50: r6 = (G["wait"] or ENV["wait"]); goto L52
+L52: r7 = nil
+L53: r6, ... = r6(r7, ..., r7)
+L54: r5 = r5 + r4; if (r4 > 0 and r5 <= r3) or (r4 <= 0 and r3 <= r5) then goto L7 end
+L55: r4 = r2 * 65536
+L56: r3 = r4 + r1
+L57: return r3, ..., r3
+
+-- BLOCK 32  slots=21
+L1: r1 = (G["string"] or ENV["string"])["match"]; goto L3
+L3: r2 = r0
+L4: r3 = "^(%d+)%+(%d+)$"
+L5: r1, ... = r1(r2, ..., r3)
+L6: if not truthy(r1) then goto L20 end
+L7: if not truthy(r2) then goto L20 end
+L8: -- no operation
+L9: r5 = r1
+L10: r4 = (G["tonumber"] or ENV["tonumber"]); goto L12
+L12: r4, ... = r4(r5, ..., r5)
+L13: -- no operation
+L14: r6 = r2
+L15: r5 = (G["tonumber"] or ENV["tonumber"]); goto L17
+L17: r5, ... = r5(r6, ..., r6)
+L18: r3 = r4 + r5
+L19: return r3, ..., r3
+L20: r3 = nil
+L21: return r3, ..., r3
+
+-- BLOCK 33  slots=5
+L1: r0 = (G["warn"] or ENV["warn"]); goto L3
+L3: r1 = "[Vxeze] Anti Bot-AI compatibility mode enabled"
+L4: r0, ... = r0(r1, ..., r1)
+L5: return r0, ..., r-1
+
+-- BLOCK 34  slots=409
+L1: r1 = (G["string"] or ENV["string"])["match"]; goto L3
+L3: r2 = "37+25"
+L4: r3 = "^(%d+)%+(%d+)$"
+L5: r1, ... = r1(r2, ..., r3)
+L6: if not truthy(r1) then goto L20 end
+L7: if not truthy(r2) then goto L20 end
+L8: -- no operation
+L9: r4 = r1
+L10: r3 = (G["tonumber"] or ENV["tonumber"]); goto L12
+L12: r3, ... = r3(r4, ..., r4)
+L13: -- no operation
+L14: r5 = r2
+L15: r4 = (G["tonumber"] or ENV["tonumber"]); goto L17
+L17: r4, ... = r4(r5, ..., r5)
+L18: r0 = r3 + r4
+L19: -- unconditional branch; goto L21
+L20: r0 = nil
+L21: if truthy(r0) then goto L26 end
+L22: r1 = (G["error"] or ENV["error"]); goto L24
+L24: r2 = "Invalid protected session challenge"
+L25: r1, ... = r1(r2, ..., r2)
+L26: r1 = upvalue[1]
+L27: r3 = "https://vxezestudio.online/api/scripts/script_Q1o1wz1psLTUY"
+L28: r4 = "/stream/verify?session="
+L29: r5 = "96888c64-bab3-4561-8158-0e789def641f"
+L30: r6 = "&a="
+L31: -- no operation
+L32: r8 = r0
+L33: r7 = (G["tostring"] or ENV["tostring"]); goto L35
+L35: r7, ... = r7(r8, ..., r8)
+L36: r2 = table.concat({r3, ..., r7}, "")
+L37: r1, ... = r1(r2, ..., r2)
+L38: if (r1 == "VERIFIED") ~= false then goto L50 else goto L40 end
+L40: r2 = (G["error"] or ENV["error"]); goto L42
+L42: r4 = "Protected session challenge rejected: "
+L43: -- no operation
+L44: r6 = r1
+L45: r5 = (G["tostring"] or ENV["tostring"]); goto L47
+L47: r5, ... = r5(r6, ..., r6)
+L48: r3 = table.concat({r4, ..., r5}, "")
+L49: r2, ... = r2(r3, ..., r3)
+L50: r0 = upvalue[1]
+L51: r1 = "https://vxezestudio.online/api/scripts/script_Q1o1wz1psLTUY/stream/verify2?s=96888c64-bab3-4561-8158-0e789def641f"
+L52: r0, ... = r0(r1, ..., r1)
+L53: if (r0 == "OK") ~= false then goto L65 else goto L55 end
+L55: r1 = (G["error"] or ENV["error"]); goto L57
+L57: r3 = "Protected session client verification rejected: "
+L58: -- no operation
+L59: r5 = r0
+L60: r4 = (G["tostring"] or ENV["tostring"]); goto L62
+L62: r4, ... = r4(r5, ..., r5)
+L63: r2 = table.concat({r3, ..., r4}, "")
+L64: r1, ... = r1(r2, ..., r2)
+L65: r1 = new_array(0); goto L67
+L67: r4 = 0
+L68: r2 = 2
+L69: r3 = 1
+L70: r2, r3, r4 = tonumber(r2), tonumber(r3), tonumber(r4); if not ((r3 > 0 and r4 <= r2) or (r3 <= 0 and r2 <= r4)) then goto L213 end
+L71: r6 = r4 / 3
+L72: r5 = r6 * 0.84999999999999998
+L73: r6 = upvalue[2]
+L74: r7 = r5
+L75: r9 = "Fetching protected chunk "
+L76: r15 = r4 + 1
+L77: -- no operation
+L78: r14 = (G["tostring"] or ENV["tostring"]); goto L80
+L80: r14, ... = r14(r15, ..., r15)
+L81: r10 = r14
+L82: r11 = "/"
+L83: r15 = 3
+L84: -- no operation
+L85: r14 = (G["tostring"] or ENV["tostring"]); goto L87
+L87: r14, ... = r14(r15, ..., r15)
+L88: r12 = r14
+L89: r13 = "..."
+L90: r8 = table.concat({r9, ..., r13}, "")
+L91: r6, ... = r6(r7, ..., r8)
+L92: r7 = "https://vxezestudio.online/api/scripts/script_Q1o1wz1psLTUY"
+L93: r8 = "/stream/chunk/"
+L94: r9 = r4
+L95: r10 = "?session="
+L96: r11 = "96888c64-bab3-4561-8158-0e789def641f"
+L97: r12 = "&p="
+L98: r23 = (G["game"] or ENV["game"]); goto L100
+L100: r25 = "Players"
+L101: r23 = r23["GetService"] -- the fast-call path replaces this and advances by 2; goto L103
+L103: r23, ... = r23(r24, ..., r25)
+L104: r22 = r23["LocalPlayer"]; goto L106
+L106: if not truthy(r22) then goto L118 end
+L107: r23 = (G["game"] or ENV["game"]); goto L109
+L109: r25 = "Players"
+L110: r23 = r23["GetService"] -- the fast-call path replaces this and advances by 2; goto L112
+L112: r23, ... = r23(r24, ..., r25)
+L113: r22 = r23["LocalPlayer"]; goto L115
+L115: r13 = r22["Name"]; goto L117
+L117: if truthy(r13) then goto L119 end
+L118: r13 = ""
+L119: r14 = "&t="
+L120: r15 = upvalue[3]
+L121: r16 = "&placeId="
+L122: r23 = (G["game"] or ENV["game"])["PlaceId"]; goto L124
+L124: -- no operation
+L125: r22 = (G["tostring"] or ENV["tostring"]); goto L127
+L127: r22, ... = r22(r23, ..., r23)
+L128: r17 = r22
+L129: r18 = "&jobId="
+L130: r23 = (G["game"] or ENV["game"])["JobId"]; goto L132
+L132: -- no operation
+L133: r22 = (G["tostring"] or ENV["tostring"]); goto L135
+L135: r22, ... = r22(r23, ..., r23)
+L136: r19 = r22
+L137: r20 = "&m="
+L138: r21 = "sha256:35e7253c877173c64b09f7d7b9aca89def86837fd5d07ce6f2289af77c1b7507"
+L139: r6 = table.concat({r7, ..., r21}, "")
+L140: r7 = upvalue[1]
+L141: r8 = r6
+L142: r7, ... = r7(r8, ..., r8)
+L143: r8 = (G["string"] or ENV["string"])["find"]; goto L145
+L145: r9 = r7
+L146: r10 = "|"
+L147: r11 = 1
+L148: r12 = (1 == 1); goto L149
+L149: r8, ... = r8(r9, ..., r12)
+L150: if truthy(r8) then goto L155 end
+L151: r9 = (G["error"] or ENV["error"]); goto L153
+L153: r10 = "Invalid protected chunk response"
+L154: r9, ... = r9(r10, ..., r10)
+L155: r11 = 1
+L156: r12 = r8 - 1
+L157: -- wide no-operation: the arm only advances the program counter; goto L159
+L159: r10 = r7
+L160: r9 = (G["string"] or ENV["string"])["sub"]; goto L162
+L162: r9, ... = r9(r10, ..., r12)
+L163: upvalue[3] = r9
+L164: r10 = #r1
+L165: r9 = r10 + 1
+L166: r10 = upvalue[4]
+L167: r13 = r8 + 1
+L168: -- no operation; goto L170
+L170: r12 = r7
+L171: r11 = (G["string"] or ENV["string"])["sub"]; goto L173
+L173: r11, ... = r11(r12, ..., r13)
+L174: r10, ... = r10(r11, ..., r11)
+L175: r1[r9] = r10
+L176: r9 = 2
+L177: if r4 < r9 then goto L179 else goto L212 end
+L179: r10 = (G["task"] or ENV["task"]); goto L181
+L181: -- no operation
+L182: r9 = (G["type"] or ENV["type"]); goto L184
+L184: r9, ... = r9(r10, ..., r10)
+L185: if (r9 == "table") ~= true then goto L200 else goto L187 end
+L187: r10 = (G["task"] or ENV["task"])["wait"]; goto L189
+L189: -- no operation
+L190: r9 = (G["type"] or ENV["type"]); goto L192
+L192: r9, ... = r9(r10, ..., r10)
+L193: if (r9 == "function") ~= true then goto L200 else goto L195 end
+L195: r9 = (G["task"] or ENV["task"])["wait"]; goto L197
+L197: r10 = nil
+L198: r9, ... = r9(r10, ..., r10)
+L199: -- unconditional branch; goto L212
+L200: r10 = (G["wait"] or ENV["wait"]); goto L202
+L202: -- no operation
+L203: r9 = (G["type"] or ENV["type"]); goto L205
+L205: r9, ... = r9(r10, ..., r10)
+L206: if (r9 == "function") ~= true then goto L212 else goto L208 end
+L208: r9 = (G["wait"] or ENV["wait"]); goto L210
+L210: r10 = nil
+L211: r9, ... = r9(r10, ..., r10)
+L212: r4 = r4 + r3; if (r3 > 0 and r4 <= r2) or (r3 <= 0 and r2 <= r4) then goto L71 end
+L213: r2 = upvalue[2]
+L214: r3 = 0.93000000000000005
+L215: r4 = "Finalizing protected payload..."
+L216: r2, ... = r2(r3, ..., r4)
+L217: r2 = (G["table"] or ENV["table"])["concat"]; goto L219
+L219: r3 = r1
+L220: r2, ... = r2(r3, ..., r3)
+L221: r3 = upvalue[5]
+L222: r4 = r2
+L223: r3, ... = r3(r4, ..., r4)
+L224: if (r3 == 1941740228) ~= false then goto L232 else goto L226 end
+L226: r2 = nil
+L227: r3 = (G["error"] or ENV["error"]); goto L229
+L229: r4 = "Protected delivery checksum rejected (E267)"
+L230: r5 = 0
+L231: r3, ... = r3(r4, ..., r5)
+L232: r3 = upvalue[6]
+L233: r5 = (G["task"] or ENV["task"]); goto L235
+L235: -- no operation
+L236: r4 = (G["type"] or ENV["type"]); goto L238
+L238: r4, ... = r4(r5, ..., r5)
+L239: if (r4 == "table") ~= true then goto L254 else goto L241 end
+L241: r5 = (G["task"] or ENV["task"])["wait"]; goto L243
+L243: -- no operation
+L244: r4 = (G["type"] or ENV["type"]); goto L246
+L246: r4, ... = r4(r5, ..., r5)
+L247: if (r4 == "function") ~= true then goto L254 else goto L249 end
+L249: r4 = (G["task"] or ENV["task"])["wait"]; goto L251
+L251: r5 = nil
+L252: r4, ... = r4(r5, ..., r5)
+L253: -- unconditional branch; goto L266
+L254: r5 = (G["wait"] or ENV["wait"]); goto L256
+L256: -- no operation
+L257: r4 = (G["type"] or ENV["type"]); goto L259
+L259: r4, ... = r4(r5, ..., r5)
+L260: if (r4 == "function") ~= true then goto L266 else goto L262 end
+L262: r4 = (G["wait"] or ENV["wait"]); goto L264
+L264: r5 = nil
+L265: r4, ... = r4(r5, ..., r5)
+L266: r4 = upvalue[7]
+L267: r4, ... = r4(r5, ..., r4)
+L268: r4 = r3
+L269: r5 = r2
+L270: r4, ... = r4(r5, ..., r5)
+L271: r2 = nil
+L272: r7 = 1
+L273: r5 = #r1
+L274: r6 = 1
+L275: r5, r6, r7 = tonumber(r5), tonumber(r6), tonumber(r7); if not ((r6 > 0 and r7 <= r5) or (r6 <= 0 and r5 <= r7)) then goto L279 end
+L276: r8 = nil
+L277: r1[r7] = r8
+L278: r7 = r7 + r6; if (r6 > 0 and r7 <= r5) or (r6 <= 0 and r5 <= r7) then goto L276 end
+L279: r1 = nil
+L280: r3 = nil
+L281: if not truthy(r4) then goto L405 end
+L282: r5 = upvalue[2]
+L283: r6 = 1
+L284: r7 = "Loaded. Launching script..."
+L285: r5, ... = r5(r6, ..., r7)
+L286: r6 = (G["task"] or ENV["task"]); goto L288
+L288: -- no operation
+L289: r5 = (G["type"] or ENV["type"]); goto L291
+L291: r5, ... = r5(r6, ..., r6)
+L292: if (r5 == "table") ~= true then goto L307 else goto L294 end
+L294: r6 = (G["task"] or ENV["task"])["wait"]; goto L296
+L296: -- no operation
+L297: r5 = (G["type"] or ENV["type"]); goto L299
+L299: r5, ... = r5(r6, ..., r6)
+L300: if (r5 == "function") ~= true then goto L307 else goto L302 end
+L302: r5 = (G["task"] or ENV["task"])["wait"]; goto L304
+L304: r6 = 0.050000000000000003
+L305: r5, ... = r5(r6, ..., r6)
+L306: -- unconditional branch; goto L319
+L307: r6 = (G["wait"] or ENV["wait"]); goto L309
+L309: -- no operation
+L310: r5 = (G["type"] or ENV["type"]); goto L312
+L312: r5, ... = r5(r6, ..., r6)
+L313: if (r5 == "function") ~= true then goto L319 else goto L315 end
+L315: r5 = (G["wait"] or ENV["wait"]); goto L317
+L317: r6 = 0.050000000000000003
+L318: r5, ... = r5(r6, ..., r6)
+L319: r6 = (G["task"] or ENV["task"]); goto L321
+L321: -- no operation
+L322: r5 = (G["type"] or ENV["type"]); goto L324
+L324: r5, ... = r5(r6, ..., r6)
+L325: if (r5 == "table") ~= true then goto L340 else goto L327 end
+L327: r6 = (G["task"] or ENV["task"])["spawn"]; goto L329
+L329: -- no operation
+L330: r5 = (G["type"] or ENV["type"]); goto L332
+L332: r5, ... = r5(r6, ..., r6)
+L333: if (r5 == "function") ~= false then goto L336 else goto L335 end
+L335: -- unconditional branch; goto L340
+L336: r5 = (G["task"] or ENV["task"])["spawn"]; goto L338
+L338: r6 = closure(GLOBAL[25 + 1]); goto L339
+L339: r5, ... = r5(r6, ..., r6)
+L340: r5 = upvalue[8]
+L341: if truthy(r5) then goto L343 end
+L342: -- unconditional branch; goto L354
+L343: r5 = (G["pcall"] or ENV["pcall"]); goto L345
+L345: r6 = closure(BLOCK_CLOSURES[2]); goto L347
+L346: -- CAPTURE: parent upvalue 8
+L347: r5, ... = r5(r6, ..., r6)
+L348: r5 = nil
+L349: upvalue[8] = r5
+L350: r5 = nil
+L351: upvalue[9] = r5
+L352: r5 = nil
+L353: upvalue[10] = r5
+L354: r5 = (G["getgenv"] or ENV["getgenv"]); goto L356
+L356: if not truthy(r5) then goto L360 end
+L357: r5 = (G["getgenv"] or ENV["getgenv"]); goto L359
+L359: r5, ... = r5(r6, ..., r5)
+L360: r6 = r5
+L361: if not truthy(r6) then goto L364 end
+L362: r6 = r5["VxezeProtectedBootstrap"]; goto L364
+L364: -- no operation
+L365: r8 = r6
+L366: r7 = (G["type"] or ENV["type"]); goto L368
+L368: r7, ... = r7(r8, ..., r8)
+L369: if (r7 == "table") ~= true then goto L378 else goto L371 end
+L371: r7 = r6["Watermark"]; goto L373
+L373: if (r7 == "") ~= true then goto L378 else goto L375 end
+L375: r7 = (1 == 1); goto L376
+L376: r6["PayloadStarted"] = r7; goto L378
+L378: r7 = (1 == 1); goto L379
+L379: upvalue[11] = r7
+L380: r7 = upvalue[12]
+L381: if not truthy(r7) then goto L386 end
+L382: r7 = upvalue[12]
+L383: r8 = (1 == 1); goto L384
+L384: r7["PayloadStarted"] = r8; goto L386
+L386: r7 = (G["xpcall"] or ENV["xpcall"]); goto L388
+L388: r8 = r4
+L389: r9 = (G["debug"] or ENV["debug"])["traceback"]; goto L391
+L391: r7, ... = r7(r8, ..., r9)
+L392: if not truthy(r7) then goto L394 end
+L393: return r8, ..., r8
+L394: r9 = (G["error"] or ENV["error"]); goto L396
+L396: r11 = "Protected payload runtime rejected (E269): "
+L397: -- no operation
+L398: r13 = r8
+L399: r12 = (G["tostring"] or ENV["tostring"]); goto L401
+L401: r12, ... = r12(r13, ..., r13)
+L402: r10 = table.concat({r11, ..., r12}, "")
+L403: r11 = 0
+L404: r9, ... = r9(r10, ..., r11)
+L405: r5 = (G["error"] or ENV["error"]); goto L407
+L407: r6 = "Failed to load protected script"
+L408: r5, ... = r5(r6, ..., r6)
+L409: return r0, ..., r-1
+
+-- BLOCK 35  slots=580
+L1: -- no operation
+L2: r0 = nil
+L3: r1 = nil
+L4: r2 = nil
+L5: r3 = nil
+L6: r6 = (G["restorefunction"] or ENV["restorefunction"]); goto L8
+L8: -- no operation
+L9: r5 = (G["type"] or ENV["type"]); goto L11
+L11: r5, ... = r5(r6, ..., r6)
+L12: if (r5 == "function") ~= true then goto L17 else goto L14 end
+L14: r4 = (G["restorefunction"] or ENV["restorefunction"]); goto L16
+L16: if truthy(r4) then goto L18 end
+L17: r4 = nil
+L18: r7 = (G["isfunctionhooked"] or ENV["isfunctionhooked"]); goto L20
+L20: -- no operation
+L21: r6 = (G["type"] or ENV["type"]); goto L23
+L23: r6, ... = r6(r7, ..., r7)
+L24: if (r6 == "function") ~= true then goto L29 else goto L26 end
+L26: r5 = (G["isfunctionhooked"] or ENV["isfunctionhooked"]); goto L28
+L28: if truthy(r5) then goto L30 end
+L29: r5 = nil
+L30: r6 = (0 == 1); goto L31
+L31: r7 = closure(GLOBAL[0 + 1]); goto L33
+L32: -- CAPTURE: register r5
+L33: r9 = r4
+L34: if not truthy(r5) then goto L42 end
+L35: -- no operation
+L36: r11 = r9
+L37: r10 = (G["type"] or ENV["type"]); goto L39
+L39: r10, ... = r10(r11, ..., r11)
+L40: if (r10 == "function") ~= false then goto L44 else goto L42 end
+L42: r8 = (0 == 1); goto L43
+L43: -- unconditional branch; goto L55
+L44: r10 = (G["pcall"] or ENV["pcall"]); goto L46
+L46: r11 = r5
+L47: r12 = r9
+L48: r10, ... = r10(r11, ..., r12)
+L49: r8 = r10
+L50: if not truthy(r8) then goto L55 end
+L51: if (type(r11) == "boolean" and r11 == true) ~= false then goto L54 else goto L53 end
+L53: r8 = (0 == 1); goto L55
+L54: r8 = (1 == 1); goto L55
+L55: if not truthy(r8) then goto L58 end
+L56: r6 = (1 == 1); goto L57
+L57: r4 = nil
+L58: if not truthy(r4) then goto L65 end
+L59: if not truthy(r5) then goto L65 end
+L60: r8 = (G["pcall"] or ENV["pcall"]); goto L62
+L62: r9 = r4
+L63: r10 = r5
+L64: r8, ... = r8(r9, ..., r10)
+L65: r8 = (G["rawget"] or ENV["rawget"]); goto L67
+L67: if not truthy(r4) then goto L73 end
+L68: r9 = (G["pcall"] or ENV["pcall"]); goto L70
+L70: r10 = r4
+L71: r11 = r8
+L72: r9, ... = r9(r10, ..., r11)
+L73: r9 = closure(GLOBAL[1 + 1]); goto L75
+L74: -- CAPTURE: register r8
+L75: r11 = (G["syn"] or ENV["syn"]); goto L77
+L77: -- no operation
+L78: r13 = r11
+L79: r12 = (G["type"] or ENV["type"]); goto L81
+L81: r12, ... = r12(r13, ..., r13)
+L82: if (r12 == "table") ~= false then goto L86 else goto L84 end
+L84: r10 = nil
+L85: -- unconditional branch; goto L93
+L86: -- no operation; goto L88
+L88: r13 = r11
+L89: r14 = "request"
+L90: r12 = r8
+L91: r12, ... = r12(r13, ..., r14)
+L92: r10 = r12
+L93: if truthy(r10) then goto L118 end
+L94: r10 = (G["http_request"] or ENV["http_request"]); goto L96
+L96: if truthy(r10) then goto L118 end
+L97: r10 = (G["request"] or ENV["request"]); goto L99
+L99: if truthy(r10) then goto L118 end
+L100: r11 = (G["http"] or ENV["http"]); goto L102
+L102: -- no operation
+L103: r13 = r11
+L104: r12 = (G["type"] or ENV["type"]); goto L106
+L106: r12, ... = r12(r13, ..., r13)
+L107: if (r12 == "table") ~= false then goto L111 else goto L109 end
+L109: r10 = nil
+L110: -- unconditional branch; goto L118
+L111: -- no operation; goto L113
+L113: r13 = r11
+L114: r14 = "request"
+L115: r12 = r8
+L116: r12, ... = r12(r13, ..., r14)
+L117: r10 = r12
+L118: r11 = (G["loadstring"] or ENV["loadstring"]); goto L120
+L120: if truthy(r11) then goto L123 end
+L121: r11 = (G["load"] or ENV["load"]); goto L123
+L123: r12 = (G["pcall"] or ENV["pcall"]); goto L125
+L125: r13 = closure(GLOBAL[2 + 1]); goto L126
+L126: r12, ... = r12(r13, ..., r13)
+L127: if truthy(r12) then goto L129 end
+L128: r13 = nil
+L129: if not truthy(r5) then goto L137 end
+L130: -- no operation
+L131: r16 = r11
+L132: r15 = (G["type"] or ENV["type"]); goto L134
+L134: r15, ... = r15(r16, ..., r16)
+L135: if (r15 == "function") ~= false then goto L139 else goto L137 end
+L137: r14 = (0 == 1); goto L138
+L138: -- unconditional branch; goto L150
+L139: r15 = (G["pcall"] or ENV["pcall"]); goto L141
+L141: r16 = r5
+L142: r17 = r11
+L143: r15, ... = r15(r16, ..., r17)
+L144: r14 = r15
+L145: if not truthy(r14) then goto L150 end
+L146: if (type(r16) == "boolean" and r16 == true) ~= false then goto L149 else goto L148 end
+L148: r14 = (0 == 1); goto L150
+L149: r14 = (1 == 1); goto L150
+L150: if truthy(r14) then goto L196 end
+L151: if not truthy(r5) then goto L159 end
+L152: -- no operation
+L153: r16 = r10
+L154: r15 = (G["type"] or ENV["type"]); goto L156
+L156: r15, ... = r15(r16, ..., r16)
+L157: if (r15 == "function") ~= false then goto L161 else goto L159 end
+L159: r14 = (0 == 1); goto L160
+L160: -- unconditional branch; goto L172
+L161: r15 = (G["pcall"] or ENV["pcall"]); goto L163
+L163: r16 = r5
+L164: r17 = r10
+L165: r15, ... = r15(r16, ..., r17)
+L166: r14 = r15
+L167: if not truthy(r14) then goto L172 end
+L168: if (type(r16) == "boolean" and r16 == true) ~= false then goto L171 else goto L170 end
+L170: r14 = (0 == 1); goto L172
+L171: r14 = (1 == 1); goto L172
+L172: if truthy(r14) then goto L196 end
+L173: r15 = r13
+L174: if not truthy(r5) then goto L182 end
+L175: -- no operation
+L176: r17 = r15
+L177: r16 = (G["type"] or ENV["type"]); goto L179
+L179: r16, ... = r16(r17, ..., r17)
+L180: if (r16 == "function") ~= false then goto L184 else goto L182 end
+L182: r14 = (0 == 1); goto L183
+L183: -- unconditional branch; goto L195
+L184: r16 = (G["pcall"] or ENV["pcall"]); goto L186
+L186: r17 = r5
+L187: r18 = r15
+L188: r16, ... = r16(r17, ..., r18)
+L189: r14 = r16
+L190: if not truthy(r14) then goto L195 end
+L191: if (type(r17) == "boolean" and r17 == true) ~= false then goto L194 else goto L193 end
+L193: r14 = (0 == 1); goto L195
+L194: r14 = (1 == 1); goto L195
+L195: if not truthy(r14) then goto L197 end
+L196: r6 = (1 == 1); goto L197
+L197: if not truthy(r4) then goto L242 end
+L198: r14 = (G["ipairs"] or ENV["ipairs"]); goto L200
+L200: r15 = new_array(4); goto L202
+L202: r17 = "hook"
+L203: r18 = "unhook"
+L204: r19 = "get_root_callback"
+L205: r20 = "getrootcallback"
+L206: r15[1] = { r17, ..., r20 }; goto L208
+L208: r14, ... = r14(r15, ..., r15)
+L209: if type(r14) ~= "function" then error("attempt to iterate over a " .. type(r14) .. " value") end; goto L240
+L210: r20 = (G["oth"] or ENV["oth"]); goto L212
+L212: -- no operation
+L213: r22 = r20
+L214: r21 = (G["type"] or ENV["type"]); goto L216
+L216: r21, ... = r21(r22, ..., r22)
+L217: if (r21 == "table") ~= false then goto L221 else goto L219 end
+L219: r19 = nil
+L220: -- unconditional branch; goto L228
+L221: -- no operation; goto L223
+L223: r22 = r20
+L224: r23 = r18
+L225: r21 = r8
+L226: r21, ... = r21(r22, ..., r23)
+L227: r19 = r21
+L228: -- no operation
+L229: r21 = r19
+L230: r20 = (G["type"] or ENV["type"]); goto L232
+L232: r20, ... = r20(r21, ..., r21)
+L233: if (r20 == "function") ~= true then goto L240 else goto L235 end
+L235: r20 = (G["pcall"] or ENV["pcall"]); goto L237
+L237: r21 = r4
+L238: r22 = r19
+L239: r20, ... = r20(r21, ..., r22)
+L240: r17, ... = r14(r15, r16); if r17 ~= nil then goto L210 else goto L242 end
+L242: r15 = (G["oth"] or ENV["oth"]); goto L244
+L244: -- no operation
+L245: r17 = r15
+L246: r16 = (G["type"] or ENV["type"]); goto L248
+L248: r16, ... = r16(r17, ..., r17)
+L249: if (r16 == "table") ~= false then goto L253 else goto L251 end
+L251: r14 = nil
+L252: -- unconditional branch; goto L260
+L253: -- no operation; goto L255
+L255: r17 = r15
+L256: r18 = "unhook"
+L257: r16 = r8
+L258: r16, ... = r16(r17, ..., r18)
+L259: r14 = r16
+L260: r15 = closure(BLOCK_CLOSURES[4]); goto L263
+L261: -- CAPTURE: register r14
+L262: -- CAPTURE: open upvalue 4
+L263: r3 = closure(BLOCK_CLOSURES[5]); goto L270
+L264: -- CAPTURE: register r11
+L265: -- CAPTURE: register r14
+L266: -- CAPTURE: open upvalue 4
+L267: -- CAPTURE: register r10
+L268: -- CAPTURE: open upvalue 13
+L269: -- CAPTURE: register r5
+L270: if not truthy(r6) then goto L280 end
+L271: r16 = (G["pcall"] or ENV["pcall"]); goto L273
+L273: r17 = closure(GLOBAL[5 + 1]); goto L274
+L274: r16, ... = r16(r17, ..., r17)
+L275: r16 = (G["error"] or ENV["error"]); goto L277
+L277: r17 = "Hook Detected"
+L278: r18 = 0
+L279: r16, ... = r16(r17, ..., r18)
+L280: r16 = r3
+L281: r16, ... = r16(r17, ..., r16)
+L282: r0 = r11
+L283: r1 = r10
+L284: r2 = r13
+L285: r17 = (G["makeunhookable"] or ENV["makeunhookable"]); goto L287
+L287: -- no operation
+L288: r16 = (G["type"] or ENV["type"]); goto L290
+L290: r16, ... = r16(r17, ..., r17)
+L291: if (r16 == "function") ~= true then goto L332 else goto L293 end
+L293: -- no operation
+L294: r17 = r11
+L295: r16 = (G["type"] or ENV["type"]); goto L297
+L297: r16, ... = r16(r17, ..., r17)
+L298: if (r16 == "function") ~= true then goto L306 else goto L300 end
+L300: r16 = (G["pcall"] or ENV["pcall"]); goto L302
+L302: r17 = (G["makeunhookable"] or ENV["makeunhookable"]); goto L304
+L304: r18 = r11
+L305: r16, ... = r16(r17, ..., r18)
+L306: -- no operation
+L307: r17 = r10
+L308: r16 = (G["type"] or ENV["type"]); goto L310
+L310: r16, ... = r16(r17, ..., r17)
+L311: if (r16 == "function") ~= true then goto L319 else goto L313 end
+L313: r16 = (G["pcall"] or ENV["pcall"]); goto L315
+L315: r17 = (G["makeunhookable"] or ENV["makeunhookable"]); goto L317
+L317: r18 = r10
+L318: r16, ... = r16(r17, ..., r18)
+L319: -- no operation
+L320: r17 = r13
+L321: r16 = (G["type"] or ENV["type"]); goto L323
+L323: r16, ... = r16(r17, ..., r17)
+L324: if (r16 == "function") ~= true then goto L332 else goto L326 end
+L326: r16 = (G["pcall"] or ENV["pcall"]); goto L328
+L328: r17 = (G["makeunhookable"] or ENV["makeunhookable"]); goto L330
+L330: r18 = r13
+L331: r16, ... = r16(r17, ..., r18)
+L332: close_upvalues(r4)
+L333: r4 = varargs[1]
+L334: -- no operation
+L335: r6 = r4
+L336: r5 = (G["type"] or ENV["type"]); goto L338
+L338: r5, ... = r5(r6, ..., r6)
+L339: if (r5 == "table") ~= false then goto L342 else goto L341 end
+L341: r4 = nil
+L342: r5 = "92d51ee2-8937-4bf8-afd3-38df05e5049f"
+L343: r6 = 1
+L344: r8 = "96888c64-bab3-4561-8158-0e789def641f"
+L345: -- no operation
+L346: r7 = (G["tostring"] or ENV["tostring"]); goto L348
+L348: r7, ... = r7(r8, ..., r8)
+L349: r10 = 1
+L350: r8 = #r7
+L351: r9 = 1
+L352: r8, r9, r10 = tonumber(r8), tonumber(r9), tonumber(r10); if not ((r9 > 0 and r10 <= r8) or (r9 <= 0 and r8 <= r10)) then goto L364 end
+L353: r12 = r6 * 131
+L354: -- no operation; goto L356
+L356: r14 = r7
+L357: r15 = r10
+L358: r13 = (G["string"] or ENV["string"])["byte"]; goto L360
+L360: r13, ... = r13(r14, ..., r15)
+L361: r11 = r12 + r13
+L362: r6 = r11 % 2147483647
+L363: r10 = r10 + r9; if (r9 > 0 and r10 <= r8) or (r9 <= 0 and r8 <= r10) then goto L353 end
+L364: r8 = closure(BLOCK_CLOSURES[7]); goto L366
+L365: -- CAPTURE: open upvalue 6
+L366: r9 = closure(BLOCK_CLOSURES[8]); goto L368
+L367: -- CAPTURE: open upvalue 6
+L368: r10 = closure(GLOBAL[8 + 1]); goto L369
+L369: r11 = closure(GLOBAL[9 + 1]); goto L370
+L370: r12 = closure(GLOBAL[10 + 1]); goto L371
+L371: r13 = new_array(0); goto L373
+L373: r14 = closure(GLOBAL[12 + 1]); goto L375
+L374: -- CAPTURE: register r13
+L375: r15 = closure(BLOCK_CLOSURES[13]); goto L378
+L376: -- CAPTURE: open upvalue 1
+L377: -- CAPTURE: open upvalue 2
+L378: r16 = closure(BLOCK_CLOSURES[14]); goto L385
+L379: -- CAPTURE: register r14
+L380: -- CAPTURE: register r15
+L381: -- CAPTURE: open upvalue 6
+L382: -- CAPTURE: register r10
+L383: -- CAPTURE: register r11
+L384: -- CAPTURE: open upvalue 4
+L385: r17 = nil
+L386: r18 = nil
+L387: r19 = nil
+L388: r20 = closure(BLOCK_CLOSURES[15]); goto L391
+L389: -- CAPTURE: open upvalue 18
+L390: -- CAPTURE: open upvalue 19
+L391: r21 = closure(BLOCK_CLOSURES[16]); goto L395
+L392: -- CAPTURE: open upvalue 17
+L393: -- CAPTURE: open upvalue 18
+L394: -- CAPTURE: open upvalue 19
+L395: r22 = (G["pcall"] or ENV["pcall"]); goto L397
+L397: r23 = closure(BLOCK_CLOSURES[17]); goto L401
+L398: -- CAPTURE: open upvalue 17
+L399: -- CAPTURE: open upvalue 18
+L400: -- CAPTURE: open upvalue 19
+L401: r22, ... = r22(r23, ..., r23)
+L402: r22 = closure(GLOBAL[23 + 1]); goto L403
+L403: r23 = closure(GLOBAL[26 + 1]); goto L404
+L404: r24 = closure(GLOBAL[27 + 1]); goto L405
+L405: r25 = closure(GLOBAL[28 + 1]); goto L407
+L406: -- CAPTURE: register r24
+L407: r26 = closure(GLOBAL[29 + 1]); goto L409
+L408: -- CAPTURE: register r25
+L409: r27 = closure(GLOBAL[30 + 1]); goto L410
+L410: r28 = closure(GLOBAL[31 + 1]); goto L411
+L411: r29 = (G["pcall"] or ENV["pcall"]); goto L413
+L413: r30 = closure(GLOBAL[32 + 1]); goto L414
+L414: r29, ... = r29(r30, ..., r30)
+L415: r29 = (0 == 1); goto L416
+L416: r30 = (G["pcall"] or ENV["pcall"]); goto L418
+L418: r31 = closure(BLOCK_CLOSURES[26]); goto L431
+L419: -- CAPTURE: register r16
+L420: -- CAPTURE: register r20
+L421: -- CAPTURE: open upvalue 5
+L422: -- CAPTURE: register r26
+L423: -- CAPTURE: register r27
+L424: -- CAPTURE: open upvalue 0
+L425: -- CAPTURE: open upvalue 3
+L426: -- CAPTURE: open upvalue 17
+L427: -- CAPTURE: open upvalue 18
+L428: -- CAPTURE: open upvalue 19
+L429: -- CAPTURE: open upvalue 29
+L430: -- CAPTURE: open upvalue 4
+L431: r30, ... = r30(r31, ..., r31)
+L432: if not truthy(r30) then goto L435 end
+L433: close_upvalues(r0)
+L434: return r31, ..., r31
+L435: if truthy(r17) then goto L437 end
+L436: -- unconditional branch; goto L445
+L437: r32 = (G["pcall"] or ENV["pcall"]); goto L439
+L439: r33 = closure(BLOCK_CLOSURES[27]); goto L441
+L440: -- CAPTURE: open upvalue 17
+L441: r32, ... = r32(r33, ..., r33)
+L442: r17 = nil
+L443: r18 = nil
+L444: r19 = nil
+L445: -- no operation
+L446: r33 = r31
+L447: r32 = (G["tostring"] or ENV["tostring"]); goto L449
+L449: r32, ... = r32(r33, ..., r33)
+L450: if truthy(r29) then goto L574 end
+L451: r33 = (G["string"] or ENV["string"])["find"]; goto L453
+L453: r34 = r32
+L454: r35 = "E267"
+L455: r36 = 1
+L456: r37 = (1 == 1); goto L457
+L457: r33, ... = r33(r34, ..., r37)
+L458: if not truthy(r33) then goto L574 end
+L459: r33 = (G["getgenv"] or ENV["getgenv"]); goto L461
+L461: if not truthy(r33) then goto L465 end
+L462: r33 = (G["getgenv"] or ENV["getgenv"]); goto L464
+L464: r33, ... = r33(r34, ..., r33)
+L465: r34 = r33
+L466: if not truthy(r34) then goto L469 end
+L467: r34 = r33["VxezeProtectedBootstrap"]; goto L469
+L469: -- no operation
+L470: r36 = r34
+L471: r35 = (G["type"] or ENV["type"]); goto L473
+L473: r35, ... = r35(r36, ..., r36)
+L474: if (r35 == "table") ~= true then goto L488 else goto L476 end
+L476: r35 = r34["RecoveryOwned"]; goto L478
+L478: if (type(r35) == "boolean" and r35 == true) ~= true then goto L488 else goto L480 end
+L480: r35 = 3
+L481: r34["RetryAfter"] = r35; goto L483
+L483: r35 = (G["error"] or ENV["error"]); goto L485
+L485: r36 = "[VXEZE_TRANSIENT] delivery checksum requires fresh authorization"
+L486: r37 = 0
+L487: r35, ... = r35(r36, ..., r37)
+L488: r35 = (G["warn"] or ENV["warn"]); goto L490
+L490: r36 = "[Vxeze] Protected delivery checksum mismatch; retrying with a fresh session"
+L491: r35, ... = r35(r36, ..., r36)
+L492: r36 = (G["task"] or ENV["task"]); goto L494
+L494: -- no operation
+L495: r35 = (G["type"] or ENV["type"]); goto L497
+L497: r35, ... = r35(r36, ..., r36)
+L498: if (r35 == "table") ~= true then goto L513 else goto L500 end
+L500: r36 = (G["task"] or ENV["task"])["wait"]; goto L502
+L502: -- no operation
+L503: r35 = (G["type"] or ENV["type"]); goto L505
+L505: r35, ... = r35(r36, ..., r36)
+L506: if (r35 == "function") ~= true then goto L513 else goto L508 end
+L508: r35 = (G["task"] or ENV["task"])["wait"]; goto L510
+L510: r36 = 0.34999999999999998
+L511: r35, ... = r35(r36, ..., r36)
+L512: -- unconditional branch; goto L525
+L513: r36 = (G["wait"] or ENV["wait"]); goto L515
+L515: -- no operation
+L516: r35 = (G["type"] or ENV["type"]); goto L518
+L518: r35, ... = r35(r36, ..., r36)
+L519: if (r35 == "function") ~= true then goto L525 else goto L521 end
+L521: r35 = (G["wait"] or ENV["wait"]); goto L523
+L523: r36 = 0.34999999999999998
+L524: r35, ... = r35(r36, ..., r36)
+L525: r35 = r2
+L526: r36 = (G["game"] or ENV["game"]); goto L528
+L528: r38 = "https://vxezestudio.online/api/scripts/script_Q1o1wz1psLTUY"
+L529: r39 = "/stream/init?deliveryRetry=1&_="
+L530: r43 = (G["os"] or ENV["os"])["clock"]; goto L532
+L532: r43, ... = r43(r44, ..., r43)
+L533: r42 = r43 * 1000
+L534: -- no operation
+L535: r41 = (G["math"] or ENV["math"])["floor"]; goto L537
+L537: r41, ... = r41(r42, ..., r42)
+L538: -- no operation
+L539: r40 = (G["tostring"] or ENV["tostring"]); goto L541
+L541: r40, ... = r40(r41, ..., r41)
+L542: r37 = table.concat({r38, ..., r40}, "")
+L543: r35, ... = r35(r36, ..., r37)
+L544: r36 = r0
+L545: r37 = r3
+L546: r37, ... = r37(r38, ..., r37)
+L547: r37 = r36
+L548: r38 = r35
+L549: r37, ... = r37(r38, ..., r38)
+L550: r35 = nil
+L551: r36 = nil
+L552: -- no operation
+L553: r40 = r37
+L554: r39 = (G["type"] or ENV["type"]); goto L556
+L556: r39, ... = r39(r40, ..., r40)
+L557: if (r39 == "function") ~= true then goto L563 else goto L559 end
+L559: r39 = r37
+L560: r39, ... = r39(r40, ..., r39)
+L561: close_upvalues(r0)
+L562: return r39, ... (to the top)
+L563: r39 = (G["error"] or ENV["error"]); goto L565
+L565: r41 = "Protected delivery retry compile rejected (E270): "
+L566: -- no operation
+L567: r43 = r38
+L568: r42 = (G["tostring"] or ENV["tostring"]); goto L570
+L570: r42, ... = r42(r43, ..., r43)
+L571: r40 = table.concat({r41, ..., r42}, "")
+L572: r41 = 0
+L573: r39, ... = r39(r40, ..., r41)
+L574: r33 = (G["error"] or ENV["error"]); goto L576
+L576: r34 = r32
+L577: r35 = 0
+L578: r33, ... = r33(r34, ..., r35)
+L579: close_upvalues(r0)
+L580: return r0, ..., r-1

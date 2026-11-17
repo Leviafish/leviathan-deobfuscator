@@ -13,7 +13,18 @@ function listEngines() {
   const fs = require('fs');
   let files = [];
   try { files = fs.readdirSync(ENGINES_DIR).filter((f) => f.endsWith('.js')); } catch { return []; }
-  return files.map((f) => f.replace(/\.js$/, ''));
+  // An engine is a module that exposes a `run` entry point.  Helper modules
+  // live beside them (decoders, IR builders, lifters, emitters, delivery
+  // clients) and are not attack candidates -- listing them here would report a
+  // phantom "not runnable" failure for each one.
+  const out = [];
+  for (const f of files) {
+    const id = f.replace(/\.js$/, '');
+    let mod;
+    try { mod = require(path.join(ENGINES_DIR, id)); } catch { continue; }
+    if (mod && typeof mod.run === 'function') out.push(id);
+  }
+  return out;
 }
 
 // Engines that execute the script to trace it. Whatever the script touches at

@@ -31,37 +31,55 @@ function findBinary() {
   return null;
 }
 
+function normalizeTimeout(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_TIMEOUT_MS;
+  return Math.max(100, Math.min(5 * 60 * 1000, Math.floor(n)));
+}
+
 function syntaxCheck(source, timeoutMs) {
   return new Promise((resolve) => {
     const bin = findBinary();
     if (!bin) return resolve(null);
     const src = String(source || '');
-    if (!src.trim() || src.length > MAX_CHECK_BYTES) return resolve(null);
-    const ws = makeWorkspace('ast_');
-    const file = writeIn(ws, 'check.lua', src);
-    let settled = false;
-    let stderr = '';
+    if (!src.trim()) return resolve({ ok: false, error: 'syntax check skipped: source is empty' });
+    if (Buffer.byteLength(src, 'utf8') > MAX_CHECK_BYTES) {
+      return resolve({ ok: false, error: 'syntax check skipped: source exceeds the ' + (MAX_CHECK_BYTES / 1024 / 1024) + ' MB limit' });
+    }
+
+    let ws = null;
+    let file = null;
     let proc = null;
+    let timer = null;
+    let stderr = '';
+    let settled = false;
     const finish = (val) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      cleanup(ws);
+      if (timer) clearTimeout(timer);
+      try { cleanup(ws); } catch {}
       resolve(val);
     };
-    const timer = setTimeout(() => {
+    try {
+      ws = makeWorkspace('ast_');
+      file = writeIn(ws, 'check.lua', src);
+    } catch (e) {
+      return finish({ ok: false, error: 'syntax check workspace failed: ' + String((e && e.message) || e).slice(0, 200) });
+    }
+    const budget = normalizeTimeout(timeoutMs);
+    timer = setTimeout(() => {
       if (proc) killTree(proc);
-      finish(null);
-    }, timeoutMs || DEFAULT_TIMEOUT_MS);
+      finish({ ok: false, error: 'syntax check timed out after ' + Math.round(budget / 1000) + 's' });
+    }, budget);
     try {
       proc = spawn(bin, [file], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
-    } catch {
-      return finish(null);
+    } catch (e) {
+      return finish({ ok: false, error: 'syntax checker spawn failed: ' + String((e && e.message) || e).slice(0, 200) });
     }
     proc.stderr.on('data', (d) => {
       stderr = (stderr + d).slice(-8192);
     });
-    proc.on('error', () => finish(null));
+    proc.on('error', (e) => finish({ ok: false, error: 'syntax checker failed: ' + String((e && e.message) || e).slice(0, 200) }));
     proc.on('close', (code) => {
       if (code === 0) return finish({ ok: true });
       const m = stderr.match(/\((\d+),\s*(\d+)\)\s*-\s*\((\d+),\s*(\d+)\)\s*-\s*([^\n]+)/);

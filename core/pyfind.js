@@ -12,11 +12,11 @@ function findPython() {
     const base = cmd.toLowerCase().endsWith('py') && process.platform === 'win32' && !explicit ? null : cmd;
     try {
       if (base === null) {
-        execFileSync(cmd, ['-3', '--version'], { stdio: 'ignore' });
+        execFileSync(cmd, ['-3', '--version'], { stdio: 'ignore', timeout: 5000, windowsHide: true });
         _cached = { cmd, args: ['-3'] };
         return _cached;
       }
-      execFileSync(cmd, ['--version'], { stdio: 'ignore' });
+      execFileSync(cmd, ['--version'], { stdio: 'ignore', timeout: 5000, windowsHide: true });
       _cached = { cmd, args: [] };
       return _cached;
     } catch {}

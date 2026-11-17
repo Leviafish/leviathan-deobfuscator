@@ -20,6 +20,8 @@ const stringvm = require('./stringvm');
 const traps = require('./traps');
 const events = require('./events');
 const vmbuild = require('./vm/build');
+const names = require('./names');
+const { RUNTIME_IDENTS } = require('./vm/emit');
 
 function validateSource(source) {
   if (typeof source !== 'string' || !source.trim()) return 'empty input';
@@ -121,6 +123,20 @@ function obfuscate(source, rawOpts = {}) {
   stats.events = collector.events;
 
   // Protection context must exist before the AST blending references it.
+  //
+  // Before ANY name is drawn, the build's name factory is told what it must
+  // never produce:
+  //
+  //   * every identifier the SCRIPT already owns — a generated name that
+  //     equals one of them would SHADOW it, and a file-scope local (the
+  //     secret anchor, the string pool) shadows it for the whole script;
+  //   * the VM runtime's own identifiers — the secret anchor is read by the
+  //     runtime, so it must never collide with the interpreter's machinery.
+  //
+  // The factory is unbounded, so forbidding a finite set costs nothing.
+  const scriptIdentifiers = names.collectIdentifiers(source);
+  names.factoryFor(rng).forbidAll(scriptIdentifiers);
+  names.factoryFor(rng).forbidAll(RUNTIME_IDENTS);
   const ctx = protections.createContext(rng);
   const previousReserved = transforms.setReservedNames([
     ctx.secretName, ctx.checkerName, ctx.poolSaltName,

@@ -7,7 +7,7 @@
 // as source text and never calls loadstring, so a runtime dumper has nothing
 // to capture.
 
-const { OP, OP_NAMES, permute } = require('./opcodes');
+const { OP, OP_NAMES, permute, assertDispatchCoverage } = require('./opcodes');
 const { RUNTIME_LUA } = require('./runtime');
 const { encryptBytes, decryptBytes } = require('../stringvm');
 const { checksumBytes, toUnsigned32, luaChecksum } = require('./digest-util');
@@ -120,6 +120,11 @@ function assertOpcodesInSync(opMap, source, opcodeIdent) {
   const canonical = collectDispatch(RUNTIME_LUA, 'op');
   const got = collectDispatch(text, ident);
   if (!canonical.length) throw new Error('vm runtime has no dispatch chain');
+  // The chain must implement every opcode the table defines, exactly once.
+  // This is checked against the TABLE: the comparison below can only prove
+  // that the permutation was applied consistently, so a MISSING arm would
+  // otherwise ship a VM that dies with "bad vm opcode" at runtime.
+  assertDispatchCoverage(canonical);
   if (got.length !== canonical.length) {
     throw new Error('vm dispatch drift: ' + got.length + ' comparisons, expected ' + canonical.length);
   }
@@ -165,7 +170,12 @@ const RUNTIME_IDENTS = [
   'decode', 'exec', 'callvalue', 'makeclosure', 'getindex', 'setindex', 'arith2',
   'unm', 'eqv', 'less', 'leq', 'lenof', 'mmethod', 'pack', 'gget', 'gset',
   'ENV', 'GGET', 'GSET', 'GENV', 'GLOBALS', 'PROTOS', 'VMCLOSURES', 'FORCEENV', 'PRECHECK', 'POSTCHECK',
-  '__IMG', '__CIPHER', '__ALPHABET__', '__SECRETEXPR__',
+  // the locals the payload lives in. The PLACEHOLDERS (__IMAGECHUNKS__,
+  // __ALPHABET__, __VMMAGIC__) are never renamed — they are swapped for
+  // control characters before the rename and replaced with the real payload
+  // after it. `__ALPHABET__` used to be listed here instead of `__ALPHABET`,
+  // so the LOCAL kept its name in every build: a free fingerprint.
+  '__IMG', '__CIPHER', '__ALPHABET',
   'b64decode', 'decryptimg', 'loadimage', 'sv', 'globs', 'nglob', 'lvl',
   // the interpreter's own machinery — the classic VM locals were the most
   // recognisable part of the file ("stack", "slots", "pc", "sp", "op")
@@ -236,10 +246,9 @@ const RUNTIME_STRINGS = [
   ['vm: unknown label', ['vm label missing', 'unresolved vm label', 'vm jump target lost']],
 ];
 
-function randomizeRuntime(source, rng, magic, reservedNames, renamedOut) {
+function randomizeRuntime(source, rng, reservedNames, renamedOut) {
   const { genObfuscatedIdentifier } = require('../transforms');
   let out = source;
-  if (magic) out = out.split('__VMMAGIC__').join(magic);
   // Names the runtime must never shadow: the script's globals (the fallback
   // accessors read them by name) and the secret anchor at file scope.
   const reserved = new Set(Array.isArray(reservedNames) ? reservedNames.filter(Boolean) : []);
@@ -339,13 +348,18 @@ function serializeProgram(program, opMap, magic) {
 // ---------------------------------------------------------------------------
 
 function newName(rng, prefix, reserved) {
-  const { genObfuscatedIdentifier } = require('../transforms');
-  const taken = new Set(Array.isArray(reserved) ? reserved.filter(Boolean) : []);
+  const names = require('../names');
+  const factory = names.factoryFor(rng);
+  if (reserved) factory.forbidAll(reserved);
+  // The factory guarantees uniqueness (a monotonic counter) and safety (the
+  // name starts with '_' + a letter, so it can never be a keyword). The old
+  // fallback — a generated name PLUS 'V', with no check against the reserved
+  // set — could land on a script global and shadow it for the whole file.
   for (let i = 0; i < 60; i++) {
-    const n = genObfuscatedIdentifier(rng);
-    if ((!prefix || n.indexOf(prefix) < 0) && !taken.has(n)) return n;
+    const n = factory.next('mixed');
+    if (!prefix || n.indexOf(prefix) < 0) return n;
   }
-  return genObfuscatedIdentifier(rng) + 'V';
+  return factory.next('mixed');
 }
 
 // Emit the whole VM chunk.
@@ -422,13 +436,43 @@ function emitVmChunk(image, rng, opts = {}) {
   let runtime = rewriteRuntime(opMap);
   // the template's own comments never ship
   runtime = stripRuntimeComments(runtime);
+  // -------------------------------------------------------------------------
+  // INJECTION ORDER — this is load-bearing.
+  //
+  // Two kinds of placeholder live in the runtime template:
+  //
+  //   CODE  — fragments that reference the interpreter's identifiers
+  //           (`__CHECKSUM__` names C_BAND/C_BXOR/C_RSHIFT, `__GUARD__` names
+  //           C_BXOR/C_BAND/sv, the pre/post checks name a dozen captured
+  //           natives, `__TRAP__` names the trap's own locals). These are
+  //           injected BEFORE the renaming, so the rename reaches them and
+  //           they keep working.
+  //
+  //   DATA  — the encrypted image (`__IMAGECHUNKS__`), the shuffled base64
+  //           alphabet (`__ALPHABET__`) and the image magic (`__VMMAGIC__`).
+  //           These are injected AFTER the renaming.
+  //
+  // Why the order matters: the rename is a global /\bNAME\b/ replace over the
+  // whole runtime source. The base64 alphabet contains '/' and '+', which are
+  // word BOUNDARIES — so a runtime identifier can occur INSIDE the image at a
+  // word boundary. When the data was injected first, the rename rewrote it:
+  //
+  //     ...VfbUf/op/QmoV8Sbv...   ->   ...VfbUf/_KbdrDGLzc/QmoV8Sbv...
+  //
+  // That silently corrupts the encrypted image. The build compiles, the
+  // syntax check passes, and the program dies at runtime inside the
+  // interpreter ("attempt to perform arithmetic on number and nil" / "bad vm
+  // image"). Measured: 1 build in ~2000 for a small program, and the rate
+  // grows with the image size, so a large script breaks far more often.
+  //
+  // Injecting the data after the rename makes the corruption IMPOSSIBLE:
+  // there is no data in the text when the rewrite runs.
+  // -------------------------------------------------------------------------
   // The secret anchor does NOT sit at the top of the file: it is injected
   // inside the image loader, right next to the checksum guard that consumes
   // it. The first thing a reader sees is the encrypted image — pure data.
   runtime = runtime.replace('__PROLOGUE__', opts.prologue ? opts.prologue.replace(/\n+$/, '') : '');
-  runtime = runtime.replace('__IMAGECHUNKS__', '{\n' + chunks.map((c) => '  ' + JSON.stringify(c)).join(',\n') + '\n}');
   runtime = runtime.replace('__CIPHER__', '{' + [secret, variant, mult, add, rot].join(',') + '}');
-  runtime = runtime.replace('__ALPHABET__', alphabet);
   // the secret anchor is injected AFTER the renaming: the runtime must never
   // shadow it, and the guard must read the real local.
   runtime = runtime.replace('__SECRETEXPR__', secretName ? '__SECRETLOCAL__' : String(secretValue || 0));
@@ -467,18 +511,87 @@ function emitVmChunk(image, rng, opts = {}) {
   runtime = runtime.replace('__POSTCHECKBODY__', postBody);
   runtime = runtime.split('__TRAP__').join(trap);
   runtime = runtime.replace('__FORCEENV__', opts.forceFallbackEnv ? 'true' : 'false');
+
+  // -------------------------------------------------------------------------
+  // PROTECT THE DATA SLOTS FROM THE RENAME.
+  //
+  // The rename is a global /\bNAME\b/ replace. The data placeholders are
+  // word-shaped, so the rename would CONSUME them: `__ALPHABET__` is itself a
+  // runtime identifier, so the rename replaced the PLACEHOLDER with a
+  // generated name and the alphabet was never injected at all — the runtime
+  // decoded with a name instead of an alphabet and every build died with
+  // "table index is nil".
+  //
+  // A control character is not a word character, so no /\bNAME\b/ pattern can
+  // match across one. The slots are swapped for the real payload AFTER the
+  // rename.
+  // -------------------------------------------------------------------------
+  const SLOT_CHUNKS = '\u0001';
+  const SLOT_ALPHABET = '\u0002';
+  const SLOT_MAGIC = '\u0003';
+  runtime = runtime.split('__IMAGECHUNKS__').join(SLOT_CHUNKS);
+  runtime = runtime.split('__ALPHABET__').join(SLOT_ALPHABET);
+  runtime = runtime.split('__VMMAGIC__').join(SLOT_MAGIC);
+
   const renamed = {};
-  runtime = randomizeRuntime(runtime, rng, magic, reserved, renamed);
-  // the global accessors reference the globals by name -> injected last
-  if (secretName) runtime = runtime.split('__SECRETLOCAL__').join(secretName);
+  // The rename runs on CODE only — no data is in the text yet.
+  runtime = randomizeRuntime(runtime, rng, reserved, renamed);
   // the dispatch chain is checked against the permutation AFTER the renaming
   // (the opcode variable itself is renamed per build)
   assertOpcodesInSync(opMap, runtime, renamed.op || 'op');
+
+  // -------------------------------------------------------------------------
+  // DATA INJECTION — after the rename, so no rewrite can reach the payload.
+  // -------------------------------------------------------------------------
+  runtime = runtime.split(SLOT_MAGIC).join(magic);
+  runtime = runtime.split(SLOT_ALPHABET).join(alphabet);
+  runtime = runtime.split(SLOT_CHUNKS).join('{\n' + chunks.map((c) => '  ' + JSON.stringify(c)).join(',\n') + '\n}');
+  // the global accessors reference the globals by name -> injected last
+  if (secretName) runtime = runtime.split('__SECRETLOCAL__').join(secretName);
   // A placeholder that survives the build is a silent, fatal bug: the runtime
   // would evaluate an undefined global (the global-accessor table once did
   // exactly that, and every global resolved to nil). Never ship one.
   const leftover = runtime.match(/__[A-Z][A-Z0-9_]*__/);
   if (leftover) throw new Error('vm runtime placeholder left in the build: ' + leftover[0]);
+
+  // Build-time self-check: the payload must survive the emit EXACTLY.
+  //
+  // The image, the alphabet and the magic are the three things the runtime
+  // cannot recover from. If any of them was rewritten on the way out, the
+  // build dies at runtime with no warning — so it is checked here, where a
+  // build error is still cheap.
+  {
+    // The `raw` local is renamed per build, so the check has to use the
+    // renamed name — a check written against the template would never fire.
+    const rawIdent = renamed.raw || 'raw';
+    const magicRe = new RegExp(rawIdent + '\\s*\\(4\\)\\s*~=\\s*"([^"]*)"');
+    const shippedMagic = (runtime.match(magicRe) || [])[1];
+    if (shippedMagic === undefined) {
+      throw new Error('vm runtime: the image magic is missing from the build');
+    }
+    if (shippedMagic !== magic) {
+      throw new Error('vm runtime: the image magic was rewritten (' + shippedMagic + ' != ' + magic + ')');
+    }
+    const shippedAlphabet = (runtime.match(/local \w+ = "([A-Za-z0-9+/=]{64})"/) || [])[1];
+    if (shippedAlphabet === undefined) {
+      throw new Error('vm runtime: the base64 alphabet is missing from the build');
+    }
+    if (shippedAlphabet !== alphabet) {
+      throw new Error('vm runtime: the base64 alphabet was rewritten');
+    }
+    const shippedChunks = [];
+    const chunkRe = /^\s*"([A-Za-z0-9+/=]*)",?\s*$/gm;
+    let cm;
+    while ((cm = chunkRe.exec(runtime)) !== null) shippedChunks.push(cm[1]);
+    if (shippedChunks.length !== chunks.length) {
+      throw new Error('vm runtime: the image chunk table was rewritten (' + shippedChunks.length + ' chunks, expected ' + chunks.length + ')');
+    }
+    for (let i = 0; i < chunks.length; i++) {
+      if (shippedChunks[i] !== chunks[i]) {
+        throw new Error('vm runtime: image chunk ' + i + ' was rewritten — the encrypted image is corrupt');
+      }
+    }
+  }
 
   // Build-time self-check: the container must decode back to the exact image.
   // A mismatch (cipher variant, shuffled alphabet, chunking) would ship a
@@ -502,6 +615,11 @@ function emitVmChunk(image, rng, opts = {}) {
   return {
     code: lines.join('\n') + '\n',
     names: { RUN },
+    // The intended chunk table, so a caller (and the gate) can compare it with
+    // what actually shipped. A chunk that was rewritten after the fact is a
+    // CORRUPTED image — the build dies at runtime with "bad vm image".
+    chunks,
+    alphabet,
     imageBytes: image.length,
     cipherBytes: enc.length,
     checksum: checksum,
@@ -509,4 +627,4 @@ function emitVmChunk(image, rng, opts = {}) {
   };
 }
 
-module.exports = { serializeProgram, emitVmChunk, assertOpcodesInSync, rewriteRuntime, randomizeRuntime, shuffledAlphabet, encodeB64, randomMagic, numText };
+module.exports = { serializeProgram, emitVmChunk, assertOpcodesInSync, rewriteRuntime, randomizeRuntime, shuffledAlphabet, encodeB64, randomMagic, numText, RUNTIME_IDENTS };

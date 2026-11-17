@@ -181,11 +181,14 @@ function run(src) {
   const found = detectMutations(src);
   let text = src;
   let applied = [];
+  let analysisError = null;
   try {
     const r = simulateGsubMutation(text);
     text = r.text;
     applied = r.applied;
-  } catch {}
+  } catch (e) {
+    analysisError = String((e && e.message) || e).slice(0, 300);
+  }
   const lines = [];
   lines.push('mutation analysis');
   lines.push('gsub with function repl : ' + found.gsubFn + ' (self-mutating decoders)');
@@ -197,7 +200,8 @@ function run(src) {
   if (applied.length) {
     lines.push('statically decoded      : ' + applied.length + ' gsub mutation(s) [' + [...new Set(applied.map((a) => a.kind))].join(', ') + ']');
   }
-  return { text, applied, found, report: lines.join('\n') };
+  if (analysisError) lines.push('analysis warning        : ' + analysisError);
+  return { text, applied, found, report: lines.join('\n'), partial: !!analysisError, error: analysisError };
 }
 
 module.exports = { run, simulateGsubMutation, detectMutations };

@@ -6,6 +6,8 @@ const consts = require('./worker-child');
 const POOL_MAX = consts.LOW_MEM_WORKER_MB && consts.LOW_MEM_WORKER_MB <= 200 ? 0 : 2;
 const REUSE_LIMIT = 10;
 const READY_TIMEOUT_MS = 3000;
+const DEFAULT_TASK_TIMEOUT_MS = 5 * 60 * 1000;
+const MAX_TASK_TIMEOUT_MS = 60 * 60 * 1000;
 
 let entry = null;
 // The embedded worker bundle is a build artifact — it can lag behind core/beautify.js
@@ -17,6 +19,12 @@ if (globalThis.__LEVIATHAN_BUNDLED__) {
 const pool = [];
 let liveCount = 0;
 let seq = 0;
+
+function normalizeTimeout(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_TASK_TIMEOUT_MS;
+  return Math.max(100, Math.min(MAX_TASK_TIMEOUT_MS, Math.floor(n)));
+}
 
 function makeWorkerOptions() {
   const options = {};
@@ -40,6 +48,7 @@ function markGone(worker) {
 }
 
 function retire(worker) {
+  if (!worker) return;
   worker.__sick = true;
   markGone(worker);
   try { worker.terminate(); } catch {}
@@ -52,6 +61,9 @@ function spawnWarm() {
     : new Worker(path.join(__dirname, 'worker-child.js'), makeWorkerOptions());
   worker.__uses = 0;
   liveCount++;
+  // An idle pooled worker must not keep a CLI process alive. Per-task timers in
+  // worker.js remain referenced, so an active task still has a hard deadline.
+  try { worker.unref(); } catch {}
   worker.on('error', () => markGone(worker));
   worker.on('exit', () => markGone(worker));
   return worker;
@@ -67,7 +79,13 @@ function acquireWarm() {
   return new Promise((resolve) => {
     let settled = false;
     let timer = null;
-    const worker = spawnWarm();
+    let worker;
+    try {
+      worker = spawnWarm();
+    } catch {
+      resolve(null);
+      return;
+    }
     const finish = (val) => {
       if (settled) return;
       settled = true;
@@ -108,11 +126,22 @@ function runOn(worker, task, payload, timeoutMs, onLog) {
       worker.removeListener('message', onMessage);
       worker.removeListener('error', onError);
       worker.removeListener('exit', onExit);
+      worker.removeListener('messageerror', onMessageError);
+    };
+    const fail = (err) => {
+      if (done) return;
+      done = true;
+      cleanup();
+      worker.__sick = true;
+      retire(worker);
+      reject(err instanceof Error ? err : new Error(String(err || 'worker task failed')));
     };
     const onMessage = (msg) => {
       if (!msg) return;
       if (msg.type === 'log') {
-        if (onLog) onLog(msg.line);
+        if (onLog) {
+          try { onLog(msg.line); } catch {}
+        }
         return;
       }
       if (done || msg.type !== 'result' || msg.id !== id) return;
@@ -121,38 +150,25 @@ function runOn(worker, task, payload, timeoutMs, onLog) {
       if (msg.ok) resolve(msg.result);
       else reject(new Error(msg.error || 'engine failed'));
     };
-    const onError = (err) => {
-      if (done) return;
-      done = true;
-      cleanup();
-      worker.__sick = true;
-      reject(err);
-    };
-    const onExit = (code) => {
-      if (done) return;
-      done = true;
-      cleanup();
-      worker.__sick = true;
-      reject(new Error(`worker exited unexpectedly (code ${code})`));
-    };
+    const onError = (err) => fail(err);
+    const onExit = (code) => fail(new Error(`worker exited unexpectedly (code ${code})`));
+    const onMessageError = (err) => fail(err instanceof Error ? err : new Error('worker message could not be deserialized'));
     timer = setTimeout(() => {
       if (done) return;
       done = true;
       cleanup();
       worker.__sick = true;
-      try { worker.terminate(); } catch {}
+      retire(worker);
       reject(new Error(`engine timeout after ${Math.round(timeoutMs / 1000)}s (worker terminated)`));
     }, timeoutMs);
     worker.on('message', onMessage);
     worker.on('error', onError);
     worker.on('exit', onExit);
+    worker.on('messageerror', onMessageError);
     try {
       worker.postMessage({ type: 'task', id, task, payload });
     } catch (err) {
-      done = true;
-      cleanup();
-      worker.__sick = true;
-      reject(err);
+      fail(err);
     }
   });
 }
@@ -163,53 +179,77 @@ function runCold(task, payload, timeoutMs, onLog) {
   if (consts.LOW_MEM_WORKER_MB) {
     workerOptions.resourceLimits = { maxOldGenerationSizeMb: consts.LOW_MEM_WORKER_MB, maxYoungGenerationSizeMb: 32 };
   }
-  const worker = entry
-    ? new Worker(entry, { eval: true, ...workerOptions })
-    : new Worker(path.join(__dirname, 'worker-child.js'), workerOptions);
   return new Promise((resolve, reject) => {
+    let worker;
+    try {
+      worker = entry
+        ? new Worker(entry, { eval: true, ...workerOptions })
+        : new Worker(path.join(__dirname, 'worker-child.js'), workerOptions);
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error(String(err || 'worker spawn failed')));
+      return;
+    }
     let done = false;
-    const timer = setTimeout(() => {
+    let timer = null;
+    const cleanup = () => {
+      clearTimeout(timer);
+      worker.removeListener('message', onMessage);
+      worker.removeListener('error', onError);
+      worker.removeListener('exit', onExit);
+      worker.removeListener('messageerror', onMessageError);
+    };
+    const finish = (err, result) => {
       if (done) return;
       done = true;
-      worker.terminate().catch(() => {});
+      cleanup();
+      if (err) reject(err instanceof Error ? err : new Error(String(err || 'worker task failed')));
+      else resolve(result);
+    };
+    const onMessage = (msg) => {
+      if (!msg) return;
+      if (msg.type === 'log' && onLog) {
+        try { onLog(msg.line); } catch {}
+      }
+      if (done || msg.type !== 'result') return;
+      if (msg.ok) finish(null, msg.result);
+      else finish(new Error(msg.error || 'engine failed'));
+    };
+    const onError = (err) => {
+      try { Promise.resolve(worker.terminate()).catch(() => {}); } catch {}
+      finish(err);
+    };
+    const onExit = (code) => finish(new Error(`worker exited unexpectedly (code ${code})`));
+    const onMessageError = (err) => finish(err instanceof Error ? err : new Error('worker message could not be deserialized'));
+    timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      try { Promise.resolve(worker.terminate()).catch(() => {}); } catch {}
       reject(new Error(`engine timeout after ${Math.round(timeoutMs / 1000)}s (worker terminated)`));
     }, timeoutMs);
-    worker.on('message', (msg) => {
-      if (!msg) return;
-      if (msg.type === 'log' && onLog) onLog(msg.line);
-      if (done || msg.type !== 'result') return;
-      done = true;
-      clearTimeout(timer);
-      if (msg.ok) resolve(msg.result);
-      else reject(new Error(msg.error || 'engine failed'));
-    });
-    worker.on('error', (err) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      reject(err);
-    });
-    worker.on('exit', (code) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      reject(new Error(`worker exited unexpectedly (code ${code})`));
-    });
+    worker.on('message', onMessage);
+    worker.on('error', onError);
+    worker.on('exit', onExit);
+    worker.on('messageerror', onMessageError);
   });
 }
 
 async function runInWorker(task, payload, timeoutMs, onLog) {
-  if (!POOL_MAX) return runCold(task, payload, timeoutMs, onLog);
-  const worker = await acquireWarm();
-  if (!worker || worker.__sick || worker.__gone) return runCold(task, payload, timeoutMs, onLog);
+  const hardTimeout = normalizeTimeout(timeoutMs);
+  if (!POOL_MAX) return runCold(task, payload, hardTimeout, onLog);
+  let worker = null;
   try {
-    const result = await runOn(worker, task, payload, timeoutMs, onLog);
+    worker = await acquireWarm();
+  } catch {
+    worker = null;
+  }
+  if (!worker || worker.__sick || worker.__gone) return runCold(task, payload, hardTimeout, onLog);
+  try {
+    const result = await runOn(worker, task, payload, hardTimeout, onLog);
     worker.__uses = (worker.__uses || 0) + 1;
-    releaseWarm(worker);
     return result;
-  } catch (err) {
+  } finally {
     releaseWarm(worker);
-    throw err;
   }
 }
 

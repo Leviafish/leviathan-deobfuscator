@@ -31,27 +31,32 @@ function collectBanned(chunk) {
   return banned;
 }
 
-function inferRole(name, entry, chunk) {
-  let suggestion = null;
-  walk(chunk, (node, parents) => {
-    if (suggestion) return false;
-    if (node.type === 'LocalStatement' && node.init.length === node.names.length && node.names.includes(name)) {
-      const idx = node.names.indexOf(name);
-      const init = node.init[idx];
-      if (init && init.type === 'CallExpression' && init.base.type === 'MemberExpression' && init.base.identifier === 'GetService' && init.arguments[0] && init.arguments[0].type === 'StringLiteral') {
+function collectRoleHints(chunk) {
+  const hints = new Map();
+  walk(chunk, (node) => {
+    if (node.type !== 'LocalStatement' || node.init.length !== node.names.length) return;
+    for (let i = 0; i < node.names.length; i++) {
+      const name = node.names[i];
+      if (hints.has(name)) continue;
+      const init = node.init[i];
+      if (!init) continue;
+      if (init.type === 'CallExpression' && init.base && init.base.type === 'MemberExpression' && init.base.identifier === 'GetService' && init.arguments[0] && init.arguments[0].type === 'StringLiteral') {
         const svc = init.arguments[0].value;
         if (/^[A-Za-z]+$/.test(svc)) {
-          suggestion = svc.charAt(0).toLowerCase() + svc.slice(1);
-          return false;
+          hints.set(name, svc.charAt(0).toLowerCase() + svc.slice(1));
+          continue;
         }
       }
-      if (init && init.type === 'TableConstructorExpression' && init.fields.length === 0) {
-        suggestion = 'tbl';
-        return false;
+      if (init.type === 'TableConstructorExpression' && init.fields.length === 0) {
+        hints.set(name, 'tbl');
       }
     }
-    return true;
   });
+  return hints;
+}
+
+function inferRole(name, entry, roleHints) {
+  const suggestion = roleHints && roleHints.get(name);
   if (suggestion) return suggestion;
   if (entry && entry.reads > entry.writes && entry.reads > 3) return 'val';
   return 'var';
@@ -60,6 +65,7 @@ function inferRole(name, entry, chunk) {
 function renameIdentifiers(chunk, { aggressive = false } = {}) {
   const { scopes, root } = buildScopes(chunk);
   const banned = collectBanned(chunk);
+  const roleHints = collectRoleHints(chunk);
   const renameMap = new Map();
   const usedNames = new Set();
 
@@ -83,7 +89,7 @@ function renameIdentifiers(chunk, { aggressive = false } = {}) {
     for (const [name, entry] of s.names) {
       if (!isMachineName(name) && !aggressive) continue;
       if (name === 'self' || RESERVED.has(name)) continue;
-      const base = inferRole(name, entry, chunk);
+      const base = inferRole(name, entry, roleHints);
       const fresh = freshName(base, s) || freshName('var', s);
       if (fresh && fresh !== name) {
         renameMap.set(entry, fresh);
@@ -93,37 +99,41 @@ function renameIdentifiers(chunk, { aggressive = false } = {}) {
   }
 
   if (!renameMap.size) return { renamed: 0, map: renameMap };
-  let renamed = 0;
+  const identifierChanges = [];
   walk(chunk, (node) => {
     if (node.type === 'Identifier' && node.__decl && renameMap.has(node.__decl)) {
-      node.name = renameMap.get(node.__decl);
-      renamed++;
+      identifierChanges.push({ node, name: renameMap.get(node.__decl) });
     }
   });
+  const changes = identifierChanges.map((change) => ({ target: change.node, key: 'name', value: change.name, old: change.node.name }));
   for (const [entry, fresh] of renameMap) {
     for (const h of entry.holders || []) {
       if (h.kind === 'names' || h.kind === 'variables') {
         if (h.node && Array.isArray(h.node[h.kind]) && h.index < h.node[h.kind].length) {
-          h.node[h.kind][h.index] = fresh;
-          renamed++;
+          changes.push({ target: h.node[h.kind], key: h.index, value: fresh, old: h.node[h.kind][h.index] });
         }
       } else if (h.kind === 'identifier') {
-        if (h.node) {
-          h.node.identifier = fresh;
-          renamed++;
-        }
+        if (h.node) changes.push({ target: h.node, key: 'identifier', value: fresh, old: h.node.identifier });
       } else if (h.kind === 'variable') {
-        if (h.node) {
-          h.node.variable = fresh;
-          renamed++;
-        }
+        if (h.node) changes.push({ target: h.node, key: 'variable', value: fresh, old: h.node.variable });
       } else if (h.kind === 'param') {
         if (h.node && h.index < h.node.params.length) {
-          h.node.params[h.index] = fresh;
-          renamed++;
+          changes.push({ target: h.node.params, key: h.index, value: fresh, old: h.node.params[h.index] });
         }
       }
     }
+  }
+  let renamed = 0;
+  try {
+    for (const change of changes) {
+      change.target[change.key] = change.value;
+      renamed++;
+    }
+  } catch (e) {
+    for (const change of changes) {
+      try { change.target[change.key] = change.old; } catch {}
+    }
+    throw e;
   }
   return { renamed, map: renameMap };
 }

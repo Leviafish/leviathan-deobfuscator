@@ -6,6 +6,7 @@
 
 const lexer = require('./lexer');
 const stringvm = require('./stringvm');
+const names = require('./names');
 const { tokenize, significantTokens } = lexer;
 
 const LUA_KEYWORDS = lexer.LUA_KEYWORDS;
@@ -41,40 +42,51 @@ const FRIENDLY_PAIRS = [
 ];
 
 // Cap extra pairs deterministically (python file has long generated tails)
+//
+// The dictionary is a STYLE, never a correctness surface: every name it
+// produces also carries the build's unbounded counter, so the name space is
+// unlimited and no two names can ever be equal. The default ('random') style
+// never touches the dictionary at all.
 function friendlyName(rng) {
   const pair = rng.choice(FRIENDLY_PAIRS);
   return pair[0] + pair[1] + rng.randint(1, 99);
 }
 
+// The build-wide name factory. Every component that holds the build's RNG
+// reaches the SAME factory, so the transform rename, the protection anchor,
+// the string pool and the VM emitter can never hand out the same name twice
+// in one build.
+function buildFactory(rng, reserved) {
+  const factory = names.factoryFor(rng);
+  if (reserved) factory.forbidAll(reserved);
+  for (const n of RESERVED_NAMES) factory.forbid(n);
+  return factory;
+}
+
+// makeNameFactory — the rename pass's name source.
+//
+// The name space is UNBOUNDED (an increasing counter, not a pool), every name
+// is UNIQUE within the build by construction, and every name is SAFE: it
+// starts with `_` + a letter, so it can never be a Lua/Luau keyword, and the
+// caller can hand in a FORBIDDEN set so a generated name can never shadow an
+// identifier the script (or the VM runtime) already owns.
 function makeNameFactory(rng, style, reserved) {
+  const factory = buildFactory(rng, reserved);
   const used = new Set([...RESERVED_NAMES, ...(reserved || [])]);
-  const counter = [0];
-  const hexDigits = '0123456789abcdef';
-  const soupFirst = 'abcdefghijklmnopqrstuvwxyz_';
-  const soupChars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  function hexName() {
-    counter[0]++;
-    let body = '';
-    for (let i = 0; i < 6; i++) body += hexDigits[rng.randint(0, 15)];
-    return '_0x' + body;
-  }
-  function soupName() {
-    counter[0]++;
-    const len = 6 + rng.randint(0, 3);
-    let body = soupFirst[rng.randint(0, soupFirst.length - 1)];
-    for (let i = 1; i < len; i++) body += soupChars[rng.randint(0, soupChars.length - 1)];
-    return body;
-  }
   return function next(styleOverride) {
     const st = styleOverride || style || 'random';
     for (let attempt = 0; attempt < 1000; attempt++) {
-      const roll = rng.randint(0, 99);
       let candidate;
-      // 'branded' keeps the friendly dictionary style (opt-in), everything else is hex/soup
-      if (st === 'branded') candidate = friendlyName(rng);
-      else if (roll < 35) candidate = hexName();
-      else if (roll < 80) candidate = soupName();
-      else candidate = hexName();
+      if (st === 'branded') {
+        // dictionary flavour + the unbounded counter: unlimited and unique
+        candidate = factory.next('branded', friendlyName(rng));
+      } else if (st === 'hex') {
+        candidate = factory.next('hex');
+      } else if (st === 'soup') {
+        candidate = factory.next('soup');
+      } else {
+        candidate = factory.next('mixed');
+      }
       if (candidate.length < 3) continue;
       if (candidate[0] >= '0' && candidate[0] <= '9') continue; // never start with a digit
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(candidate)) continue;
@@ -83,41 +95,23 @@ function makeNameFactory(rng, style, reserved) {
       used.add(candidate);
       return candidate;
     }
-    const fallback = '_0x' + rng.randint(0, 999999).toString(16);
+    // Unreachable in practice: the counter makes repeats impossible. Kept so
+    // the function can never return undefined.
+    const fallback = factory.next('mixed');
     used.add(fallback);
     return fallback;
   };
 }
 
+// The single-name generator used across the build. It draws from the same
+// per-build factory as makeNameFactory, so the two can never collide.
 function genObfuscatedIdentifier(rng) {
+  const factory = buildFactory(rng, null);
   for (let attempt = 0; attempt < 50; attempt++) {
-    const candidate = genObfuscatedIdentifierOnce(rng);
+    const candidate = factory.next('mixed');
     if (!isReserved(candidate)) return candidate;
   }
-  return genObfuscatedIdentifierOnce(rng) + 'X';
-}
-
-function genObfuscatedIdentifierOnce(rng) {
-  // hex / soup only — dictionary words would leak user strings (dictionary attack)
-  const hexDigits = '0123456789abcdef';
-  const soupFirst = 'abcdefghijklmnopqrstuvwxyz_';
-  const soupChars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  const pick = rng.randint(0, 2);
-  if (pick === 0) {
-    let body = '';
-    for (let i = 0; i < 6; i++) body += hexDigits[rng.randint(0, 15)];
-    return '_0x' + body;
-  }
-  if (pick === 1) {
-    let body = soupFirst[rng.randint(0, soupFirst.length - 1)];
-    const extra = 6 + rng.randint(0, 3) - 1;
-    for (let i = 0; i < extra; i++) body += soupChars[rng.randint(0, soupChars.length - 1)];
-    return body;
-  }
-  // mixed — must not start with a digit
-  let body = soupFirst[rng.randint(0, soupFirst.length - 1)];
-  for (let i = 0; i < 6; i++) body += soupChars[rng.randint(0, soupChars.length - 1)];
-  return body;
+  return factory.next('mixed');
 }
 
 function opaqueTrue(rng) {
@@ -306,7 +300,18 @@ function applyLexedPasses(source, rng, opts) {
   const styleName = opts.nameStyle || 'random';
   const tokens = tokenize(source);
   const declared = lexer.collectDeclaredLocals(tokens);
-  const nextId = makeNameFactory(rng, styleName, opts.reservedNames || []);
+  // The FORBIDDEN set is EVERY identifier the script already uses — locals,
+  // globals, table keys, field names.
+  //
+  // A renamed local that lands on one of them SHADOWS it, and a file-scope
+  // local shadows it for the WHOLE script. The old generator only knew the
+  // per-build reserved names, so it could hand out a name the script already
+  // owned; the name space was finite (a redraw from a fixed alphabet), so
+  // "it never happened" was a probability, not a guarantee. Now the factory
+  // is told what the script owns and steps past every one of those names.
+  const scriptNames = new Set();
+  for (const t of tokens) if (t.kind === 'name') scriptNames.add(t.value);
+  const nextId = makeNameFactory(rng, styleName, (opts.reservedNames || []).concat([...scriptNames]));
   const effectiveStyle = ['hex','soup','branded'].includes(styleName) ? styleName : 'random';
   const mapping = {};
   for (const orig of declared) mapping[orig] = nextId(effectiveStyle);

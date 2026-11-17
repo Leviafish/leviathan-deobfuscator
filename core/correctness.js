@@ -4,10 +4,27 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { makeWorkspace, writeIn, cleanup } = require('./workspace');
+const { killTree } = require('./killtree');
 
 const LUAU = [path.join(__dirname, '..', 'vendor', 'luraph', 'bin', 'luau.exe'), path.join(__dirname, '..', 'vendor', 'luraph', 'bin', 'luau')].find((p) => fs.existsSync(p)) || path.join(__dirname, '..', 'vendor', 'luraph', 'bin', 'luau.exe');
 const MAX_PASSES = 16;
 const CHECK_TIMEOUT_MS = 30000;
+const MAX_TIMEOUT_MS = 5 * 60 * 1000;
+const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
+const MAX_CHECKER_OUTPUT = 1024 * 1024;
+
+function normalizeTimeout(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return CHECK_TIMEOUT_MS;
+  return Math.max(1000, Math.min(MAX_TIMEOUT_MS, Math.floor(n)));
+}
+
+function correctnessError(code, message) {
+  const err = new Error('[correctness] ' + message);
+  err.name = 'StabilityLimitError';
+  err.code = code;
+  return err;
+}
 
 function pickBracket(src) {
   for (let n = 0; n < 64; n++) {
@@ -29,41 +46,49 @@ function runLuau(src, timeoutMs) {
     let harness;
     try {
       harness = buildHarness(src);
-    } catch {
-      return resolve({ available: false });
+    } catch (e) {
+      return resolve({ available: true, ok: false, message: 'checker harness failed: ' + String((e && e.message) || e).slice(0, 200) });
     }
     if (!harness) return resolve({ available: false });
-    const ws = makeWorkspace('corr_');
-    const hp = writeIn(ws, 'check.lua', harness);
+
+    let ws = null;
+    let hp = null;
+    let proc = null;
+    let timer = null;
     let out = '';
     let settled = false;
+    const appendOutput = (chunk) => {
+      if (out.length >= MAX_CHECKER_OUTPUT) return;
+      out += String(chunk || '');
+      if (out.length > MAX_CHECKER_OUTPUT) out = out.slice(0, MAX_CHECKER_OUTPUT);
+    };
     const finish = (r) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       try {
         cleanup(ws);
       } catch {}
       resolve(r);
     };
-    const timer = setTimeout(() => {
-      try {
-        proc.kill('SIGKILL');
-      } catch {}
-      finish({ available: true, ok: false, timeout: true, message: 'syntax check timed out' });
-    }, timeoutMs || CHECK_TIMEOUT_MS);
-    let proc;
+    try {
+      ws = makeWorkspace('corr_');
+      hp = writeIn(ws, 'check.lua', harness);
+    } catch (e) {
+      return finish({ available: true, ok: false, message: 'checker workspace failed: ' + String((e && e.message) || e).slice(0, 200) });
+    }
+    const budget = normalizeTimeout(timeoutMs);
+    timer = setTimeout(() => {
+      if (proc) killTree(proc);
+      finish({ available: true, ok: false, timeout: true, message: 'syntax check timed out after ' + Math.round(budget / 1000) + 's' });
+    }, budget);
     try {
       proc = spawn(LUAU, [hp], { windowsHide: true });
     } catch (e) {
-      return finish({ available: true, ok: false, message: 'checker spawn failed: ' + e.message });
+      return finish({ available: true, ok: false, message: 'checker spawn failed: ' + String((e && e.message) || e).slice(0, 200) });
     }
-    proc.stdout.on('data', (d) => {
-      out += d.toString();
-    });
-    proc.stderr.on('data', (d) => {
-      out += d.toString();
-    });
+    proc.stdout.on('data', (d) => appendOutput(d.toString()));
+    proc.stderr.on('data', (d) => appendOutput(d.toString()));
     proc.on('close', () => {
       if (out.includes('@CORRECT_OK@')) return finish({ available: true, ok: true });
       const i = out.indexOf('@CORRECT_BAD@');
@@ -75,7 +100,7 @@ function runLuau(src, timeoutMs) {
       }
       finish({ available: true, ok: false, message: out.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)[0] || 'unknown checker output' });
     });
-    proc.on('error', (e) => finish({ available: true, ok: false, message: 'checker failed: ' + e.message }));
+    proc.on('error', (e) => finish({ available: true, ok: false, message: 'checker failed: ' + String((e && e.message) || e).slice(0, 200) }));
   });
 }
 
@@ -90,6 +115,10 @@ const WORD_TAIL_RE = /^[A-Za-z0-9_]$/;
 const KEYWORDS = { function: 1, if: 1, for: 1, while: 1, do: 1, repeat: 1, end: 1, until: 1 };
 
 function tokenize(src) {
+  src = String(src || '');
+  if (Buffer.byteLength(src, 'utf8') > MAX_SOURCE_BYTES) {
+    throw correctnessError('ERR_SOURCE_TOO_LARGE', 'source exceeds the ' + (MAX_SOURCE_BYTES / 1024 / 1024) + ' MB correctness limit');
+  }
   const events = [];
   const n = src.length;
   let i = 0;
@@ -282,8 +311,8 @@ function heuristicCheck(src) {
   return { ok: true, engine: 'heuristic' };
 }
 
-async function check(src) {
-  const r = await runLuau(src);
+async function check(src, timeoutMs) {
+  const r = await runLuau(src, timeoutMs);
   const parsed = parseLuauResult(r);
   if (parsed) return parsed;
   return heuristicCheck(src);
@@ -423,59 +452,90 @@ function planFix(err, src, an) {
 }
 
 async function correct(source, opts) {
-  const src0 = String(source || '');
-  const norm = normalizeChars(src0);
-  let cur = norm.s;
-  const fixes = norm.fixes.slice();
-  const timeoutMs = (opts && opts.timeoutMs) || 30000;
-  const before = await check(cur);
+  let src0 = '';
+  let cur = '';
+  let norm = { s: '', fixes: [] };
+  const fixes = [];
   const remaining = [];
+  const timeoutMs = normalizeTimeout(opts && opts.timeoutMs);
+  const deadline = Date.now() + timeoutMs;
+  let before = { ok: false, engine: 'heuristic', message: 'syntax check did not run' };
   let last = before;
-  let lastClass = '';
-  let sameClass = 0;
-  for (let pass = 0; pass < MAX_PASSES; pass++) {
-    if (last.ok) break;
-    const events = tokenize(cur);
-    const an = analyzeBlocks(events);
-    const plan = planFix(last, cur, an);
-    if (!plan) {
-      remaining.push(last.message || 'unrecognized syntax error');
-      break;
+  let operationError = null;
+
+  const checkWithinDeadline = async (text) => {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) throw correctnessError('ERR_CORRECTNESS_TIMEOUT', 'correctness deadline exceeded after ' + Math.round(timeoutMs / 1000) + 's');
+    return check(text, Math.min(remainingMs, timeoutMs));
+  };
+
+  try {
+    src0 = String(source || '');
+    cur = src0;
+    if (Buffer.byteLength(src0, 'utf8') > MAX_SOURCE_BYTES) {
+      throw correctnessError('ERR_SOURCE_TOO_LARGE', 'source exceeds the ' + (MAX_SOURCE_BYTES / 1024 / 1024) + ' MB correctness limit');
     }
-    if (plan.cls === lastClass) {
-      sameClass++;
-      if (sameClass >= 2) {
-        remaining.push(last.message || 'auto-repair loop guard triggered');
+    norm = normalizeChars(src0);
+    cur = norm.s;
+    fixes.push(...norm.fixes);
+    before = await checkWithinDeadline(cur);
+    last = before;
+    let lastClass = '';
+    let sameClass = 0;
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      if (last.ok) break;
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        remaining.push('correctness deadline exceeded after ' + Math.round(timeoutMs / 1000) + 's');
         break;
       }
-    } else {
-      sameClass = 0;
-      lastClass = plan.cls;
+      const events = tokenize(cur);
+      const an = analyzeBlocks(events);
+      const plan = planFix(last, cur, an);
+      if (!plan) {
+        remaining.push(last.message || 'unrecognized syntax error');
+        break;
+      }
+      if (plan.cls === lastClass) {
+        sameClass++;
+        if (sameClass >= 2) {
+          remaining.push(last.message || 'auto-repair loop guard triggered');
+          break;
+        }
+      } else {
+        sameClass = 0;
+        lastClass = plan.cls;
+      }
+      let next;
+      try {
+        next = plan.apply(cur);
+      } catch (e) {
+        remaining.push('repair application failed: ' + plan.desc + ' (' + String((e && e.message) || e).slice(0, 120) + ')');
+        break;
+      }
+      if (next === cur) {
+        remaining.push('repair had no effect: ' + plan.desc);
+        break;
+      }
+      cur = next;
+      fixes.push(plan.desc);
+      last = await checkWithinDeadline(cur);
     }
-    let next;
-    try {
-      next = plan.apply(cur);
-    } catch {
-      remaining.push('repair application failed: ' + plan.desc);
-      break;
-    }
-    if (next === cur) {
-      remaining.push('repair had no effect: ' + plan.desc);
-      break;
-    }
-    cur = next;
-    fixes.push(plan.desc);
-    last = await check(cur, timeoutMs);
+  } catch (e) {
+    operationError = String((e && e.message) || e).slice(0, 300);
+    remaining.push(operationError);
+    if (!last || typeof last.ok !== 'boolean') last = { ok: false, engine: before.engine || 'heuristic', message: operationError };
   }
-  const wasOk = before.ok;
-  const ok = last.ok;
-  const linesIn = src0.split('\n').length;
-  const linesOut = cur.split('\n').length;
+
+  const wasOk = !!(before && before.ok);
+  const ok = !!(last && last.ok);
+  const linesIn = src0 ? src0.split('\n').length : 0;
+  const linesOut = cur ? cur.split('\n').length : 0;
   const report = buildReport({
     wasOk,
     ok,
-    engine: before.engine,
-    errorBefore: before.message || null,
+    engine: (before && before.engine) || 'heuristic',
+    errorBefore: (before && before.message) || operationError || null,
     fixes,
     remaining,
     sizeIn: Buffer.byteLength(src0, 'utf8'),
@@ -486,7 +546,7 @@ async function correct(source, opts) {
   return {
     wasOk,
     ok,
-    engine: before.engine,
+    engine: (before && before.engine) || 'heuristic',
     fixes,
     remaining,
     report,
@@ -495,7 +555,8 @@ async function correct(source, opts) {
     sizeOut: Buffer.byteLength(cur, 'utf8'),
     linesIn,
     linesOut,
-    errorBefore: before.message || null,
+    errorBefore: (before && before.message) || operationError || null,
+    error: operationError,
   };
 }
 
@@ -521,7 +582,16 @@ function buildReport(r) {
 }
 
 async function checkSyntax(source) {
-  return check(String(source || ''));
+  try {
+    return await check(String(source || ''));
+  } catch (e) {
+    return {
+      ok: false,
+      engine: 'heuristic',
+      message: String((e && e.message) || e).slice(0, 300),
+      code: (e && e.code) || 'ERR_CORRECTNESS_CHECK',
+    };
+  }
 }
 
 module.exports = { correct, checkSyntax, tokenize, analyzeBlocks, normalizeChars };

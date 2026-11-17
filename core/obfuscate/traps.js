@@ -69,12 +69,15 @@ function pickKind(rng, style) {
 // a script from a helper function, and at file scope it silently ends the
 // chunk. The caller applies the trap, so the statement only has to abort the
 // current execution.
-function trapSource(kind, secretName) {
+function trapSource(kind, secretName, trapLocal) {
   const secret = secretName || 'L';
+  // The opaque shape needs a local. It is a NAME, and a fixed name is a
+  // fingerprint in every build — so the caller supplies a generated one.
+  const t = trapLocal || '_t';
   switch (kind) {
     case 'loop': return 'while true do end';
     case 'slowloop': return 'for _ = 1, 1000000000 do end';
-    case 'opaque': return 'local _t = 0 while _t == 0 do end';
+    case 'opaque': return 'local ' + t + ' = 0 while ' + t + ' == 0 do end';
     case 'error0': return 'error("' + secret + '", 0)';
     case 'errorl1': return 'error("' + secret + '", 1)';
     default: return 'error("' + secret + '")';
@@ -83,7 +86,14 @@ function trapSource(kind, secretName) {
 
 function buildTrap(opts, rng, secretName) {
   const style = opts && opts.trapStyle ? opts.trapStyle : 'bounded';
-  return trapSource(pickKind(rng, style), secretName);
+  let trapLocal = null;
+  if (rng) {
+    try {
+      const names = require('./names');
+      trapLocal = names.factoryFor(rng).next('mixed');
+    } catch { /* the factory is optional here */ }
+  }
+  return trapSource(pickKind(rng, style), secretName, trapLocal);
 }
 
 module.exports = {

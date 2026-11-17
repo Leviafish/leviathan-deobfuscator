@@ -8,62 +8,90 @@ const parser = require('./lua-parser');
 const gen = require('./lua-gen');
 const { mapAst } = require('./obfuscate/astpass');
 
+const MAX_RECURSION_DEPTH = 1024;
+
+function recoveryLimitError(code, message, limit) {
+  const err = new Error('[leviathan-recover] ' + message);
+  err.name = 'StabilityLimitError';
+  err.code = code;
+  err.limit = limit;
+  return err;
+}
+
+function recursionError() {
+  return recoveryLimitError('ERR_RECURSION_DEPTH', 'maximum nesting depth exceeded (limit ' + MAX_RECURSION_DEPTH + ')', MAX_RECURSION_DEPTH);
+}
+
 function isNum(n) { return n && n.type === 'NumericLiteral'; }
 function isId(n, name) { return n && n.type === 'Identifier' && n.name === name; }
 function isTrue(n) { return n && n.type === 'BooleanLiteral' && n.value === true; }
 
 // ---------------------------------------------------------------- tree helpers
 // Visit every node (statements AND expressions) of the AST.
-function walkTree(node, visit) {
+function walkTree(node, visit, depth = 0, ancestors = new Set()) {
   if (!node || typeof node !== 'object') return;
-  if (Array.isArray(node)) {
-    for (const item of node) walkTree(item, visit);
-    return;
-  }
-  if (typeof node.type === 'string') {
-    const stop = visit(node);
-    if (stop === false) return;
-  }
-  for (const key of Object.keys(node)) {
-    if (key === 'type') continue;
-    walkTree(node[key], visit);
+  if (depth > MAX_RECURSION_DEPTH) throw recursionError();
+  if (ancestors.has(node)) throw recoveryLimitError('ERR_AST_CYCLE', 'cyclic AST node detected', MAX_RECURSION_DEPTH);
+  ancestors.add(node);
+  try {
+    if (Array.isArray(node)) {
+      for (const item of node) walkTree(item, visit, depth + 1, ancestors);
+      return;
+    }
+    if (typeof node.type === 'string') {
+      const stop = visit(node);
+      if (stop === false) return;
+    }
+    for (const key of Object.keys(node)) {
+      if (key === 'type') continue;
+      walkTree(node[key], visit, depth + 1, ancestors);
+    }
+  } finally {
+    ancestors.delete(node);
   }
 }
 
 // Remove nodes matching `drop(node)` and recurse everywhere (expressions too).
-function filterTree(node, drop) {
+function filterTree(node, drop, depth = 0, ancestors = new Set()) {
   if (!node || typeof node !== 'object') return node;
-  if (Array.isArray(node)) {
-    const out = [];
-    for (const item of node) {
-      if (item && typeof item === 'object' && typeof item.type === 'string' && drop(item)) continue;
-      out.push(filterTree(item, drop));
-    }
-    return out;
-  }
-  if (typeof node.type === 'string' && drop(node)) return null;
-  for (const key of Object.keys(node)) {
-    if (key === 'type') continue;
-    const v = node[key];
-    if (Array.isArray(v)) {
+  if (depth > MAX_RECURSION_DEPTH) throw recursionError();
+  if (ancestors.has(node)) throw recoveryLimitError('ERR_AST_CYCLE', 'cyclic AST node detected', MAX_RECURSION_DEPTH);
+  ancestors.add(node);
+  try {
+    if (Array.isArray(node)) {
       const out = [];
-      for (const item of v) {
+      for (const item of node) {
         if (item && typeof item === 'object' && typeof item.type === 'string' && drop(item)) continue;
-        out.push(filterTree(item, drop));
+        out.push(filterTree(item, drop, depth + 1, ancestors));
       }
-      node[key] = out;
-    } else if (v && typeof v === 'object') {
-      const r = filterTree(v, drop);
-      if (r === null) node[key] = null;
-      else node[key] = r;
+      return out;
     }
+    if (typeof node.type === 'string' && drop(node)) return null;
+    for (const key of Object.keys(node)) {
+      if (key === 'type') continue;
+      const v = node[key];
+      if (Array.isArray(v)) {
+        const out = [];
+        for (const item of v) {
+          if (item && typeof item === 'object' && typeof item.type === 'string' && drop(item)) continue;
+          out.push(filterTree(item, drop, depth + 1, ancestors));
+        }
+        node[key] = out;
+      } else if (v && typeof v === 'object') {
+        const r = filterTree(v, drop, depth + 1, ancestors);
+        if (r === null) node[key] = null;
+        else node[key] = r;
+      }
+    }
+    return node;
+  } finally {
+    ancestors.delete(node);
   }
-  return node;
 }
 
 // evaluate the numeric masking patterns the obfuscator emits:
 //   bit32.band(bit32.bxor(a, b), 4294967295) etc.
-function evalBit32Call(node) {
+function evalBit32Call(node, depth = 0) {
   if (!node || node.type !== 'CallExpression') return null;
   const base = node.base;
   let fn = null;
@@ -72,7 +100,7 @@ function evalBit32Call(node) {
   if (!fn) return null;
   const args = [];
   for (const a of node.arguments || []) {
-    const r = evalConst(a);
+    const r = evalConst(a, depth + 1);
     if (!r.ok || typeof r.value !== 'number') return null;
     args.push(r.value | 0);
   }
@@ -131,43 +159,44 @@ function resolveBlends(ast, stats) {
 }
 
 // constant evaluator for arithmetic-only expressions (used to resolve opaque predicates)
-function evalConst(node) {
+function evalConst(node, depth = 0) {
   if (!node) return { ok: false };
+  if (depth > MAX_RECURSION_DEPTH) throw recursionError();
   if (isNum(node)) return { ok: true, value: node.value };
   if (node.type === 'StringLiteral') return { ok: true, value: node.value };
-  if (node.type === 'ParenExpression') return evalConst(node.expression);
+  if (node.type === 'ParenExpression') return evalConst(node.expression, depth + 1);
   if (node.type === 'UnaryExpression') {
     if (node.operator === '-') {
-      const r = evalConst(node.operand);
+      const r = evalConst(node.operand, depth + 1);
       return r.ok ? { ok: true, value: -r.value } : { ok: false };
     }
     if (node.operator === 'not') {
-      const r = evalConst(node.operand);
+      const r = evalConst(node.operand, depth + 1);
       return r.ok ? { ok: true, value: !r.value } : { ok: false };
     }
     return { ok: false };
   }
   if (node.type === 'LogicalExpression') {
-    const l = evalConst(node.left);
+    const l = evalConst(node.left, depth + 1);
     if (!l.ok) return { ok: false };
     if (node.operator === 'and') {
       if (!l.value) return { ok: true, value: l.value };
-      return evalConst(node.right);
+      return evalConst(node.right, depth + 1);
     }
     if (node.operator === 'or') {
       if (l.value) return { ok: true, value: l.value };
-      return evalConst(node.right);
+      return evalConst(node.right, depth + 1);
     }
     return { ok: false };
   }
   if (node.type === 'CallExpression') {
-    const v = evalBit32Call(node);
+    const v = evalBit32Call(node, depth + 1);
     if (v === null) return { ok: false };
     return { ok: true, value: v };
   }
   if (node.type === 'BinaryExpression') {
-    const l = evalConst(node.left);
-    const r = evalConst(node.right);
+    const l = evalConst(node.left, depth + 1);
+    const r = evalConst(node.right, depth + 1);
     if (!l.ok || !r.ok) return { ok: false };
     const op = node.operator;
     const ls = typeof l.value === 'string';
@@ -424,21 +453,29 @@ function unflatten(chunk, stats) {
 // find the array that directly contains `target`
 function findParentList(root, target) {
   let result = null;
-  const visit = (node, list) => {
+  const ancestors = new Set();
+  const visit = (node, list, depth = 0) => {
     if (result) return;
     if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      if (node.includes(target)) { result = node; return; }
-      for (const item of node) visit(item, node);
-      return;
-    }
-    for (const key of Object.keys(node)) {
-      if (key === 'type') continue;
-      visit(node[key], list);
-      if (result) return;
+    if (depth > MAX_RECURSION_DEPTH) throw recursionError();
+    if (ancestors.has(node)) throw recoveryLimitError('ERR_AST_CYCLE', 'cyclic AST node detected', MAX_RECURSION_DEPTH);
+    ancestors.add(node);
+    try {
+      if (Array.isArray(node)) {
+        if (node.includes(target)) { result = node; return; }
+        for (const item of node) visit(item, node, depth + 1);
+        return;
+      }
+      for (const key of Object.keys(node)) {
+        if (key === 'type') continue;
+        visit(node[key], list, depth + 1);
+        if (result) return;
+      }
+    } finally {
+      ancestors.delete(node);
     }
   };
-  visit(root, null);
+  visit(root, null, 0);
   return result;
 }
 
@@ -703,7 +740,7 @@ function recover(source) {
   try {
     ast = parser.parse(disambiguate(source));
   } catch (e) {
-    return { ok: false, error: 'parse failed: ' + String(e && e.message || e).slice(0, 160), stats };
+    return { ok: false, error: 'parse failed: ' + String(e && e.message || e).slice(0, 160), code: (e && e.code) || 'ERR_PARSE', stats };
   }
   try {
     // The obfuscator shuffles the base64 alphabet per build. The alphabet sits
@@ -723,7 +760,7 @@ function recover(source) {
     const code = gen.generate(ast);
     return { ok: true, code, stats, strings: pool ? pool.strings : null };
   } catch (e) {
-    return { ok: false, error: 'recovery failed: ' + String(e && e.message || e).slice(0, 160), stats };
+    return { ok: false, error: 'recovery failed: ' + String(e && e.message || e).slice(0, 160), code: (e && e.code) || 'ERR_RECOVERY', stats };
   }
 }
 

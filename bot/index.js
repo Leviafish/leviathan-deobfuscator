@@ -61,6 +61,20 @@ function fail(message, hint) {
   process.exit(1);
 }
 
+function withTimeout(promise, timeoutMs, label) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(label + ' timed out after ' + Math.round(timeoutMs / 1000) + 's');
+      error.code = 'ERR_BOT_TIMEOUT';
+      reject(error);
+    }, timeoutMs);
+  });
+  return Promise.race([Promise.resolve(promise), timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN || TOKEN.startsWith('paste-your')) {
   fail('DISCORD_TOKEN missing. Run:  node setup.js  (or edit .env)');
@@ -74,6 +88,8 @@ const OWNER_IDS = new Set(
 );
 
 const MAX_BYTES = core.LIMITS.maxBytes;
+const ATTACHMENT_TIMEOUT_MS = 20 * 1000;
+const AI_TIMEOUT_MS = 3 * 60 * 1000;
 const COOLDOWN_MS = Math.max(0, parseInt(process.env.COOLDOWN_MS || '', 10) || 0);
 const cooldowns = new Map();
 
@@ -186,12 +202,39 @@ function jobQuota(userId, kind) {
   return { ok: true };
 }
 
+async function downloadAttachment(file) {
+  const advertisedSize = Number(file && file.size) || 0;
+  if (advertisedSize > MAX_BYTES) {
+    return { error: `file too large: ${fmtBytes(advertisedSize)} (max ${fmtBytes(MAX_BYTES)})` };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ATTACHMENT_TIMEOUT_MS);
+  try {
+    const res = await fetch(file.url, { signal: controller.signal });
+    if (!res || !res.ok) return { error: 'could not download the attachment' };
+    const contentLength = Number(res.headers.get('content-length'));
+    if (Number.isFinite(contentLength) && contentLength > MAX_BYTES) {
+      return { error: `file too large: ${fmtBytes(contentLength)} (max ${fmtBytes(MAX_BYTES)})` };
+    }
+    const source = await res.text();
+    const actualSize = Buffer.byteLength(source, 'utf8');
+    if (actualSize > MAX_BYTES) {
+      return { error: `file too large: ${fmtBytes(actualSize)} (max ${fmtBytes(MAX_BYTES)})` };
+    }
+    return { source };
+  } catch {
+    return { error: 'could not download the attachment' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchInput(file, url) {
   if (file) {
-    if (file.size > MAX_BYTES) return { error: `file too large: ${fmtBytes(file.size)} (max ${fmtBytes(MAX_BYTES)})` };
-    const res = await fetch(file.url).catch(() => null);
-    if (!res || !res.ok) return { error: 'could not download the attachment' };
-    return { source: await res.text(), filename: file.name };
+    const downloaded = await downloadAttachment(file);
+    if (downloaded.error) return downloaded;
+    return { source: downloaded.source, filename: file.name };
   }
   if (url) {
     const r = await getSource(url);
@@ -318,12 +361,12 @@ async function deliverJob(ctx, id, fast, base, startedAt) {
   const job = core.getJobFull(id);
   if (!job) return;
   const windowLeft = INTERACTION_WINDOW_MS - (Date.now() - startedAt);
-  if (ai.available() && job.result && job.result.ok && !fast && windowLeft > 150000) {
+  if (ai.available() && job.result && job.result.ok && !fast && windowLeft > AI_TIMEOUT_MS + 30000) {
     const outText = job.result.output || '';
     if (outText.length > 64 && outText.length <= 30000 && /\bv\d+\b|\bf\d+\b|\bw\d+\b/.test(outText)) {
       try {
         await ctx.editReply({ embeds: [ui.brandEmbed(ctx.client, '🤖 AI polish pass (renaming obfuscated names)…', ui.COLORS.info)] }).catch(() => {});
-        const polished = await ai.aiCleanCodeChunked(outText, { heavy: false });
+        const polished = await withTimeout(ai.aiCleanCodeChunked(outText, { heavy: false }), AI_TIMEOUT_MS, 'AI polish');
         if (polished && polished.length > 16) {
           job.result = { ...job.result, output: polished, aiPolished: true };
           if (job.result.stats) job.result.stats = { ...job.result.stats, aiPolished: true };
@@ -1154,7 +1197,7 @@ const DEOBF_COMMANDS = [
         if (pretty && pretty.trim()) code = pretty;
       } catch {}
       try {
-        code = await ai.aiCleanCodeChunked(code, { heavy });
+        code = await withTimeout(ai.aiCleanCodeChunked(code, { heavy }), AI_TIMEOUT_MS, 'AI cleaning');
       } catch (e) {
         return interaction.editReply('⚠️ AI pass failed: `' + String(e.message).slice(0, 180) + '` — the beautified version is available via /beautify');
       }
@@ -1195,7 +1238,8 @@ const DEOBF_COMMANDS = [
         const input = await fetchInput(file, url);
         if (input.error) return interaction.editReply('⚠️ ' + input.error);
         const { id } = core.createJob(input.source, { engine: 'auto', fast: false });
-        const job = await resolveJob(id, 15 * 60 * 1000);
+        // Leave enough of Discord's interaction window for the bounded AI pass.
+        const job = await resolveJob(id, Math.min(15 * 60 * 1000, INTERACTION_WINDOW_MS - AI_TIMEOUT_MS - 60 * 1000));
         if (!job) return interaction.editReply('⌛ pipeline timed out.');
         if (job.status === 'failed' || !job.result || !job.result.ok) {
           return interaction.editReply('❌ pipeline failed: `' + String(job.error || '').slice(0, 200) + '`');
@@ -1207,7 +1251,7 @@ const DEOBF_COMMANDS = [
       if (recovered.length > 90000) recovered = recovered.slice(0, 90000);
       let out;
       try {
-        out = await ai.aiDeobfuscate(recovered, { heavy });
+        out = await withTimeout(ai.aiDeobfuscate(recovered, { heavy }), AI_TIMEOUT_MS, 'AI reconstruction');
       } catch (e) {
         return interaction.editReply('⚠️ AI pass failed: `' + String(e.message).slice(0, 180) + '`');
       }
@@ -1250,7 +1294,7 @@ const DEOBF_COMMANDS = [
       if (wantAi) {
         await interaction.editReply({ embeds: [ui.brandEmbed(interaction.client, '🤖 Beautify + AI pass…', ui.COLORS.info).setDescription('formatting done, AI renaming in progress (15-120s)')] }).catch(() => {});
         try {
-          const polished = await ai.aiCleanCodeChunked(code, { heavy });
+          const polished = await withTimeout(ai.aiCleanCodeChunked(code, { heavy }), AI_TIMEOUT_MS, 'AI beautify');
           if (polished && polished.length > 16) {
             code = polished;
             aiNote = 'AI pass ✅';
@@ -1673,18 +1717,35 @@ client.on(Events.GuildCreate, async (guild) => {
   }
 });
 
+async function ensureInteractionResponse(interaction, label, error) {
+  if (!interaction || interaction.replied) return;
+  const message = String((error && error.message) || error || 'handler returned without a response').slice(0, 150);
+  const content = '⚠️ `' + label + '` failed: `' + message + '`';
+  try {
+    if (interaction.deferred) {
+      await interaction.editReply(content);
+    } else {
+      await interaction.reply({ content, flags: MessageFlags.Ephemeral });
+    }
+  } catch (e) {
+    console.error('[cmd] ' + label + ' — could not send the fallback response:', String((e && e.message) || e).slice(0, 180));
+  }
+}
+
 client.on(Events.InteractionCreate, async (interaction) => {
   const label = interaction.isChatInputCommand() ? '/' + interaction.commandName : interaction.isButton() ? 'button ' + interaction.customId : interaction.isModalSubmit() ? 'modal ' + interaction.customId : 'interaction';
   const t0 = Date.now();
   try {
     if (interaction.isModalSubmit()) {
       await handlePanelModal(interaction);
+      await ensureInteractionResponse(interaction, label, new Error('handler returned without a response'));
       console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
       return;
     }
     if (interaction.isStringSelectMenu && interaction.isStringSelectMenu()) {
       const sel = await handlePanelSelect(interaction);
       if (sel) {
+        await ensureInteractionResponse(interaction, label, new Error('handler returned without a response'));
         console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
         return;
       }
@@ -1692,32 +1753,41 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (interaction.isButton()) {
       const handled = await mod.handleButton(interaction);
       if (handled) {
+        await ensureInteractionResponse(interaction, label, new Error('handler returned without a response'));
         console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
         return;
       }
       const sel = await handlePanelSelect(interaction);
       if (sel) {
+        await ensureInteractionResponse(interaction, label, new Error('handler returned without a response'));
         console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
         return;
       }
       await handlePanelButton(interaction);
+      await ensureInteractionResponse(interaction, label, new Error('handler returned without a response'));
       console.log('[cmd] ' + label + ' finished in ' + (Date.now() - t0) + 'ms');
       return;
     }
-    if (!interaction.isChatInputCommand()) return;
+    if (!interaction.isChatInputCommand()) {
+      if (typeof interaction.isRepliable === 'function' && interaction.isRepliable()) {
+        await ensureInteractionResponse(interaction, label, new Error('unsupported interaction'));
+      }
+      return;
+    }
     const cmd = ALL_COMMANDS.find((c) => c.name === interaction.commandName);
     if (!cmd) {
       console.error('[cmd] /' + interaction.commandName + ' — command not found in registry (Discord accepted it but the bot does not have a handler)');
+      await ensureInteractionResponse(interaction, label, new Error('command not found in registry'));
       return;
     }
     console.log('[cmd] /' + interaction.commandName + ' by ' + interaction.user.tag + (interaction.guild ? ' @ ' + interaction.guild.name : ' (DM)'));
     await cmd.run(interaction);
+    await ensureInteractionResponse(interaction, label, new Error('handler returned without a response'));
     console.log('[cmd] /' + interaction.commandName + ' finished in ' + (Date.now() - t0) + 'ms');
   } catch (err) {
     console.error('[cmd] ' + label + ' FAILED after ' + (Date.now() - t0) + 'ms: ' + String(err && err.message || err).slice(0, 220));
-    const repliable = interaction.isChatInputCommand() || interaction.isButton() || interaction.isModalSubmit();
-    if (repliable && !interaction.replied && !interaction.deferred) {
-      await interaction.reply({ content: '⚠️ `' + label + '` failed: `' + String(err.message).slice(0, 150) + '`', flags: MessageFlags.Ephemeral }).catch(() => console.error('[cmd] ' + label + ' — could not even send the error reply (interaction expired)'));
+    if (typeof interaction.isRepliable === 'function' && interaction.isRepliable()) {
+      await ensureInteractionResponse(interaction, label, err);
     }
   }
 });
@@ -1747,12 +1817,12 @@ client.on(Events.MessageCreate, async (message) => {
     cooldowns.set(message.author.id, Date.now());
     guard.bumpQuota(message.author.id, 'deobf');
     guard.audit({ kind: 'job', action: 'deobfuscate-auto', user: message.author.id, guild: message.guildId, file: att.name });
-    const res = await fetch(att.url).catch(() => null);
-    if (!res || !res.ok) {
+    const downloaded = await downloadAttachment(att);
+    if (downloaded.error) {
       await message.reply('⚠️ could not download the attachment.');
       return;
     }
-    const source = await res.text();
+    const source = downloaded.source;
     const reply = await message.reply({
       embeds: [ui.brandEmbed(message.client, '🔍 auto-detected a script — deobfuscating…', ui.COLORS.info).setDescription('📁 **file:** `' + att.name + '`\nClean code to protect? Use `/obfuscate` instead — auto-send always deobfuscates.')],
     });

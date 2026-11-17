@@ -1,0 +1,90 @@
+[
+  {
+    "args": [
+      "--namegate"
+    ],
+    "code": 0,
+    "killed": false,
+    "ms": 23714,
+    "out": "[namegate] the name space must be unbounded, unique and safe; the payload must survive the emit…\nPASS names are unique, safe and forbidden-aware (200000 draws from one factory)\nPASS one factory per build — two components never collide\nPASS the counter is unbounded (1000+ draws stay valid)\nPASS a generated name never shadows a script name\nPASS a generated name never equals a runtime identifier\nPASS the image chunk table survives the emit (400 seeds, multi-chunk images)\nPASS the base64 alphabet survives the emit (400 seeds)\nPASS the image magic survives the emit (400 seeds)\nPASS the dispatch chain implements every opcode exactly once (63 arms)\nPASS every opcode the compiler can emit is implemented (63 opcodes)\nPASS no seed emits a broken build (120 builds across 40 seeds)\nPASS names are unique, safe and forbidden-aware (200000 draws from one factory)\nPASS one factory per build — two components never collide\nPASS the counter is unbounded (1000+ draws stay valid)\nPASS a generated name never shadows a script name\nPASS a generated name never equals a runtime identifier\nPASS the image chunk table survives the emit (400 seeds, multi-chunk images)\nPASS the base64 alphabet survives the emit (400 seeds)\nPASS the image magic survives the emit (400 seeds)\nPASS the dispatch chain implements every opcode exactly once (63 arms)\nPASS every opcode the compiler can emit is implemented (63 opcodes)\nPASS no seed emits a broken build (120 builds across 40 seeds)\n[namegate] 11/11 PASS\n"
+  },
+  {
+    "args": [
+      "--regression",
+      "--preset",
+      "maximum",
+      "--seeds",
+      "42"
+    ],
+    "code": 0,
+    "killed": false,
+    "ms": 17270,
+    "out": "[regression] differential suite: original vs obfuscated (stdout + exit code)…\n[regression] 49/49 PASS\n"
+  },
+  {
+    "args": [
+      "--harness",
+      "--presets",
+      "fast,balanced,strong,extreme,maximum",
+      "--seeds",
+      "42,7,1234"
+    ],
+    "code": 0,
+    "killed": false,
+    "ms": 95281,
+    "out": "[harness] corpus x presets x seeds (syntax + luau run + stdout compare)…\n{\n  \"ok\": true,\n  \"total\": 405,\n  \"passed\": 405,\n  \"failed\": 0,\n  \"byPreset\": {\n    \"fast\": {\n      \"total\": 81,\n      \"passed\": 81,\n      \"failed\": 0\n    },\n    \"balanced\": {\n      \"total\": 81,\n      \"passed\": 81,\n      \"failed\": 0\n    },\n    \"strong\": {\n      \"total\": 81,\n      \"passed\": 81,\n      \"failed\": 0\n    },\n    \"extreme\": {\n      \"total\": 81,\n      \"passed\": 81,\n      \"failed\": 0\n    },\n    \"maximum\": {\n      \"total\": 81,\n      \"passed\": 81,\n      \"failed\": 0\n    }\n  }\n}\n[harness] forced-fallback env: 15/15 PASS\n[harness] full report -> harness-report.json\n"
+  },
+  {
+    "args": [
+      "--leakgate",
+      "--preset",
+      "maximum",
+      "--seeds",
+      "42,7,1234"
+    ],
+    "code": 0,
+    "killed": false,
+    "ms": 1447,
+    "out": "[leakgate] the script's global vocabulary must not appear in the output…\nPASS leak-roblox-globals          globals=7\nPASS leak-roblox-globals          globals=7\nPASS leak-roblox-globals          globals=7\nPASS leak-executor-globals        globals=13\nPASS leak-executor-globals        globals=13\nPASS leak-executor-globals        globals=13\nPASS leak-assignment-global       globals=3\nPASS leak-assignment-global       globals=3\nPASS leak-assignment-global       globals=3\nPASS leak-unicode-global          globals=1\nPASS leak-unicode-global          globals=1\nPASS leak-unicode-global          globals=1\nPASS leak-local-in-table-field    globals=1\nPASS leak-local-in-table-field    globals=1\nPASS leak-local-in-table-field    globals=1\n[leakgate] 15/15 PASS\n[leakgate] transform rename: 24/24 PASS\n"
+  },
+  {
+    "args": [
+      "--acceptance"
+    ],
+    "code": 0,
+    "killed": false,
+    "ms": 30181,
+    "out": "[acceptance] obfuscate -> our own deobfuscator -> can the recovered script still run?\n[core] job 245508e8fad09dc9 ended: done in 0.6s, rss 75MB / 8094MB container\n[core] job 573fd482e1661c57 ended: done in 0.1s, rss 79MB / 8094MB container\n[core] job e4bd31e69d6d052f ended: done in 0.1s, rss 83MB / 8094MB container\n[core] job 7136b0242f73d03d ended: done in 0.1s, rss 82MB / 8094MB container\n[core] job 143f25c0629fadff ended: done in 0.1s, rss 83MB / 8094MB container\n[core] job b0cdfd41ae00897b ended: done in 0.1s, rss 83MB / 8094MB container\n[core] job 1d6af22ef2b8fe54 ended: done in 0.1s, rss 83MB / 8094MB container\n[core] job f75e4e191bb6ecbe ended: done in 0.1s, rss 83MB / 8094MB container\n[core] job 4d04e6d11431c2c9 ended: done in 0.1s, rss 84MB / 8094MB container\n[core] job 207913b2f784fec8 ended: done in 0.1s, rss 79MB / 8094MB container\n[core] job 432fd518cc3869d6 ended: done in 0.5s, rss 86MB / 8094MB container\n[core] job 5b67df530838f202 ended: done in 0.1s, rss 86MB / 8094MB container\n[core] job 3c29907c1a3b2351 ended: done in 0.1s, rss 86MB / 8094MB container\n[core] job 653da86cefbc39a9 ended: done in 0.1s, rss 85MB / 8094MB container\n[core] job 4705ce83c9ed930d ended: done in 0.1s, rss 86MB / 8094MB container\n[core] job f1bdec3ab5984bac ended: done in 0.1s, rss 86MB / 8094MB container\n[core] job 1e460e054eac1c1d ended: done in 0.5s, rss 154MB / 8094MB container\n[core] job ce0db0f64ff03fc9 ended: done in 0.1s, rss 154MB / 8094MB container\n[core] job 1ce88c0a20003301 ended: done in 0.1s, rss 153MB / 8094MB container\n[core] job 6536512a6b6ca392 ended: done in 0.1s, rss 148MB / 8094MB container\n[core] job cd080484d671bdfa ended: done in 0.5s, rss 152MB / 8094MB container\n[core] job 21d6a379f5ad6692 ended: done in 0.1s, rss 152MB / 8094MB container\n[core] job a6283f8da87f11db ended: done in 0.1s, rss 153MB / 8094MB container\n[core] job 7cbe497fecfe8467 ended: done in 0.1s, rss 152MB / 8094MB container\n[core] job 320d12fc73b91d92 ended: done in 0.1s, rss 152MB / 8094MB container\n[core] job 2292db37347f5cf6 ended: done in 0.1s, rss 152MB / 8094MB container\n[core] job 2fa95be1ce00214a ended: done in 0.1s, rss 152MB / 8094MB container\n[core] job 53a95646009db2d7 ended: failed in 0.0s, rss 152MB / 8094MB container\n[core] job c9ea321225d053a4 ended: failed in 0.0s, rss 152MB / 8094MB container\n[core] job dce6c962368bd95e ended: failed in 0.0s, rss 152MB / 8094MB container\n[core] job 8be11c23ad40208d ended: failed in 0.0s, rss 152MB / 8094MB container\n[core] job 5ed304f4a1ee3435 ended: failed in 0.0s, rss 153MB / 8094MB container\n[core] job 9f8c4db8be291de2 ended: failed in 0.0s, rss 153MB / 8094MB container\n[core] job 080f47fd773848b8 ended: failed in 0.0s, rss 153MB / 8094MB container\n[core] job c0e0dedc91467ad9 ended: failed in 0.0s, rss 154MB / 8094MB container\n[core] job 5ef4cc91ef8e8147 ended: failed in 0.0s, rss 153MB / 8094MB container\n[core] job 74a2c098cc6b914b ended: failed in 0.0s, rss 152MB / 8094MB container\n[core] job df2aec40fd3b53c0 ended: failed in 0.0s, rss 153MB / 8094MB container\n[core] job bfe1ea494bbbc56d ended: failed in 0.0s, rss 153MB / 8094MB container\n[core] job e6cc7c91d3719f92 ended: failed in 0.0s, rss 153MB / 8094MB container\n[core] job 214430a70a5ad19e ended: failed in 0.0s, rss 153MB / 8094MB container\n[core] job b6f235f849440c70 ended: failed in 0.0s, rss 152MB / 8094MB container\n[core] job 7ec05a74e4794a1d ended: failed in 0.0s, rss 152MB / 8094MB container\n[core] job 695f62d554125fb3 ended: failed in 0.0s, rss 159MB / 8094MB container\n[core] job 85831aacfc4345ef ended: failed in 0.0s, rss 159MB / 8094MB container\n[core] job d5504443579f11c0 ended: failed in 0.0s, rss 158MB / 8094MB container\n[core] job 6da9d5792fde17ff ended: failed in 0.0s, rss 158MB / 8094MB container\n[core] job ee0cdb97e1c8cd4b ended: failed in 0.0s, rss 151MB / 8094MB container\n[core] job 7794e7b2bccf5cc3 ended: failed in 0.0s, rss 151MB / 8094MB container\n[core] job 30d0ce0cc7b84f38 ended: failed in 0.0s, rss 151MB / 8094MB container\n[core] job aaf46c1dde9ed102 ended: failed in 0.0s, rss 150MB / 8094MB container\n[core] job f0bc864f8a80457e ended: failed in 0.0s, rss 71MB / 8094MB container\n[core] job f4986f842bfa685f ended: failed in 0.0s, rss 71MB / 8094MB container\n[core] job 5f4cc23d8ea70525 ended: failed in 0.0s, rss 71MB / 8094MB container\n[core] job f082c03ef7bee619 ended: failed in 0.0s, rss 70MB / 8094MB container\n[core] job 65f2750b76be1f86 ended: failed in 0.0s, rss 72MB / 8094MB container\n[core] job c21c8ec8547fb78b ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job d866811e1967481b ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job fca9c43c53a76b3b ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job 713e0e469bdb3902 ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job 9b320baf77546646 ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job 6d52a35ccbc51b98 ended: failed in 0.0s, rss 74MB / 8094MB container\n[core] job 162c62f4d18f130c ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job 47c4c04dd143afed ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job c737f8dbc268b012 ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job fb622fd2cc679fbe ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job 22d3afa8073e399c ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job ab9703340d051a01 ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job ed6d98a75a295579 ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job fb47decf02af3e35 ended: failed in 0.0s, rss 73MB / 8094MB container\n[core] job 3cfc95f939c41b29 ended: failed in 0.0s, rss 115MB / 8094MB container\n[core] job ff448c0cacf2cb6c ended: failed in 0.0s, rss 114MB / 8094MB container\n[core] job 901a24e679b6fac8 ended: failed in 0.0s, rss 116MB / 8094MB container\n[core] job 5f43c4efc2f4137e ended: failed in 0.0s, rss 112MB / 8094MB container\n[core] job 5fabc2df8087a4f0 ended: failed in 0.0s, rss 113MB / 8094MB container\n[core] job aa61376a336e89fd ended: failed in 0.0s, rss 115MB / 8094MB container\n[core] job a7fbc9779e045690 ended: failed in 0.0s, rss 118MB / 8094MB container\n[core] job 6f25902cc182f78c ended: failed in 0.0s, rss 120MB / 8094MB container\n[core] job 70225a2f58450dd9 ended: failed in 0.0s, rss 123MB / 8094MB container\n[core] job e2dd58c320bf6706 ended: failed in 0.0s, rss 123MB / 8094MB container\n[core] job 8df0f76a77c7f9c5 ended: failed in 0.0s, rss 123MB / 8094MB container\n[core] job 39fabf198b96f1f6 ended: failed in 0.0s, rss 124MB / 8094MB container\n[core] job 6732f61e18a17b67 ended: failed in 0.0s, rss 134MB / 8094MB container\n[core] job e957c615f531c66c ended: failed in 0.0s, rss 134MB / 8094MB container\n[core] job 2fbb13178e49ace3 ended: failed in 0.0s, rss 135MB / 8094MB container\n[core] job fc0c9dca56b58ac8 ended: failed in 0.0s, rss 139MB / 8094MB container\n[core] job fba8feede508d324 ended: failed in 0.0s, rss 139MB / 8094MB container\n[core] job a0eade88c843e2aa ended: failed in 0.0s, rss 140MB / 8094MB container\n[core] job d968f9691fd0041d ended: failed in 0.0s, rss 145MB / 8094MB container\n[core] job 63bf3f3ca20bda8a ended: failed in 0.0s, rss 145MB / 8094MB container\n[core] job cc4a0fac0b050312 ended: failed in 0.0s, rss 144MB / 8094MB container\n[core] job e8311d5b8bf45fc6 ended: failed in 0.0s, rss 144MB / 8094MB container\n[core] job f6a1f9570f922287 ended: failed in 0.0s, rss 144MB / 8094MB container\n[core] job f0e1791db157da13 ended: failed in 0.0s, rss 144MB / 8094MB container\n[core] job 542dc0fda2e724a7 ended: failed in 0.0s, rss 144MB / 8094MB container\n[core] job e2c260f14f902277 ended: failed in 0.0s, rss 145MB / 8094MB container\n[core] job 196d2fbcde3d4027 ended: failed in 0.0s, rss 145MB / 8094MB container\n[core] job 392ed0e104fa1e62 ended: failed in 0.0s, rss 148MB / 8094MB container\n[core] job da61fd2d464f244e ended: failed in 0.0s, rss 146MB / 8094MB container\n[core] job e87a535a2290f5c5 ended: failed in 0.0s, rss 147MB / 8094MB container\n[core] job a0c7816c4191ecc2 ended: failed in 0.0s, rss 146MB / 8094MB container\n[core] job fd07b6a752293490 ended: failed in 0.0s, rss 146MB / 8094MB container\n[core] job d71318d22c5a9479 ended: failed in 0.0s, rss 146MB / 8094MB container\n[core] job fb507b9b9e64a57b ended: failed in 0.0s, rss 146MB / 8094MB container\n[core] job c7efd74a7955a4ba ended: failed in 0.0s, rss 146MB / 8094MB container\n[core] job 20c6827772e91551 ended: failed in 0.0s, rss 146MB / 8094MB container\n[core] job d406090c6497d7d6 ended: failed in 0.0s, rss 147MB / 8094MB container\n[core] job 63bb4adef1b4b0eb ended: failed in 0.0s, rss 147MB / 8094MB container\n[acceptance] VM builds: 81/81 neutralised (recovered script does NOT run); transform builds: 27/27 recoverable by the dedicated engine\n[acceptance] VM builds still crackable: 0 -> PASS\n"
+  },
+  {
+    "args": [
+      "--redteam",
+      "--preset",
+      "maximum"
+    ],
+    "code": 0,
+    "killed": false,
+    "ms": 19217,
+    "out": "===== maximum | generic engines recovered 2/17 | resistance 0 | dedicated engine leak 0 =====\n  SKIP  static  clyde         leak 0      bytes 0       not a Clyde Protection build (not_clyde)\n  PART  dynamic emulator      leak 0      bytes 672     \n  SKIP  static  f77           leak 0      bytes 0       error: No hex 77FUS| blob found in script.\n  PART  static  generic       leak 0      bytes 31725   \n  SKIP  static  goofyscator   leak 0      bytes 0       not a Goofyfuscator build or unsupported (goofy-deobf: [pars\n  SKIP  dynamic hercules      leak 0      bytes 0       no Hercules markers in the source\n  SKIP  static  ironbrew2     leak 0      bytes 0       no IronBrew2 markers in the source\n  SKIP  static  ironveil      leak 0      bytes 0       not an Ironveil build (not_ironveil)\n  PART  dynamic kryptic       leak 0      bytes 170     \n  SKIP  static  leviathan     leak 0      bytes 0       leviathan bytecode-VM build: the program is compiled to byte\n  SKIP  static  luaobf        leak 0      bytes 0       not a LuaObfuscator.com build (not_luaobfuscator)\n  SKIP  static  luast         leak 0      bytes 0       not a LUAST build or unsupported (C:\\Users\\maiye\\AppData\\Loc\n  WEAK  dynamic luraph        leak 0      bytes 133     \n  WEAK  dynamic luraph15      leak 0      bytes 144     \n  SKIP  dynamic moonsec       leak 0      bytes 0       no MoonSec markers in the source\n  SKIP  dynamic moonsecv2     leak 0      bytes 0       no MoonSec V2 markers in the source\n  SKIP  dynamic moonveil      leak 0      bytes 0       not a recognized Moonveil build\n  FAIL  dynamic phosphor      leak 0      bytes 744     \n  SKIP  static  prometheus    leak 0      bytes 0       not a Prometheus build (not_prometheus)\n  WEAK  static  refine        leak 0      bytes 42339   \n  SKIP  dynamic sourcelua     leak 0      bytes 0       no source.lua / Kryptic VM structures found (no state machin\n  SKIP  static  tsb           leak 0      bytes 0       no TSB/buffer-VM structures found (no lxm blobs, no string p\n  FAIL  static  vxeze-decode  leak 0      bytes 0       not runnable\n  FAIL  static  vxeze-delivery leak 0      bytes 0       not runnable\n  FAIL  static  vxeze-emit    leak 0      bytes 0       not runnable\n  FAIL  static  vxeze-ir      leak 0      bytes 0       not runnable\n  FAIL  static  vxeze-lift    leak 0      bytes 0       not runnable\n  SKIP  static  vxeze         leak 0      bytes 0       no Vxeze markers in the source\n"
+  },
+  {
+    "args": [
+      "--hooks"
+    ],
+    "code": 0,
+    "killed": false,
+    "ms": 683,
+    "out": "[hooks] AST hook registry unit tests…\nPASS the built-in hooks are registered and listed \nPASS a node-targeted hook only sees its declared node types \nPASS a throwing hook is isolated: the other hooks still run \nPASS the stages run in the declared order \nPASS hooks inside a stage run in registration order \nPASS the transformed tree is still valid Luau \nPASS the diagnostics never carry source text \n[hooks] 7/7 PASS\n"
+  },
+  {
+    "args": [
+      "--vmbench",
+      "--preset",
+      "maximum"
+    ],
+    "code": 0,
+    "killed": false,
+    "ms": 44003,
+    "out": "[vmbench] bytecode-VM execution cost (median of 3, timing taken inside the script)…\nloop-5m       native=    36.6ms vm=   4160.4ms ratio= 113.7x | runs: 4155, 4417, 4160\ncall-1m       native=    33.1ms vm=   2969.3ms ratio=  89.6x | runs: 3016, 2969, 2940\nlocals-1m     native=    10.1ms vm=   2619.2ms ratio= 258.9x | runs: 2860, 2475, 2619\ntable-200k    native=     5.1ms vm=    338.3ms ratio=  66.6x | runs: 338, 339, 335\nstring-100k   native=  1562.6ms vm=     2084ms ratio=   1.3x | runs: 2069, 2084, 2091\n"
+  }
+]

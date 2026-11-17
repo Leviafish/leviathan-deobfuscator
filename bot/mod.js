@@ -36,6 +36,26 @@ function fmtDuration(ms) {
   return Math.floor(s / 86400) + 'd';
 }
 
+const MEMBER_FETCH_TIMEOUT_MS = 1500;
+
+function withTimeout(promise, timeoutMs, label) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(label + ' timed out after ' + timeoutMs + 'ms')), timeoutMs);
+  });
+  return Promise.race([Promise.resolve(promise), timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+async function fetchMember(guild, userId) {
+  try {
+    return await withTimeout(guild.members.fetch(userId).catch(() => null), MEMBER_FETCH_TIMEOUT_MS, 'member fetch');
+  } catch {
+    return null;
+  }
+}
+
 async function adminChannel(client, gid, settings) {
   if (settings.adminChannel) {
     const ch = await client.channels.fetch(settings.adminChannel).catch(() => null);
@@ -219,13 +239,15 @@ function defineCommands() {
       run: async (interaction) => {
         const user = interaction.options.getUser('user');
         const reason = interaction.options.getString('reason') || 'no reason';
-        if (!canBotAct(interaction.guild, PermissionFlagsBits.BanMembers)) {
+        const canAct = canBotAct(interaction.guild, PermissionFlagsBits.BanMembers);
+        await interaction.deferReply(canAct ? undefined : { flags: MessageFlags.Ephemeral });
+        if (!canAct) {
           const { sent } = await sendForApproval(interaction.client, interaction.guild, store.settings(interaction.guildId), { userId: user.id, by: interaction.user.id, byTag: true, reason: `BAN (requested): ${reason}` });
-          return interaction.reply({ content: sent ? `I lack **Ban** permission â€” sent to the admin channel for manual handling (approval #${'â€”'}).` : 'I lack **Ban** permission and no admin channel is set.', flags: MessageFlags.Ephemeral });
+          return interaction.editReply({ content: sent ? `I lack **Ban** permission â€” sent to the admin channel for manual handling (approval #${'â€”'}).` : 'I lack **Ban** permission and no admin channel is set.' });
         }
         await interaction.guild.members.ban(user.id, { reason: `${interaction.user.tag}: ${reason}` }).catch((e) => e.message);
         guard.audit({ kind: 'mod', action: 'ban', mod: interaction.user.id, guild: interaction.guildId, target: user.id, reason });
-        await interaction.reply(`ðŸ”¨ banned <@${user.id}> â€” ${reason}`);
+        await interaction.editReply(`ðŸ”¨ banned <@${user.id}> â€” ${reason}`);
       },
     },
     {
@@ -241,15 +263,17 @@ function defineCommands() {
         const reason = interaction.options.getString('reason') || 'no reason';
         if (user.id === interaction.user.id) return interaction.reply({ content: 'you cannot kick yourself', flags: MessageFlags.Ephemeral });
         if (user.id === interaction.client.user.id) return interaction.reply({ content: 'I am not kicking myself', flags: MessageFlags.Ephemeral });
-        const target = await interaction.guild.members.fetch(user.id).catch(() => null);
+        const target = await fetchMember(interaction.guild, user.id);
         if (target && !target.kickable) return interaction.reply({ content: `cannot kick <@${user.id}> - their role is above mine`, flags: MessageFlags.Ephemeral });
-        if (!canBotAct(interaction.guild, PermissionFlagsBits.KickMembers)) {
+        const canAct = canBotAct(interaction.guild, PermissionFlagsBits.KickMembers);
+        await interaction.deferReply(canAct ? undefined : { flags: MessageFlags.Ephemeral });
+        if (!canAct) {
           await sendForApproval(interaction.client, interaction.guild, store.settings(interaction.guildId), { userId: user.id, by: interaction.user.id, byTag: true, reason: `KICK (requested): ${reason}` });
-          return interaction.reply({ content: 'I lack **Kick** permission - sent to the admin channel instead.', flags: MessageFlags.Ephemeral });
+          return interaction.editReply({ content: 'I lack **Kick** permission - sent to the admin channel instead.' });
         }
         const done = await interaction.guild.members.kick(user.id, `${interaction.user.tag}: ${reason}`).then(() => true).catch(() => false);
         guard.audit({ kind: 'mod', action: 'kick', mod: interaction.user.id, guild: interaction.guildId, target: user.id, reason, ok: done });
-        await interaction.reply(done ? `\uD83D\uDC7F kicked <@${user.id}> out of the server - ${reason}` : `\u274C failed to kick <@${user.id}> (check my role position)`);
+        await interaction.editReply(done ? `\uD83D\uDC7F kicked <@${user.id}> out of the server - ${reason}` : `\u274C failed to kick <@${user.id}> (check my role position)`);
       },
     },
     {
@@ -265,15 +289,18 @@ function defineCommands() {
         const user = interaction.options.getUser('user');
         const dur = parseDuration(interaction.options.getString('duration')) || 600000;
         const reason = interaction.options.getString('reason') || 'no reason';
-        if (!canBotAct(interaction.guild, PermissionFlagsBits.ModerateMembers)) {
+        const canAct = canBotAct(interaction.guild, PermissionFlagsBits.ModerateMembers);
+        if (!canAct) {
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           await sendForApproval(interaction.client, interaction.guild, store.settings(interaction.guildId), { userId: user.id, by: interaction.user.id, byTag: true, reason: `MUTE ${fmtDuration(dur)} (requested): ${reason}` });
-          return interaction.reply({ content: 'I lack **Moderate Members** â€” sent to the admin channel instead.', flags: MessageFlags.Ephemeral });
+          return interaction.editReply({ content: 'I lack **Moderate Members** â€” sent to the admin channel instead.' });
         }
-        const member = await interaction.guild.members.fetch(user.id).catch(() => null);
+        const member = await fetchMember(interaction.guild, user.id);
         if (!member) return interaction.reply({ content: 'member not found', flags: MessageFlags.Ephemeral });
+        await interaction.deferReply();
         await member.timeout(dur, reason).catch(() => null);
         guard.audit({ kind: 'mod', action: 'mute', mod: interaction.user.id, guild: interaction.guildId, target: user.id, dur, reason });
-        await interaction.reply(`ðŸ”‡ muted <@${user.id}> for ${fmtDuration(dur)} â€” ${reason}`);
+        await interaction.editReply(`ðŸ”‡ muted <@${user.id}> for ${fmtDuration(dur)} â€” ${reason}`);
       },
     },
     {
@@ -282,10 +309,11 @@ function defineCommands() {
       ...modOnly,
       options: [{ name: 'user', type: 6, description: 'user', required: true }],
       run: async (interaction) => {
-        const member = await interaction.guild.members.fetch(interaction.options.getUser('user').id).catch(() => null);
+        const member = await fetchMember(interaction.guild, interaction.options.getUser('user').id);
+        await interaction.deferReply();
         if (member) await member.timeout(null).catch(() => null);
         guard.audit({ kind: 'mod', action: 'unmute', mod: interaction.user.id, guild: interaction.guildId, target: interaction.options.getUser('user').id });
-        await interaction.reply(`ðŸ”Š unmuted <@${member ? member.id : '?'}>`);
+        await interaction.editReply(`ðŸ”Š unmuted <@${member ? member.id : '?'}>`);
       },
     },
     {
@@ -294,9 +322,10 @@ function defineCommands() {
       ...modOnly,
       options: [{ name: 'user_id', type: 3, description: 'user ID', required: true }],
       run: async (interaction) => {
+        await interaction.deferReply();
         await interaction.guild.members.unban(interaction.options.getString('user_id')).catch(() => null);
         guard.audit({ kind: 'mod', action: 'unban', mod: interaction.user.id, guild: interaction.guildId, target: interaction.options.getString('user_id') });
-        await interaction.reply('âœ… unban attempted');
+        await interaction.editReply('âœ… unban attempted');
       },
     },
     {
@@ -345,14 +374,15 @@ function defineCommands() {
       options: [{ name: 'amount', type: 4, description: '1-200', required: true }],
       run: async (interaction) => {
         const n = Math.min(200, Math.max(1, interaction.options.getInteger('amount')));
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         // Discord only bulk-deletes messages younger than 14 days and at most 100
         // per call — so fetch, filter and delete in batches.
         let fetched = null;
         try { fetched = await interaction.channel.messages.fetch({ limit: n }); } catch (e) {
-          return interaction.reply({ content: 'cannot read this channel: ' + String(e.message || e).slice(0, 120), flags: MessageFlags.Ephemeral });
+          return interaction.editReply({ content: 'cannot read this channel: ' + String(e.message || e).slice(0, 120) });
         }
         if (!fetched || !fetched.size) {
-          return interaction.reply({ content: 'nothing to delete', flags: MessageFlags.Ephemeral });
+          return interaction.editReply({ content: 'nothing to delete' });
         }
         const cutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
         const deletable = fetched.filter((m) => !m.pinned && m.createdTimestamp > cutoff);
@@ -368,7 +398,7 @@ function defineCommands() {
         }
         const skipped = fetched.size - deletable.size;
         guard.audit({ kind: 'mod', action: 'clear', mod: interaction.user.id, guild: interaction.guildId, channel: interaction.channelId, requested: n, deleted, skipped });
-        await interaction.reply({ content: `deleted ${deleted} message(s)` + (skipped > 0 ? ` · ${skipped} skipped (pinned or older than 14 days)` : ''), flags: MessageFlags.Ephemeral });
+        await interaction.editReply({ content: `deleted ${deleted} message(s)` + (skipped > 0 ? ` · ${skipped} skipped (pinned or older than 14 days)` : '') });
       },
     },
     {
@@ -378,8 +408,9 @@ function defineCommands() {
       options: [{ name: 'seconds', type: 4, description: '0 to disable, max 21600', required: true }],
       run: async (interaction) => {
         const n = Math.min(21600, Math.max(0, interaction.options.getInteger('seconds')));
+        await interaction.deferReply();
         await interaction.channel.setRateLimitPerUser(n).catch(() => null);
-        await interaction.reply(`ðŸ¢ slowmode: ${n}s`);
+        await interaction.editReply(`ðŸ¢ slowmode: ${n}s`);
       },
     },
     {
@@ -387,8 +418,9 @@ function defineCommands() {
       description: 'Lock the channel (deny everyone send)',
       ...modOnly,
       run: async (interaction) => {
+        await interaction.deferReply();
         await interaction.channel.permissionOverwrites.edit(interaction.guild.roles.everyone, { SendMessages: false }).catch(() => null);
-        await interaction.reply('ðŸ”’ channel locked');
+        await interaction.editReply('ðŸ”’ channel locked');
       },
     },
     {
@@ -396,8 +428,9 @@ function defineCommands() {
       description: 'Unlock the channel',
       ...modOnly,
       run: async (interaction) => {
+        await interaction.deferReply();
         await interaction.channel.permissionOverwrites.edit(interaction.guild.roles.everyone, { SendMessages: null }).catch(() => null);
-        await interaction.reply('ðŸ”“ channel unlocked');
+        await interaction.editReply('ðŸ”“ channel unlocked');
       },
     },
     {
@@ -409,8 +442,9 @@ function defineCommands() {
       ],
       dm_permission: false,
       run: async (interaction) => {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const { pending, sent } = await sendForApproval(interaction.client, interaction.guild, store.settings(interaction.guildId), { userId: interaction.options.getUser('user').id, by: interaction.user.id, byTag: true, reason: 'REPORT: ' + interaction.options.getString('reason') });
-        await interaction.reply({ content: sent ? `ðŸ“¨ report filed â€” admins will review (approval #${pending.id}).` : 'âš ï¸ no admin channel configured â€” ask an admin to run /modsetup.', flags: MessageFlags.Ephemeral });
+        await interaction.editReply({ content: sent ? `ðŸ“¨ report filed â€” admins will review (approval #${pending.id}).` : 'âš ï¸ no admin channel configured â€” ask an admin to run /modsetup.' });
       },
     },
     {
@@ -436,11 +470,14 @@ async function handleButton(interaction) {
     return true;
   }
   const id = parseInt(idStr, 10);
+  // Acknowledge the button before any Discord API work so the token cannot
+  // expire while the punishment is being applied.
+  await interaction.deferUpdate();
   // lock the approval so a double click cannot apply the punishment twice
   return guard.withLock('pending:' + gid + ':' + id, async () => {
     const pending = store.resolvePending(gid, id, action === 'dismiss' ? 'dismissed' : 'approved', interaction.user.id);
     if (!pending) {
-      await interaction.reply({ content: 'already handled.', flags: MessageFlags.Ephemeral });
+      await interaction.followUp({ content: 'already handled.', flags: MessageFlags.Ephemeral });
       return true;
     }
     const result = await applyPunishment(interaction, action, pending);
@@ -448,7 +485,7 @@ async function handleButton(interaction) {
     const em = EmbedBuilder.from(interaction.message.embeds[0])
       .setColor(result.ok ? COLOR.ok : COLOR.bad)
       .addFields({ name: 'result', value: `${action} â†’ ${result.ok ? 'âœ… ' + result.what : 'âŒ ' + result.why} (by <@${interaction.user.id}>)`, inline: false });
-    await interaction.update({ embeds: [em], components: [] }).catch(() => {});
+    await interaction.editReply({ embeds: [em], components: [] }).catch(() => {});
     return true;
   });
 }

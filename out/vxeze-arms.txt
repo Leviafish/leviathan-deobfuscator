@@ -1,0 +1,985 @@
+### op 0  iIIlIIOOl630107  [part-7.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.B][ctx.reg[ctx.ins.C]] = ctx.reg[ctx.ins.A];
+    }
+
+### op 1  jIll1llljj210149  [part-7.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B] + ctx.ins.K;
+    }
+
+### op 2  o___Illi1ljij364178  [part-5.js]
+fn(ctx) {
+      if (ctx.reg[ctx.ins.A] <= ctx.reg[ctx.ins.packed]) {
+        return { jump: ctx.ins.jump };
+      }
+      return { jump: 1 };
+    }
+
+### op 3  _II0IIIO1ll806779  [part-0.js]
+fn(ctx) {
+      const value = ctx.reg[ctx.ins.A];
+      const valueType = ctx.type(value);
+      // TODO(bridge): original _YbXj(value) iterator check -> approximated with ctx.type(value) === 'table'
+      if (valueType !== 'table') {
+        ctx.error(ctx.concat('attempt to iterate over a ', valueType, ' value'));
+      }
+      return { jump: ctx.ins.jump };
+    }
+
+### op 4  jl0___lO_j_l_i797678  [part-4.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B][ctx.reg[ctx.ins.C]];
+    }
+
+### op 5  _oOIIllollI1I0130790  [part-0.js]
+fn(ctx) {
+      const flag = ctx.ins.flag;
+      const isNil = ctx.reg[ctx.ins.A] == null;
+      if (isNil !== flag) {
+        return { jump: ctx.ins.jump };
+      }
+      return { jump: 1 };
+    }
+
+### op 6  l___II_lIjl____Illl__563839  [part-1.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.array(ctx.ins.packed);
+      return { jump: 1 };
+    }
+
+### op 7  _o____j_illI___l__1l1389505  [part-5.js]
+fn(ctx) {
+      if (ctx.truthy(ctx.options['llIOIlOIloIlIlllIIoIlIIlI6469'])) {
+        ctx.reg[ctx.ins.A] = ctx.resolve(ctx.ins.K);
+      } else {
+        const mode = ctx.ins.mode4;
+        const name = ctx.resolve(ctx.ins.op1);
+        const container = ctx.luOr(ctx.globals[name], ctx.env[name]);
+
+        if (mode === 1) {
+          ctx.reg[ctx.ins.A] = container;
+        } else if (mode === 2) {
+          ctx.reg[ctx.ins.A] = container[ctx.resolve(ctx.ins.op2)];
+        } else if (mode === 3) {
+          ctx.reg[ctx.ins.A] =
+            container[ctx.resolve(ctx.ins.op2)][ctx.resolve(ctx.ins.op3)];
+        }
+      }
+
+      return { jump: 1 };
+    }
+
+### op 8  _IIIllllOo0lI258174  [part-0.js]
+fn(ctx) {
+      for (const [key, upvalue] of ctx.pairs(ctx.openUpvalues)) {
+        if (upvalue.index >= ctx.ins.A) {
+          upvalue.value = upvalue.store[upvalue.index];
+          upvalue.store = upvalue;
+          upvalue.index = 'value';
+          ctx.openUpvalues[key] = null;
+        }
+      }
+    }
+
+### op 9  ji0__j_Oj237138  [part-5.js]
+fn(ctx) {
+      // TODO(bridge): original _Ybqd[K + 1] global constant table -> ctx.globalConstants.
+      const descriptor = ctx.globalConstants[ctx.ins.K];
+      const prepared = ctx.options['_I_______l____l_1515'](
+        ctx.expected,
+        ctx.block['ollljljjll160'],
+        descriptor['ollljljjll160'],
+        ctx.pc - 1,
+        ctx.ins.A
+      );
+      const variableCount = descriptor['ollll1IlIllIl1ll1446'];
+      const closureValues = ctx.array(variableCount);
+
+      // TODO(bridge): original _Ybns closure constructor -> ctx.createClosure.
+      ctx.reg[ctx.ins.A] = ctx.createClosure(
+        ctx.closure,
+        descriptor,
+        closureValues,
+        prepared,
+        prepared
+      );
+
+      let instructionPc = ctx.pc;
+      for (let variableIndex = 1; variableIndex <= variableCount; variableIndex++) {
+        // TODO(bridge): original _YbqJ descriptor decoder -> ctx.decodeInstruction.
+        const instruction = ctx.decodeInstruction(
+          ctx.block,
+          instructionPc,
+          null,
+          ctx.token,
+          ctx.expected
+        );
+        instructionPc += 1;
+
+        const instructionA = instruction[765221];
+        if (instructionA === 0) {
+          const cell = {
+            value: ctx.reg[instruction['i____iljjoO_313']],
+            index: 'value',
+          };
+          cell.store = cell;
+          closureValues[variableIndex] = cell;
+        } else if (instructionA === 2) {
+          // `_Ybne` is the parent closure's upvalue array.
+          closureValues[variableIndex] =
+            ctx.upvalues[instruction['i____iljjoO_313'] + 1];
+        }
+      }
+
+      return { jump: variableCount };
+    }
+
+### op 10  jOIIOlljIIj572618  [part-0.js]
+fn(ctx) {
+      const first = ctx.ins.B;
+      const last = ctx.ins.C;
+      const [ok, value] = ctx.pcall(() =>
+        ctx.tableConcat(ctx.slice(first, last), '')
+      );
+      let result = value;
+
+      if (!ok) {
+        result = ctx.reg[first];
+        for (let index = first + 1; index <= last; index++) {
+          result = ctx.concat(result, ctx.reg[index]);
+        }
+      }
+
+      ctx.reg[ctx.ins.A] = result;
+    }
+
+### op 11  _IIII1llIIIIl315829  [part-6.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = -ctx.reg[ctx.ins.B];
+    }
+
+### op 12  _olIIIIIIIIlIIIlIlIl919255  [part-2.js]
+fn(ctx) {
+      if (ctx.interruptHook) {
+        // TODO(bridge): original _Ybnb/_Ybna/_Ybnr hook arguments -> ctx.frame/ctx.block/ctx.closure.
+        ctx.interruptHook(ctx.reg, ctx.frame, ctx.block, ctx.closure, ctx.pool);
+      }
+      // TODO(bridge): original descriptor counter _YboF._IlloOllO0IIllolIollo14 -> raw ctx.ins descriptor field.
+      return { jump: ctx.ins._IlloOllO0IIllolIollo14 };
+    }
+
+### op 13  _IOo_IllIllllIl__Il366311  [part-7.js]
+fn(ctx) {
+      // The original opcode-251 branch has an empty body.
+    }
+
+### op 14  _IliIlljii1j491608  [part-3.js]
+fn(ctx) {
+      const value = ctx.reg[ctx.ins.A];
+
+      // `_YbXj(x)` is `type(x) == "function"`.
+      if (
+        ctx.truthy(ctx.options['IIIjllIlll__j__i___Il1291']) &&
+        ctx.type(value) !== 'function'
+      ) {
+        // TODO(bridge): original _YbqJ(block, pc, nil, token, expected, false)
+        // descriptor decoder -> ctx.decodeInstruction(...).
+        const key = ctx.decodeInstruction(
+          ctx.block,
+          ctx.pc + ctx.ins.jump,
+          null,
+          ctx.token,
+          ctx.expected,
+          false
+        );
+
+        if (ctx.envKeys[key] == null) {
+          const iteratorClosure = (...args) => {
+            const iterator = args[0];
+            const state = args[1];
+            let control = args[2];
+
+            for (;;) {
+              const results = ctx.multiret(iterator, state, control);
+              // A nil first result ends the generic-for loop.
+              if (results[0] === undefined || results[0] === null) break;
+
+              // `_Ybd({...})` is `coroutine.yield({...})`.
+              ctx.coroutineYield(results);
+              control = results[0];
+            }
+
+            // `_Ybd(_YbXr)` is `coroutine.yield(sentinel)`.
+            ctx.coroutineYield(ctx.returnSentinel);
+          };
+
+          // `_YbS(fn)` is `coroutine.create(fn)`.
+          ctx.envKeys[key] = ctx.coroutineCreate(iteratorClosure);
+        }
+
+        return { jump: ctx.ins.jump };
+      }
+
+      // `_Ybw("520546"..name.." op: "..hash)`
+      ctx.error(ctx.concat('520546', ctx.ins.name, ' op: ', ctx.op));
+      return undefined;
+    }
+
+### op 15  jOOlloO1100I601748  [part-7.js]
+fn(ctx) {
+      const value = ctx.reg[ctx.ins.A];
+      // TODO(bridge): original _YbXj/_Ybh/_Ybe helpers -> ctx.type table check, ctx.concat formatting, and ctx.type.
+      if (ctx.type(value) !== 'table') {
+        ctx.error(ctx.concat('attempt to iterate over a ', ctx.type(value), ' value'));
+      }
+      return { jump: ctx.ins.jump };
+    }
+
+### op 16  I_________ll__1_____________965267  [part-7.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B] - ctx.reg[ctx.ins.C];
+    }
+
+### op 17  _IlIlljIll529616  [part-4.js]
+fn(ctx) {
+      if (ctx.interruptHook) {
+        // TODO(bridge): original _Ybnb/_Ybna/_Ybnr hook arguments -> ctx.frame/ctx.block/ctx.closure.
+        ctx.interruptHook(ctx.reg, ctx.frame, ctx.block, ctx.closure, ctx.pool);
+      }
+
+      const base = ctx.ins.A;
+      const before = ctx.reg[base];
+      const step = ctx.reg[base + 1];
+      const after = ctx.reg[base + 2] + step;
+      ctx.reg[base + 2] = after;
+
+      if (step > 0) {
+        if (after <= before) {
+          return { jump: ctx.ins.jump };
+        }
+      } else if (before <= after) {
+        return { jump: ctx.ins.jump };
+      }
+    }
+
+### op 18  j_lI___lI_lIII______lIll__IllI202002  [part-0.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] =
+        ctx.reg[ctx.ins.B] * ctx.reg[ctx.ins.C];
+    }
+
+### op 19  jIIlliIIllII163658  [part-4.js]
+fn(ctx) {
+      if (ctx.interruptHook) {
+        // TODO(bridge): original _Ybnb/_Ybna/_Ybnr hook arguments -> ctx.frame/ctx.block/ctx.closure.
+        ctx.interruptHook(ctx.reg, ctx.frame, ctx.block, ctx.closure, ctx.pool);
+      }
+
+      const base = ctx.ins.A;
+      const resultCount = ctx.ins.K;
+      ctx.top = base + 6;
+      const callee = ctx.reg[base];
+
+      const optionDisabled =
+        ctx.options['IIIjllIlll__j__i___Il1291'] === false;
+      // TODO(bridge): original _YbXj(callee) non-table check -> ctx.type(callee) !== 'table'.
+      const directCall = optionDisabled || ctx.type(callee) !== 'table';
+
+      if (directCall) {
+        const results = ctx.multiret(
+          callee,
+          ctx.reg[base + 1],
+          ctx.reg[base + 2]
+        );
+        ctx.push(results, 1, resultCount, base + 3, ctx.reg);
+
+        if (ctx.reg[base + 3] !== undefined && ctx.reg[base + 3] !== null) {
+          ctx.reg[base + 2] = ctx.reg[base + 3];
+          return { jump: ctx.ins.jump };
+        }
+        return { jump: 1 };
+      }
+
+      const cached = ctx.envKeys[ctx.ins];
+      // TODO(bridge): original _YbP(cached, callee, arg1, arg2) -> ctx.pcall(cached, callee, arg1, arg2).
+      const [ok, result] = ctx.pcall(
+        cached,
+        callee,
+        ctx.reg[base + 1],
+        ctx.reg[base + 2]
+      );
+
+      if (!ok) {
+        ctx.error(result);
+      }
+
+      // TODO(bridge): original _YbXr special return sentinel -> ctx.returnSentinel.
+      if (result === ctx.returnSentinel) {
+        ctx.envKeys[ctx.ins] = null;
+        return { jump: 1 };
+      }
+
+      ctx.push(result, 1, resultCount, base + 3, ctx.reg);
+      ctx.reg[base + 2] = ctx.reg[base + 3];
+      return { jump: ctx.ins.jump };
+    }
+
+### op 20  _lllII__lI___Il______IIIl_458401  [part-1.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = Math.pow(ctx.reg[ctx.ins.B], ctx.ins.K);
+    }
+
+### op 21  jlI_____lllI____II______ll__357819  [part-1.js]
+fn(ctx) {
+      if (ctx.reg[ctx.ins.A] < ctx.reg[ctx.ins.packed]) {
+        return { jump: ctx.ins.jump };
+      }
+      return { jump: 1 };
+    }
+
+### op 22  lll___II___Il__626336  [part-5.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.mod(ctx.reg[ctx.ins.B], ctx.ins.K);
+    }
+
+### op 23  Io___0jiii320861  [part-1.js]
+fn(ctx) {
+      const key = ctx.resolve(ctx.ins.K);
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B][key];
+      return { jump: 1 };
+    }
+
+### op 24  _lijj____l___j__l984054  [part-5.js]
+fn(ctx) {
+      if (ctx.interruptHook) {
+        // TODO(bridge): original _Ybnb/_Ybna/_Ybnr hook arguments -> ctx.frame/ctx.block/ctx.closure.
+        ctx.interruptHook(ctx.reg, ctx.frame, ctx.block, ctx.closure, ctx.pool);
+      }
+
+      const destination = ctx.ins.A;
+      const operand = ctx.ins.B;
+      let count = operand - 1;
+      if (count === -1) {
+        count = ctx.top - destination + 1;
+      }
+
+      const oldExpected = ctx.expected;
+      const prepare = ctx.options['i1I01lol9883'];
+      const token = prepare(
+        ctx.token,
+        oldExpected,
+        ctx.block['ollljljjll160'],
+        ctx.pc - 1,
+        count
+      );
+      const expected = prepare(
+        oldExpected,
+        oldExpected,
+        ctx.block['ollljljjll160'],
+        ctx.pc - 1,
+        count
+      );
+      ctx.token = token;
+      ctx.expected = expected;
+
+      // TODO(bridge): original _Ybnx pending-call state -> ctx.callState.
+      if (ctx.callState != null) {
+        ctx.callState.token = ctx.token;
+        ctx.callState.expected = ctx.expected;
+      }
+
+      return { ret: ctx.slice(destination, destination + count - 1) };
+    }
+
+### op 25  _lj1j_____li_l481454  [part-0.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.ins.K - ctx.reg[ctx.ins.C];
+    }
+
+### op 26  IIIllO10lOllI971959  [part-6.js]
+fn(ctx) {
+      if (ctx.reg[ctx.ins.A] === ctx.reg[ctx.ins.packed]) {
+        return { jump: 1 };
+      }
+      return { jump: ctx.ins.jump };
+    }
+
+### op 27  ii___j___i______jji___j114620  [part-2.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = Math.pow(ctx.reg[ctx.ins.B], ctx.reg[ctx.ins.C]);
+    }
+
+### op 28  o1IIlllIlIll1IllIll597262  [part-6.js]
+fn(ctx) {
+      return { jump: 1 };
+    }
+
+### op 29  l_IlIIIl1Illl1Il__lI316501  [part-2.js]
+fn(ctx) {
+      ctx.callSub(ctx.ins, ctx.pc - 1);
+    }
+
+### op 30  o_______ll11_l__1885275  [part-7.js]
+fn(ctx) {
+      // TODO(bridge): original descriptor counter _YboF._IlloOllO0IIllolIollo14 -> raw ctx.ins descriptor field.
+      ctx.ins._IlloOllO0IIllolIollo14 += 1;
+    }
+
+### op 31  null  [built-in]
+fn(ctx) {
+      ctx.error('vxeze: unhandled opcode ' + op);
+    }
+
+### op 32  _ol__________1____l1___929921  [part-4.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B];
+    }
+
+### op 33  IlIoII00I11oIIIoIl921230  [part-7.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.mod(ctx.reg[ctx.ins.B], ctx.reg[ctx.ins.C]);
+    }
+
+### op 34  jO__oIIlI_00_OlIlI0O282034  [part-5.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B][ctx.ins.C + 1];
+    }
+
+### op 35  o__0___o0o925240  [part-0.js]
+fn(ctx) {
+      return undefined;
+    }
+
+### op 36  _oIllIlIIlIIIll358490  [part-1.js]
+fn(ctx) {
+      // TODO(bridge): original options["j0j_______ojoljji9617"].breakHook -> ctx.options.breakHook.
+      const breakHook = ctx.options.breakHook;
+      if (breakHook) {
+        // TODO(bridge): original _Ybnb/_Ybna/_Ybnr hook arguments -> ctx.frame/ctx.block/ctx.closure.
+        const results = ctx.pcall(
+          breakHook,
+          ctx.reg,
+          ctx.frame,
+          ctx.block,
+          ctx.closure,
+          ctx.pool
+        );
+        if (ctx.truthy(results[0])) {
+          return { ret: ctx.slice(2, results.length) };
+        }
+      }
+
+      // TODO(bridge): original _Ybnd -= 1/_YbqJ/_YbXh/_YboD/_YboQ forced re-decode
+      // -> a -1 relative jump lets the host decode and dispatch the preceding instruction.
+      return { jump: -1 };
+    }
+
+### op 37  _o0ilj0jii830304  [part-5.js]
+fn(ctx) {
+      return { jump: ctx.ins.jump };
+    }
+
+### op 38  I______ij___941753  [part-1.js]
+fn(ctx) {
+      if (ctx.reg[ctx.ins.A] <= ctx.reg[ctx.ins.packed]) {
+        return { jump: 1 };
+      }
+      return { jump: ctx.ins.jump };
+    }
+
+### op 39  oo00o__O_129999  [part-6.js]
+fn(ctx) {
+      const base = ctx.ins.A;
+      let limit = ctx.reg[base];
+
+      if (ctx.type(limit) !== 'number') {
+        const convertedLimit = ctx.tonumber(limit);
+        if (convertedLimit == null) {
+          ctx.error("invalid 'for' limit (number expected)");
+        }
+        ctx.reg[base] = convertedLimit;
+        limit = convertedLimit;
+      }
+
+      let step = ctx.reg[base + 1];
+      if (ctx.type(step) !== 'number') {
+        const convertedStep = ctx.tonumber(step);
+        if (convertedStep == null) {
+          ctx.error("invalid 'for' step (number expected)");
+        }
+        ctx.reg[base + 1] = convertedStep;
+        step = convertedStep;
+      }
+
+      let index = ctx.reg[base + 2];
+      if (ctx.type(index) !== 'number') {
+        const convertedIndex = ctx.tonumber(index);
+        if (convertedIndex == null) {
+          ctx.error("invalid 'for' index (number expected)");
+        }
+        ctx.reg[base + 2] = convertedIndex;
+        index = convertedIndex;
+      }
+
+      if (step > 0) {
+        if (!(index <= limit)) {
+          return { jump: ctx.ins.jump };
+        }
+      } else if (!(limit <= index)) {
+        return { jump: ctx.ins.jump };
+      }
+
+      return undefined;
+    }
+
+### op 40  _olOili______0__oO0_523587  [part-0.js]
+fn(ctx) {
+      const first = ctx.reg[ctx.ins.B];
+      ctx.reg[ctx.ins.A] = ctx.truthy(first)
+        ? first
+        : ctx.luOr(ctx.reg[ctx.ins.C], false);
+    }
+
+### op 41  _I111Iil1652685  [part-6.js]
+fn(ctx) {
+      // TODO(bridge): original _YbnD closure-descriptor index table -> ctx.block[500090].
+      const descriptorIndex = ctx.block[500090][ctx.ins.jump + 1];
+      // TODO(bridge): original _Ybqd global constant table -> ctx.globalConstants.
+      const descriptor = ctx.globalConstants[descriptorIndex - 1];
+      const prepared = ctx.options['_I_______l____l_1515'](
+        ctx.expected,
+        ctx.block['ollljljjll160'],
+        descriptor['ollljljjll160'],
+        ctx.pc - 1,
+        ctx.ins.A
+      );
+      const variableCount = descriptor['ollll1IlIllIl1ll1446'];
+      const closureValues = ctx.array(variableCount);
+
+      // TODO(bridge): original _Ybns closure constructor -> ctx.createClosure.
+      ctx.reg[ctx.ins.A] = ctx.createClosure(
+        ctx.closure,
+        descriptor,
+        closureValues,
+        prepared,
+        prepared
+      );
+
+      let instructionPc = ctx.pc;
+      for (let variableIndex = 1; variableIndex <= variableCount; variableIndex++) {
+        // TODO(bridge): original _YbqJ descriptor decoder -> ctx.decodeInstruction.
+        const instruction = ctx.decodeInstruction(
+          ctx.block,
+          instructionPc,
+          null,
+          ctx.token,
+          ctx.expected
+        );
+        instructionPc += 1;
+
+        const instructionA = instruction[765221];
+        if (instructionA === 0) {
+          const cell = {
+            value: ctx.reg[instruction['i____iljjoO_313']],
+            index: 'value',
+          };
+          cell.store = cell;
+          closureValues[variableIndex] = cell;
+        } else if (instructionA === 1) {
+          const instructionB = instruction['i____iljjoO_313'];
+          // `_YbnP` is the open-upvalue table, keyed by register number.
+          let upvalue = ctx.openUpvalues[instructionB];
+          if (upvalue == null) {
+            upvalue = {
+              index: instructionB,
+              store: ctx.reg,
+            };
+            ctx.openUpvalues[instructionB] = upvalue;
+          }
+          closureValues[variableIndex] = upvalue;
+        } else if (instructionA === 2) {
+          // `_Ybne` is the parent closure's upvalue array.
+          closureValues[variableIndex] =
+            ctx.upvalues[instruction['i____iljjoO_313'] + 1];
+        }
+      }
+
+      return { jump: variableCount };
+    }
+
+### op 42  jlljIljIlllIlIIIljlll907622  [part-2.js]
+fn(ctx) {
+      if (ctx.reg[ctx.ins.A] === ctx.reg[ctx.ins.packed]) {
+        return { jump: ctx.ins.jump };
+      }
+      return { jump: 1 };
+    }
+
+### op 43  I_0___o_______639456  [part-6.js]
+fn(ctx) {
+      const expected = ctx.ins.K;
+      const flag = ctx.ins.flag;
+      const actual = ctx.reg[ctx.ins.A];
+      const isBoolean = ctx.type(actual) === 'boolean';
+
+      if ((isBoolean && actual === expected) !== flag) {
+        return { jump: ctx.ins.jump };
+      }
+      return { jump: 1 };
+    }
+
+### op 44  ij0OIllIi878368  [part-2.js]
+fn(ctx) {
+      const key = ctx.resolve(ctx.ins.K);
+      ctx.reg[ctx.ins.A] = ctx.luOr(ctx.globals[key], ctx.env[key]);
+      return { jump: 1 };
+    }
+
+### op 45  _IIIlIl1ll1I1l1907056  [part-7.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.ins.jump;
+    }
+
+### op 46  iIlIllIIIlIIllIlIlI397991  [part-7.js]
+fn(ctx) {
+      const source = ctx.ins.K;
+      const result = {};
+      for (const [, value] of ctx.pairs(source)) {
+        // TODO(bridge): original _YbnJ[value + 1] mapping lookup -> ctx.pool[value] (closest mapped VM table).
+        delete result[ctx.resolve(ctx.pool[value])];
+      }
+      ctx.reg[ctx.ins.A] = result;
+    }
+
+### op 47  _oI__1lIllII___125001  [part-5.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.ins.K / ctx.reg[ctx.ins.C];
+    }
+
+### op 48  _I__lIlI_Il_Il904880  [part-7.js]
+fn(ctx) {
+      const key = ctx.resolve(ctx.ins.K);
+      ctx.env[key] = ctx.reg[ctx.ins.A];
+      return { jump: 1 };
+    }
+
+### op 49  _o0lI0ooIlII0602696  [part-5.js]
+fn(ctx) {
+      const source = ctx.reg[ctx.ins.B];
+      ctx.reg[ctx.ins.A] = ctx.truthy(source)
+        ? ctx.luOr(ctx.resolve(ctx.ins.K), false)
+        : source;
+    }
+
+### op 50  _llIlllilIlliIlII992568  [part-0.js]
+fn(ctx) {
+      // `_Ybne` is the closure's upvalue array; the operand id is 0-based.
+      const upvalue = ctx.upvalues[ctx.ins.B + 1];
+      ctx.reg[ctx.ins.A] = upvalue.store[upvalue.index];
+    }
+
+### op 51  null  [built-in]
+fn(ctx) {
+      ctx.error('vxeze: unhandled opcode ' + op);
+    }
+
+### op 52  _llI000oIloIIIl464522  [part-5.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B] * ctx.ins.K;
+    }
+
+### op 53  oijlljlliIlIllI947377  [part-1.js]
+fn(ctx) {
+      const source = ctx.reg[ctx.ins.B];
+      ctx.reg[ctx.ins.A] = ctx.truthy(source)
+        ? ctx.luOr(ctx.reg[ctx.ins.C], false)
+        : source;
+    }
+
+### op 54  I_0__0jl_____Olli646265  [part-6.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B];
+      // The original `_Ybnh[_YboF["_lIlllIIIilIillIIllllIIIl650"]]` operand was commented out.
+    }
+
+### op 55  llIIlIl1IlI1ll1IIll817843  [part-0.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] =
+        ctx.reg[ctx.ins.B] + ctx.reg[ctx.ins.C];
+    }
+
+### op 56  _Ili1l_____l___l207894  [part-6.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.ins.B === 1;
+      return { jump: ctx.ins.C };
+    }
+
+### op 57  ilI1llllIIl1IllII498176  [part-2.js]
+fn(ctx) {
+      const destination = ctx.ins.A;
+      const start = ctx.ins.B;
+      let count = ctx.ins.C - 1;
+      if (count === -1) {
+        count = ctx.top - start + 1;
+      }
+      ctx.push(
+        ctx.reg,
+        start,
+        start + count - 1,
+        ctx.ins.packed,
+        ctx.reg[destination]
+      );
+      return { jump: 1 };
+    }
+
+### op 58  _l______O_o108858  [part-6.js]
+fn(ctx) {
+      const source = ctx.reg[ctx.ins.B];
+      ctx.reg[ctx.ins.A] = ctx.truthy(source)
+        ? source
+        : ctx.luOr(ctx.resolve(ctx.ins.K), false);
+    }
+
+### op 59  ll______i1______274250  [part-2.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.B][ctx.ins.C + 1] = ctx.reg[ctx.ins.A];
+    }
+
+### op 60  lI______l_ll___218210  [part-7.js]
+fn(ctx) {
+      if (!ctx.truthy(ctx.reg[ctx.ins.A])) {
+        return { jump: ctx.ins.jump };
+      }
+    }
+
+### op 61  _l0Iil11lo525526  [part-7.js]
+fn(ctx) {
+      if (ctx.interruptHook) {
+        // TODO(bridge): original _Ybnb/_Ybna/_Ybnr hook arguments -> ctx.frame/ctx.block/ctx.closure.
+        ctx.interruptHook(ctx.reg, ctx.frame, ctx.block, ctx.closure, ctx.pool);
+      }
+      return { jump: ctx.ins.jump };
+    }
+
+### op 62  i___o___0O500748  [part-4.js]
+fn(ctx) {
+      const expected = ctx.ins.K;
+      const flag = ctx.ins.flag;
+      const equal = ctx.reg[ctx.ins.A] === expected;
+
+      if (equal !== flag) {
+        return { jump: ctx.ins.jump };
+      }
+      return { jump: 1 };
+    }
+
+### op 63  lo0i0il0jj279931  [part-7.js]
+fn(ctx) {
+      const key = ctx.resolve(ctx.ins.K);
+      ctx.reg[ctx.ins.B][key] = ctx.reg[ctx.ins.A];
+      return { jump: 1 };
+    }
+
+### op 64  looo0o0j978398  [part-4.js]
+fn(ctx) {
+      if (ctx.reg[ctx.ins.A] < ctx.reg[ctx.ins.packed]) {
+        return { jump: 1 };
+      }
+      return { jump: ctx.ins.jump };
+    }
+
+### op 65  j_____O_0oo427717  [part-1.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = !ctx.truthy(ctx.reg[ctx.ins.B]);
+    }
+
+### op 66  j0o0O00110480622  [part-2.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B];
+      // The `_YboF["_IlIIll_Il_ll840"]` operand was commented out in the original.
+    }
+
+### op 67  jljjj___ll_____ji_798497  [part-5.js]
+fn(ctx) {
+      const destination = ctx.ins.A;
+      const source = ctx.ins.B;
+      const constant = ctx.resolve(ctx.ins.K);
+      const callee = ctx.reg[source];
+      ctx.reg[destination + 1] = callee;
+
+      let nextPc = ctx.pc + 1;
+      let optimized = false;
+
+      if (ctx.truthy(ctx.options['_ojjjioo0Oo0jjoo9016'])) {
+        const handler = ctx.options['oIIlIIlll_lI8369'];
+        // TODO(bridge): original _YbqJ descriptor decoder -> ctx.decodeInstruction.
+        const instruction = ctx.decodeInstruction(
+          ctx.block,
+          nextPc,
+          null,
+          ctx.token,
+          ctx.expected
+        );
+        const opcodeHash = ctx.hash(instruction);
+        const instructionPc = nextPc;
+        const instructionA = instruction[765221];
+        const instructionB = instruction['i____iljjoO_313'];
+        const instructionC = instruction['_lIlllIIIilIillIIllllIIIl650'];
+
+        if (ctx.stepHook) {
+          // TODO(bridge): original _Ybnb/_Ybna/_Ybnr hook arguments -> ctx.frame/ctx.block/ctx.closure.
+          ctx.stepHook(ctx.reg, ctx.frame, ctx.block, ctx.closure, ctx.pool);
+        }
+        if (ctx.interruptHook) {
+          // TODO(bridge): original _Ybnb/_Ybna/_Ybnr hook arguments -> ctx.frame/ctx.block/ctx.closure.
+          ctx.interruptHook(ctx.reg, ctx.frame, ctx.block, ctx.closure, ctx.pool);
+        }
+
+        const argumentCount =
+          instructionB === 0 ? ctx.top - instructionA : instructionB - 1;
+        const packedValues = ctx.multiret(
+          handler,
+          constant,
+          ctx.slice(ctx.reg, instructionA + 1, instructionA + argumentCount)
+        );
+        const packed = [null, ...packedValues];
+        packed.n = packedValues.length;
+
+        if (packed[1] === true) {
+          optimized = true;
+          nextPc += 1;
+
+          // TODO(bridge): original _YboF/_Yboz replacement -> ctx.ins/ctx.op.
+          ctx.ins = instruction;
+          ctx.op = opcodeHash;
+          if (ctx.tracing) {
+            ctx.frame.pc = nextPc;
+            ctx.frame.name = instruction[567077];
+          }
+
+          ctx.tableLib.unpack(packed, 1);
+          let resultCount = packed.n - 1;
+          if (instructionC === 0) {
+            ctx.top = instructionA + resultCount - 1;
+          } else {
+            resultCount = instructionC - 1;
+          }
+          ctx.push(packed, 1, resultCount, instructionA, ctx.reg);
+          ctx.callBlock(
+            ctx.token,
+            ctx.expected,
+            0,
+            resultCount,
+            instructionPc
+          );
+        }
+      }
+
+      if (!optimized) {
+        ctx.reg[destination] = callee[constant];
+      }
+
+      return { jump: optimized ? 2 : 1 };
+    }
+
+### op 68  o_______lI__0IIII___lI___116706  [part-1.js]
+fn(ctx) {
+      const expected = ctx.resolve(ctx.ins.K);
+      const flag = ctx.ins.flag;
+      const actual = ctx.reg[ctx.ins.A];
+
+      if ((actual === expected) !== flag) {
+        return { jump: ctx.ins.jump };
+      }
+      return { jump: 1 };
+    }
+
+### op 69  lIl___lllllI_Il543725  [part-6.js]
+fn(ctx) {
+      // `_Ybne` is the closure's upvalue array; the operand id is 0-based.
+      const upvalue = ctx.upvalues[ctx.ins.B + 1];
+      upvalue.store[upvalue.index] = ctx.reg[ctx.ins.A];
+    }
+
+### op 70  _IlIlIIIIII163135  [part-0.js]
+fn(ctx) {
+      if (ctx.truthy(ctx.reg[ctx.ins.A])) {
+        return { jump: ctx.ins.jump };
+      }
+      return undefined;
+    }
+
+### op 71  _Il1111iIjl124938  [part-6.js]
+fn(ctx) {
+      const destination = ctx.ins.A;
+      let count = ctx.ins.B - 1;
+
+      // TODO(bridge): original _Ybnc {len,list} vararg stack -> ctx.varargs.
+      const varargs = ctx.varargs;
+      if (count === -1) {
+        count = varargs.len;
+        ctx.top = destination + count - 1;
+      }
+
+      ctx.push(varargs.list, 1, count, destination, ctx.reg);
+      return undefined;
+    }
+
+### op 72  lIll1jill1ji1IlllII174843  [part-2.js]
+fn(ctx) {
+      // The original opcode-235 branch has an empty body.
+      return undefined;
+    }
+
+### op 73  l____llll_____________911746  [part-6.js]
+fn(ctx) {
+      const value = ctx.resolve(ctx.ins.K);
+      ctx.reg[ctx.ins.A] = value;
+      return { jump: 1 };
+    }
+
+### op 74  IlIl_ii831218  [part-2.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B] - ctx.ins.K;
+    }
+
+### op 75  i_oO_______0___0______O516488  [part-7.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B] / ctx.reg[ctx.ins.C];
+    }
+
+### op 76  il1__0oI0747106  [part-7.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.resolve(ctx.ins.K);
+    }
+
+### op 77  lIljiIl_ll_264284  [part-4.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.len(ctx.reg[ctx.ins.B]);
+    }
+
+### op 78  _I______llll____II752056  [part-7.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = undefined;
+    }
+
+### op 79  _lIIIIlIl111lIIlIIl493504  [part-4.js]
+fn(ctx) {
+      ctx.reg[ctx.ins.A] = ctx.reg[ctx.ins.B] / ctx.ins.K;
+    }
+
+### op 80  llllIlIIlIIlII598754  [part-0.js]
+fn(ctx) {
+      return undefined;
+    }
+
+### op 81  I_________jj394351  [part-1.js]
+fn(ctx) {
+      ctx.error('encountered unhandled CAPTURE');
+    }
+
+### op 82  j1i1j1jIllij__i499116  [part-5.js]
+fn(ctx) {
+      return { jump: 1 };
+    }

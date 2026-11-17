@@ -76,6 +76,46 @@ const OP = {
 
 const OP_NAMES = Object.keys(OP);
 
+// The opcodes the runtime deliberately does NOT implement.
+//
+// NOP is a placeholder: the compiler never emits it, so the dispatch chain
+// has no arm for it. Every OTHER opcode must have EXACTLY ONE arm.
+const UNIMPLEMENTED = new Set([OP.NOP]);
+
+// The dispatch chain must implement every implemented opcode EXACTLY ONCE.
+//
+// Why this is checked against the TABLE and not against the chain itself:
+// the emitter's existing cross-check compares the emitted chain with the
+// template, so it can only prove that the permutation was applied
+// consistently. It can never notice that an ARM IS MISSING — the template
+// and the emitted source would both lack it, and the build would ship a VM
+// that dies at runtime with "bad vm opcode" the first time that opcode is
+// executed.
+//
+// Two real defects were found this way:
+//   * the RETURN arm was present TWICE (a copy-paste leftover), so the second
+//     copy was dead code;
+//   * the coverage was never asserted, so a missing arm would have shipped.
+function assertDispatchCoverage(canonical) {
+  const values = OP_NAMES.map((n) => OP[n]);
+  const counts = new Map();
+  for (const v of canonical) counts.set(v, (counts.get(v) || 0) + 1);
+  const dupes = [...counts.entries()].filter(([, c]) => c > 1).map(([v]) => v);
+  if (dupes.length) {
+    throw new Error('vm dispatch: opcode(s) implemented more than once: ' + dupes.join(', '));
+  }
+  const missing = values.filter((v) => !UNIMPLEMENTED.has(v) && !counts.has(v));
+  if (missing.length) {
+    throw new Error('vm dispatch: opcode(s) not implemented: ' + missing.join(', ')
+      + ' (the VM would die with "bad vm opcode")');
+  }
+  const extra = [...counts.keys()].filter((v) => !values.includes(v));
+  if (extra.length) {
+    throw new Error('vm dispatch: unknown opcode(s) in the chain: ' + extra.join(', '));
+  }
+  return true;
+}
+
 // name -> number, for the emitter to cross-check the Lua runtime mirror
 function opMap() {
   const m = {};
@@ -102,4 +142,4 @@ function permute(rng) {
   return map;
 }
 
-module.exports = { OP, OP_NAMES, opMap, permute };
+module.exports = { OP, OP_NAMES, opMap, permute, assertDispatchCoverage, UNIMPLEMENTED };

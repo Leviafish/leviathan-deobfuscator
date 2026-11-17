@@ -7,6 +7,23 @@ const KEYWORDS = new Set(['and', 'break', 'do', 'else', 'elseif', 'end', 'false'
 // `..=` before `..`, `>>=` before `>>`).
 const PUNCT = ['+=', '-=', '*=', '/=', '//=', '%=', '..=', '^=', '<<=', '>>=', '<<', '>>', '//', '==', '~=', '<=', '>=', '::', '...', '..', '+', '-', '*', '/', '%', '^', '#', '=', '<', '>', '(', ')', '{', '}', '[', ']', ';', ':', ',', '.', '&', '|', '~', '?'];
 
+const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
+const MAX_TOKENS = 2 * 1000 * 1000;
+const MAX_RECURSION_DEPTH = 512;
+
+function limitError(code, message, limit) {
+  const err = new Error('[lua-parser] ' + message);
+  err.name = 'StabilityLimitError';
+  err.code = code;
+  err.limit = limit;
+  err.luaParse = true;
+  return err;
+}
+
+function recursionError(limit) {
+  return limitError('ERR_RECURSION_DEPTH', 'maximum nesting depth exceeded (limit ' + limit + ')', limit);
+}
+
 function isDigit(c) {
   return c >= '0' && c <= '9';
 }
@@ -21,10 +38,20 @@ function isAlnum(c) {
 }
 
 function tokenize(src) {
+  src = String(src || '');
+  if (Buffer.byteLength(src, 'utf8') > MAX_SOURCE_BYTES) {
+    throw limitError('ERR_SOURCE_TOO_LARGE', 'source exceeds the ' + (MAX_SOURCE_BYTES / 1024 / 1024) + ' MB parser limit', MAX_SOURCE_BYTES);
+  }
   const tokens = [];
   let i = 0;
   const n = src.length;
   let line = 1;
+  const pushToken = (token) => {
+    if (tokens.length >= MAX_TOKENS) {
+      throw limitError('ERR_TOKEN_LIMIT', 'maximum token count of ' + MAX_TOKENS + ' exceeded', MAX_TOKENS);
+    }
+    tokens.push(token);
+  };
   while (i < n) {
     const c = src[i];
     if (c === '\n') {
@@ -43,9 +70,10 @@ function tokenize(src) {
         if (m) {
           const close = ']' + m[1] + ']';
           const j = src.indexOf(close, i);
-          const seg = j === -1 ? src.slice(i) : src.slice(i, j + close.length);
+          if (j === -1) throw parseError('unterminated long comment', line);
+          const seg = src.slice(i, j + close.length);
           line += (seg.match(/\n/g) || []).length;
-          i = j === -1 ? n : j + close.length;
+          i = j + close.length;
           continue;
         }
       }
@@ -58,9 +86,10 @@ function tokenize(src) {
         const eq = m[1];
         const close = ']' + eq + ']';
         const j = src.indexOf(close, i + m[0].length);
-        const end = j === -1 ? n : j + close.length;
+        if (j === -1) throw parseError('unterminated long string', line);
+        const end = j + close.length;
         const raw = src.slice(i, end);
-        tokens.push({ type: 'string', value: raw.slice(m[0].length, raw.length - close.length), raw, line });
+        pushToken({ type: 'string', value: raw.slice(m[0].length, raw.length - close.length), raw, line });
         line += (raw.match(/\n/g) || []).length;
         i = end;
         continue;
@@ -69,43 +98,45 @@ function tokenize(src) {
     if (c === '"' || c === "'") {
       const q = c;
       let j = i + 1;
-      let raw = q;
-      let value = '';
+      let plainStart = j;
+      const valueParts = [];
       let bad = false;
+      let closed = false;
       while (j < n) {
         const ch = src[j];
         if (ch === '\\') {
+          if (plainStart < j) valueParts.push(src.slice(plainStart, j));
           const r = readEscape(src, j);
           if (r == null) {
             bad = true;
             break;
           }
-          value += r.value;
-          raw += src.slice(j, r.next);
+          valueParts.push(r.value);
           j = r.next;
+          plainStart = j;
           continue;
         }
         if (ch === q) {
-          raw += ch;
+          const contentEnd = j;
+          if (plainStart < contentEnd) valueParts.push(src.slice(plainStart, contentEnd));
           j++;
+          closed = true;
           break;
         }
         if (ch === '\n') {
           bad = true;
           break;
         }
-        value += ch;
-        raw += ch;
         j++;
       }
-      if (bad || j > n) throw parseError('unterminated string', line);
-      tokens.push({ type: 'string', value, raw, line });
+      if (bad || !closed || j > n) throw parseError('unterminated string', line);
+      pushToken({ type: 'string', value: valueParts.join(''), raw: src.slice(i, j), line });
       i = j;
       continue;
     }
     if (isDigit(c) || (c === '.' && isDigit(src[i + 1]))) {
-      const r = readNumber(src, i);
-      tokens.push({ type: 'number', value: r.value, raw: r.raw, line });
+      const r = readNumber(src, i, line);
+      pushToken({ type: 'number', value: r.value, raw: r.raw, line });
       i = r.next;
       continue;
     }
@@ -113,7 +144,7 @@ function tokenize(src) {
       let j = i;
       while (j < n && isAlnum(src[j])) j++;
       const word = src.slice(i, j);
-      tokens.push({ type: KEYWORDS.has(word) ? 'keyword' : 'name', value: word, line });
+      pushToken({ type: KEYWORDS.has(word) ? 'keyword' : 'name', value: word, line });
       i = j;
       continue;
     }
@@ -127,10 +158,10 @@ function tokenize(src) {
     if (!matched) {
       throw parseError('unexpected character ' + JSON.stringify(c), line);
     }
-    tokens.push({ type: 'punct', value: matched, line });
+    pushToken({ type: 'punct', value: matched, line });
     i += matched.length;
   }
-  tokens.push({ type: 'eof', value: '<eof>', line });
+  pushToken({ type: 'eof', value: '<eof>', line });
   return tokens;
 }
 
@@ -154,36 +185,54 @@ function readEscape(src, j) {
     return { value: '', next: k };
   }
   if (c === 'x') {
-    const m = /^\\x([0-9a-fA-F]{2})/.exec(src.slice(j));
-    if (!m) return { value: c, next: j + 2 };
-    return { value: String.fromCharCode(parseInt(m[1], 16)), next: j + 4 };
+    const h1 = src[j + 2];
+    const h2 = src[j + 3];
+    if (!h1 || !h2 || !isHex(h1) || !isHex(h2)) return { value: c, next: j + 2 };
+    return { value: String.fromCharCode(parseInt(h1 + h2, 16)), next: j + 4 };
   }
   if (c === '{') return { value: '{', next: j + 2 };
   if (c === 'u') {
-    const m = /^\\u\{([0-9a-fA-F]{1,6})\}/.exec(src.slice(j));
-    if (!m) return { value: c, next: j + 2 };
-    return { value: String.fromCodePoint(parseInt(m[1], 16)), next: j + m[0].length };
+    if (src[j + 2] !== '{') return { value: c, next: j + 2 };
+    let k = j + 3;
+    let digits = '';
+    while (k < src.length && digits.length < 6 && isHex(src[k])) {
+      digits += src[k];
+      k++;
+    }
+    if (!digits || src[k] !== '}') return { value: c, next: j + 2 };
+    const code = parseInt(digits, 16);
+    if (!Number.isFinite(code) || code > 0x10ffff) throw parseError('unicode escape is outside the valid code-point range', 0);
+    return { value: String.fromCodePoint(code), next: k + 1 };
   }
-  const m = /^\\(\d{1,3})/.exec(src.slice(j));
-  if (m) return { value: String.fromCharCode(parseInt(m[1], 10) & 0xff), next: j + m[0].length };
+  if (isDigit(c)) {
+    let k = j + 2;
+    let digits = c;
+    while (k < src.length && digits.length < 3 && isDigit(src[k])) {
+      digits += src[k];
+      k++;
+    }
+    return { value: String.fromCharCode(parseInt(digits, 10) & 0xff), next: k };
+  }
   return { value: c, next: j + 2 };
 }
 
-function readNumber(src, i) {
+function readNumber(src, i, line) {
   let j = i;
   if (src[j] === '0' && (src[j + 1] === 'x' || src[j + 1] === 'X')) {
     j += 2;
     while (j < src.length && (isHex(src[j]) || src[j] === '_')) j++;
     const raw = src.slice(i, j);
     const v = parseInt(raw.slice(2).replace(/_/g, ''), 16);
-    return { raw, value: Number.isFinite(v) ? v : 0, next: j };
+    if (!Number.isFinite(v)) throw parseError('hexadecimal literal is outside the supported numeric range', line);
+    return { raw, value: v, next: j };
   }
   if (src[j] === '0' && (src[j + 1] === 'b' || src[j + 1] === 'B')) {
     j += 2;
     while (j < src.length && ((src[j] === '0' || src[j] === '1') || src[j] === '_')) j++;
     const raw = src.slice(i, j);
     const v = parseInt(raw.slice(2).replace(/_/g, ''), 2);
-    return { raw, value: Number.isFinite(v) ? v : 0, next: j };
+    if (!Number.isFinite(v)) throw parseError('binary literal is outside the supported numeric range', line);
+    return { raw, value: v, next: j };
   }
   while (j < src.length && (isDigit(src[j]) || src[j] === '_')) j++;
   if (src[j] === '.' && src[j + 1] !== '.') {
@@ -201,11 +250,14 @@ function readNumber(src, i) {
   }
   const raw = src.slice(i, j);
   const v = parseFloat(raw.replace(/_/g, ''));
-  return { raw, value: Number.isFinite(v) ? v : 0, next: j };
+  if (!Number.isFinite(v)) throw parseError('numeric literal is outside the supported numeric range', line);
+  return { raw, value: v, next: j };
 }
 
 function parseError(msg, line) {
   const e = new Error('[lua-parser] ' + msg + ' at line ' + line);
+  e.name = 'LuaParseError';
+  e.code = 'ERR_LUA_PARSE';
   e.luaParse = true;
   e.line = line;
   return e;
@@ -227,8 +279,22 @@ const BINARY_PREC = {
 const RIGHT_ASSOC = new Set(['..', '^']);
 
 function parseChunk(src) {
+  try {
+    return parseChunkInternal(src);
+  } catch (err) {
+    if (err && err.code) throw err;
+    if (err instanceof RangeError) {
+      if (/call stack/i.test(String(err.message || ''))) throw recursionError(MAX_RECURSION_DEPTH);
+      throw limitError('ERR_PARSER_RANGE', 'parser range failure: ' + String(err.message || err).slice(0, 120), MAX_SOURCE_BYTES);
+    }
+    throw err;
+  }
+}
+
+function parseChunkInternal(src) {
   const tokens = tokenize(String(src || ''));
   let pos = 0;
+  let recursionDepth = 0;
   function peek() {
     return tokens[pos];
   }
@@ -271,6 +337,18 @@ function parseChunk(src) {
   }
 
   function parseStatement() {
+    if (++recursionDepth > MAX_RECURSION_DEPTH) {
+      recursionDepth--;
+      throw recursionError(MAX_RECURSION_DEPTH);
+    }
+    try {
+      return parseStatementInner();
+    } finally {
+      recursionDepth--;
+    }
+  }
+
+  function parseStatementInner() {
     const t = peek();
     if (t.type === 'punct' && t.value === ';') {
       next();
@@ -780,6 +858,18 @@ function parseChunk(src) {
   }
 
   function parseExpression(limitPrec = 0) {
+    if (++recursionDepth > MAX_RECURSION_DEPTH) {
+      recursionDepth--;
+      throw recursionError(MAX_RECURSION_DEPTH);
+    }
+    try {
+      return parseExpressionInner(limitPrec);
+    } finally {
+      recursionDepth--;
+    }
+  }
+
+  function parseExpressionInner(limitPrec = 0) {
     let left;
     const t = peek();
     if ((t.type === 'keyword' && t.value === 'not') || (t.type === 'punct' && (t.value === '-' || t.value === '#' || t.value === '~'))) {

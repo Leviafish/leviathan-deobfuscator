@@ -11,14 +11,16 @@ function available() {
 
 async function chat(messages, { model = MODEL, maxTokens = 3000, temperature = 0.2, timeoutMs = 180000, retries = 2 } = {}) {
   if (!KEY) throw new Error('NVIDIA_API_KEY not set in .env');
+  const timeout = Math.max(1000, Math.min(10 * 60 * 1000, Number(timeoutMs) || 180000));
+  const maxAttempts = Math.max(0, Math.min(3, Number.isFinite(Number(retries)) ? Math.floor(Number(retries)) : 2));
   let lastErr = null;
-  for (let attempt = 0; attempt <= retries; attempt++) {
+  for (let attempt = 0; attempt <= maxAttempts; attempt++) {
     try {
-      return await chatOnce(messages, { model, maxTokens, temperature, timeoutMs });
+      return await chatOnce(messages, { model, maxTokens, temperature, timeoutMs: timeout });
     } catch (e) {
       lastErr = e;
       const retriable = /\b429\b|\b5\d\d\b|timeout|abort|ECONN|ETIMEDOUT|fetch failed|network/i.test(String(e && e.message));
-      if (!retriable || attempt === retries) throw e;
+      if (!retriable || attempt === maxAttempts) throw e;
       await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
       console.error('[ai] transient failure (' + String(e.message).slice(0, 80) + ') — retry ' + (attempt + 1) + '/' + retries);
     }
@@ -91,7 +93,8 @@ function splitChunks(code, maxLines) {
 
 async function aiCleanCodeChunked(code, { heavy = false, maxChunks = 6 } = {}) {
   if (code.length <= 24000) return aiCleanCode(code, { heavy });
-  const chunks = splitChunks(code, 400).slice(0, maxChunks);
+  const chunkLimit = Math.max(1, Math.min(12, Number.isFinite(Number(maxChunks)) ? Math.floor(Number(maxChunks)) : 6));
+  const chunks = splitChunks(code, 400).slice(0, chunkLimit);
   const out = [];
   for (let i = 0; i < chunks.length; i++) {
     const cont = i > 0 ? chunks[i - 1].split('\n').slice(-6).join('\n') : '';

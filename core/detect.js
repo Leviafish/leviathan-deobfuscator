@@ -297,6 +297,23 @@ const SIGNATURES = [
     },
   },
   {
+    engine: 'vxeze',
+    label: 'Vxeze Studio (protected stream loader)',
+    weight: 0.97,
+    test(src, st) {
+      const markers = [];
+      if (/--\s*Vxeze stream transport v1\b/i.test(src)) markers.push('Vxeze stream transport v1 header');
+      if (/string\.char\(69,36,59,94,91,33,45,121,38,58,66,77,103,79,114,35,117,112,64,83,119,99,105,46,62,82,70,84,90,57,122,40,86,110,75,53,106,43,49,81,88,116,113,76,100,71,54,37,124,67,44,48,61,96,52,89,73,80,63,123,51,41,65,50,47,102,111,118,85,107,109,42,126,97,101,60,68,55,125,104,108,95,115,74,120\)/.test(src)) {
+        markers.push('base85 alphabet (85 chars)');
+      }
+      if (/local\s+_o__II___0Oll\s*=\s*"[^"]*"/.test(src)) markers.push('base85 payload literal');
+      if (/ij__i_Ij______j/.test(src)) markers.push('base85 decoder symbol');
+      if (markers.length >= 2) return { confidence: 0.97, hits: markers };
+      if (markers.length === 1 && /l_1__1I1/.test(src)) return { confidence: 0.8, hits: markers };
+      return null;
+    },
+  },
+  {
     engine: 'generic',
     label: 'Generic / PSU / gsub / Luarmor loaders',
     weight: 0.7,

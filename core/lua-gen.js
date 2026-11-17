@@ -1,5 +1,30 @@
 'use strict';
 
+const MAX_RECURSION_DEPTH = 1024;
+const MAX_INDENT_DEPTH = 1024;
+
+let generationDepth = 0;
+
+function generationLimitError(code, message, limit) {
+  const err = new Error('[lua-gen] ' + message);
+  err.name = 'StabilityLimitError';
+  err.code = code;
+  err.limit = limit;
+  return err;
+}
+
+function withGenerationDepth(fn) {
+  if (++generationDepth > MAX_RECURSION_DEPTH) {
+    generationDepth--;
+    throw generationLimitError('ERR_RECURSION_DEPTH', 'maximum nesting depth exceeded (limit ' + MAX_RECURSION_DEPTH + ')', MAX_RECURSION_DEPTH);
+  }
+  try {
+    return fn();
+  } finally {
+    generationDepth--;
+  }
+}
+
 const PREC = {
   or: 1,
   and: 2,
@@ -48,6 +73,22 @@ function joinStmts(arr) {
 }
 
 function generate(node, indentLevel = 0, indentUnit = '    ') {
+  try {
+    return withGenerationDepth(() => generateInternal(node, indentLevel, indentUnit));
+  } catch (err) {
+    if (err && err.code) throw err;
+    if (err instanceof RangeError) {
+      throw generationLimitError('ERR_GENERATOR_RANGE', 'source generation range failure: ' + String(err.message || err).slice(0, 120), MAX_RECURSION_DEPTH);
+    }
+    throw err;
+  }
+}
+
+function generateInternal(node, indentLevel = 0, indentUnit = '    ') {
+  if (!node || typeof node !== 'object') throw generationLimitError('ERR_INVALID_AST', 'cannot generate a missing AST node', 1);
+  if (!Number.isInteger(indentLevel) || indentLevel < 0 || indentLevel > MAX_INDENT_DEPTH) {
+    throw generationLimitError('ERR_INDENT_DEPTH', 'indent depth exceeds the limit of ' + MAX_INDENT_DEPTH, MAX_INDENT_DEPTH);
+  }
   const pad = indentUnit.repeat(indentLevel);
   switch (node.type) {
     case 'Chunk':
@@ -132,6 +173,19 @@ function genBody(body, level, unit) {
 }
 
 function generateExpr(node, parentPrec, ind) {
+  try {
+    return withGenerationDepth(() => generateExprInternal(node, parentPrec, ind));
+  } catch (err) {
+    if (err && err.code) throw err;
+    if (err instanceof RangeError) {
+      throw generationLimitError('ERR_GENERATOR_RANGE', 'expression generation range failure: ' + String(err.message || err).slice(0, 120), MAX_RECURSION_DEPTH);
+    }
+    throw err;
+  }
+}
+
+function generateExprInternal(node, parentPrec, ind) {
+  if (!node || typeof node !== 'object') throw generationLimitError('ERR_INVALID_AST', 'cannot generate a missing expression node', 1);
   const level = ind || 0;
   switch (node.type) {
     case 'Identifier':

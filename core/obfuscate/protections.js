@@ -11,17 +11,23 @@
 //     block (obfuscated cipher logic), not in the user code.
 
 const { genObfuscatedIdentifier } = require('./transforms');
+const names = require('./names');
 
+// The protection context's names.
+//
+// The secret anchor and the pool salt are injected as FILE-SCOPE locals, so
+// they shadow every global of the same name for the WHOLE script. They used
+// to come from a private `seen` set that knew nothing about the script — a
+// finite pool of random names with no memory of what the build or the source
+// already used.
+//
+// Now every name in the build comes from ONE factory (see names.js): the
+// space is unbounded, no two names are ever equal, and the factory is told
+// which names the script already owns so a generated name can never shadow
+// one of them.
 function createContext(rng) {
-  const seen = new Set();
-  const fresh = () => {
-    for (let i = 0; i < 50; i++) {
-      const n = genObfuscatedIdentifier(rng);
-      if (!seen.has(n)) { seen.add(n); return n; }
-    }
-    const n = genObfuscatedIdentifier(rng) + 'Z';
-    seen.add(n); return n;
-  };
+  const factory = names.factoryFor(rng);
+  const fresh = () => factory.next('mixed');
   return {
     secretName: fresh(),
     secretValue: rng.randint(100000, 999999999),

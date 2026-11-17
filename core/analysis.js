@@ -1,32 +1,67 @@
 'use strict';
 
-function walk(node, visitor, parents) {
+const MAX_RECURSION_DEPTH = 1024;
+const MAX_FOLDED_STRING_LENGTH = 16 * 1024 * 1024;
+
+function analysisLimitError(code, message, limit) {
+  const err = new Error('[analysis] ' + message);
+  err.name = 'StabilityLimitError';
+  err.code = code;
+  err.limit = limit;
+  return err;
+}
+
+function recursionError(limit) {
+  return analysisLimitError('ERR_RECURSION_DEPTH', 'maximum nesting depth exceeded (limit ' + limit + ')', limit);
+}
+
+function walk(node, visitor, parents, depth, ancestors) {
+  const currentDepth = depth || 0;
+  if (currentDepth > MAX_RECURSION_DEPTH) throw recursionError(MAX_RECURSION_DEPTH);
+  ancestors = ancestors || new Set();
+
   if (Array.isArray(node)) {
-    for (const item of node) walk(item, visitor, parents);
+    if (ancestors.has(node)) throw analysisLimitError('ERR_AST_CYCLE', 'cyclic AST array detected', MAX_RECURSION_DEPTH);
+    ancestors.add(node);
+    try {
+      for (const item of node) walk(item, visitor, parents, currentDepth + 1, ancestors);
+    } finally {
+      ancestors.delete(node);
+    }
     return;
   }
   if (!node || typeof node !== 'object') return;
+  if (ancestors.has(node)) throw analysisLimitError('ERR_AST_CYCLE', 'cyclic AST node detected', MAX_RECURSION_DEPTH);
+  ancestors.add(node);
   parents = parents || [];
-  if (typeof node.type === 'string') {
-    const stop = visitor(node, parents);
-    if (stop === false) return;
-    parents.push(node);
-  }
-  for (const key of Object.keys(node)) {
-    if (key === 'type' || key.charCodeAt(0) === 95) continue;
-    const v = node[key];
-    if (Array.isArray(v)) {
-      for (const item of v) walk(item, visitor, parents);
-    } else if (v && typeof v === 'object') {
-      walk(v, visitor, parents);
+  let pushed = false;
+  try {
+    if (typeof node.type === 'string') {
+      const stop = visitor(node, parents);
+      if (stop === false) return;
+      parents.push(node);
+      pushed = true;
     }
+    for (const key of Object.keys(node)) {
+      if (key === 'type' || key.charCodeAt(0) === 95) continue;
+      const v = node[key];
+      if (Array.isArray(v)) {
+        walk(v, visitor, parents, currentDepth + 1, ancestors);
+      } else if (v && typeof v === 'object') {
+        walk(v, visitor, parents, currentDepth + 1, ancestors);
+      }
+    }
+  } finally {
+    if (pushed) parents.pop();
+    ancestors.delete(node);
   }
-  if (typeof node.type === 'string') parents.pop();
 }
 
 function buildScopes(chunk) {
   const scopes = [];
   const scopeStack = [];
+  const pendingMetadata = [];
+  let scopeDepth = 0;
   function newScope(type, fnNode) {
     const s = { type, names: new Map(), parent: scopeStack[scopeStack.length - 1] || null, node: fnNode || null, refs: [] };
     scopes.push(s);
@@ -54,6 +89,18 @@ function buildScopes(chunk) {
     return null;
   }
   function visitFunction(node) {
+    if (++scopeDepth > MAX_RECURSION_DEPTH) {
+      scopeDepth--;
+      throw recursionError(MAX_RECURSION_DEPTH);
+    }
+    try {
+      return visitFunctionInner(node);
+    } finally {
+      scopeDepth--;
+    }
+  }
+
+  function visitFunctionInner(node) {
     const scope = newScope('function', node);
     for (let i = 0; i < node.params.length; i++) declare(scope, node.params[i], node, { node, kind: 'param', index: i });
     if (node.body) {
@@ -76,6 +123,18 @@ function buildScopes(chunk) {
     }
   }
   function visitStatement(st) {
+    if (++scopeDepth > MAX_RECURSION_DEPTH) {
+      scopeDepth--;
+      throw recursionError(MAX_RECURSION_DEPTH);
+    }
+    try {
+      return visitStatementInner(st);
+    } finally {
+      scopeDepth--;
+    }
+  }
+
+  function visitStatementInner(st) {
     switch (st.type) {
       case 'LocalStatement':
         for (const e of st.init) visitExpr(e, scopeStack[scopeStack.length - 1]);
@@ -149,14 +208,25 @@ function buildScopes(chunk) {
     for (const st of body) visitStatement(st);
   }
   function visitExpr(node, scope) {
+    if (++scopeDepth > MAX_RECURSION_DEPTH) {
+      scopeDepth--;
+      throw recursionError(MAX_RECURSION_DEPTH);
+    }
+    try {
+      return visitExprInner(node, scope);
+    } finally {
+      scopeDepth--;
+    }
+  }
+
+  function visitExprInner(node, scope) {
     if (!node || typeof node.type !== 'string') return;
     switch (node.type) {
       case 'Identifier': {
         const r = resolve(scope, node.name);
         if (r) {
           r.entry.reads++;
-          node.__decl = r.entry;
-          node.__scope = r.scope;
+          pendingMetadata.push({ node, decl: r.entry, scope: r.scope });
         }
         break;
       }
@@ -216,6 +286,22 @@ function buildScopes(chunk) {
     walkBody(chunk.body);
   }
   scopeStack.pop();
+  const applied = [];
+  try {
+    for (const item of pendingMetadata) {
+      item.node.__decl = item.decl;
+      item.node.__scope = item.scope;
+      applied.push(item.node);
+    }
+  } catch (err) {
+    for (const node of applied) {
+      try {
+        delete node.__decl;
+        delete node.__scope;
+      } catch {}
+    }
+    throw err;
+  }
   return { scopes, root };
 }
 
@@ -245,17 +331,26 @@ function compareLiterals(a, op, b) {
 }
 
 function foldConstants(root) {
-  let folded = 0;
+  const pending = [];
   const replace = (node, replacement) => {
-    for (const k of Object.keys(node)) delete node[k];
-    Object.assign(node, replacement);
-    folded++;
+    pending.push({ node, replacement });
   };
   walk(root, (node) => {
     if (node.type === 'BinaryExpression') {
       const { operator, left, right } = node;
       if (operator === '..' && left.type === 'StringLiteral' && right.type === 'StringLiteral') {
-        const value = left.value + right.value;
+        if (left.value.length + right.value.length > MAX_FOLDED_STRING_LENGTH) {
+          throw analysisLimitError('ERR_FOLDED_STRING_TOO_LARGE', 'constant-folded string exceeds the ' + (MAX_FOLDED_STRING_LENGTH / 1024 / 1024) + ' MB limit', MAX_FOLDED_STRING_LENGTH);
+        }
+        let value;
+        try {
+          value = left.value + right.value;
+        } catch (err) {
+          if (err instanceof RangeError) {
+            throw analysisLimitError('ERR_FOLDED_STRING_TOO_LARGE', 'constant-folded string exceeds the engine string limit', MAX_FOLDED_STRING_LENGTH);
+          }
+          throw err;
+        }
         replace(node, { type: 'StringLiteral', value, raw: '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n') + '"' });
         return;
       }
@@ -297,7 +392,11 @@ function foldConstants(root) {
       return;
     }
   });
-  return folded;
+  for (const item of pending) {
+    for (const k of Object.keys(item.node)) delete item.node[k];
+    Object.assign(item.node, item.replacement);
+  }
+  return pending.length;
 }
 
 function constantPropagation(chunk, scopes) {
@@ -320,47 +419,57 @@ function constantPropagation(chunk, scopes) {
 }
 
 function removeDeadCode(chunk) {
+  const blockEdits = [];
+  const nodeEdits = [];
   let removed = 0;
-  function cleanBlock(block) {
+  function planCleanBlock(block) {
     if (!block || !Array.isArray(block.body)) return;
     let seenTerminator = false;
     const kept = [];
+    let blockRemoved = 0;
     for (const st of block.body) {
       if (seenTerminator && !['LabelStatement', 'FunctionDeclaration', 'LocalFunctionDeclaration'].includes(st.type)) {
-        removed++;
+        blockRemoved++;
         continue;
       }
       kept.push(st);
       if (st.type === 'ReturnStatement' || st.type === 'BreakStatement' || st.type === 'GotoStatement') seenTerminator = true;
     }
-    block.body = kept;
+    if (blockRemoved) {
+      removed += blockRemoved;
+      blockEdits.push({ block, body: kept });
+    }
   }
   walk(chunk, (node) => {
     if (node.type === 'IfStatement' && node.clauses.length === 1 && node.clauses[0].condition.type === 'BooleanLiteral') {
       if (node.clauses[0].condition.value === true) {
-        const merged = { type: 'DoStatement', body: node.clauses[0].body };
-        Object.keys(node).forEach((k) => delete node[k]);
-        Object.assign(node, merged);
+        nodeEdits.push({ node, replacement: { type: 'DoStatement', body: node.clauses[0].body } });
       }
     }
-    cleanBlock(node.body);
-    if (node.elseBody) cleanBlock(node.elseBody);
-    if (node.clauses) for (const cl of node.clauses) cleanBlock(cl.body);
+    planCleanBlock(node.body);
+    if (node.elseBody) planCleanBlock(node.elseBody);
+    if (node.clauses) for (const cl of node.clauses) planCleanBlock(cl.body);
   });
+  for (const edit of nodeEdits) {
+    for (const k of Object.keys(edit.node)) delete edit.node[k];
+    Object.assign(edit.node, edit.replacement);
+  }
+  for (const edit of blockEdits) edit.block.body = edit.body;
   return removed;
 }
 
 function simplifyExpressions(chunk) {
-  let simplified = 0;
+  const pending = [];
   walk(chunk, (node) => {
     if (node.type === 'ParenExpression' && ['NumericLiteral', 'StringLiteral', 'Identifier', 'MemberExpression'].includes(node.expression.type)) {
-      const inner = node.expression;
-      Object.keys(node).forEach((k) => delete node[k]);
-      Object.assign(node, inner);
-      simplified++;
+      pending.push({ node, replacement: node.expression });
     }
   });
-  return simplified;
+  for (const item of pending) {
+    for (const k of Object.keys(item.node)) delete item.node[k];
+    Object.assign(item.node, item.replacement);
+  }
+  return pending.length;
 }
 
 function cfgStats(chunk) {

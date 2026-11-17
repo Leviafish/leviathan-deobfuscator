@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const DATA = path.join(__dirname, '..', 'data', 'locks.json');
 
@@ -15,6 +16,14 @@ const DEFAULT_LOCKS = {
 
 let locks = {};
 let saveTimer = null;
+const leases = new Map();
+const MAX_LEASE_TTL_MS = 60 * 60 * 1000;
+
+function pruneLeases(now = Date.now()) {
+  for (const [id, lease] of leases) {
+    if (!lease || lease.expiresAt <= now) leases.delete(id);
+  }
+}
 
 function load() {
   try {
@@ -42,11 +51,56 @@ function save() {
 }
 
 function isLocked(id) {
-  return !!locks[id];
+  pruneLeases();
+  return !!locks[id] || leases.has(id);
 }
 
 function getLock(id) {
-  return locks[id] || null;
+  pruneLeases();
+  if (locks[id]) return locks[id];
+  const lease = leases.get(id);
+  if (!lease) return null;
+  return {
+    reason: 'busy: ' + (lease.owner || 'another job') + ' is running this engine',
+    by: lease.owner || 'unknown',
+    at: lease.acquiredAt,
+    transient: true,
+    expiresAt: lease.expiresAt,
+  };
+}
+
+function acquireLease(id, owner, ttlMs) {
+  const key = String(id || '');
+  if (!key) return null;
+  pruneLeases();
+  if (locks[key] || leases.has(key)) return null;
+  const n = Number(ttlMs);
+  const ttl = Number.isFinite(n) && n > 0 ? Math.min(MAX_LEASE_TTL_MS, Math.max(1000, Math.floor(n))) : MAX_LEASE_TTL_MS;
+  const token = crypto.randomBytes(12).toString('hex');
+  const lease = {
+    id: key,
+    token,
+    owner: String(owner || 'unknown').slice(0, 120),
+    acquiredAt: Date.now(),
+    expiresAt: Date.now() + ttl,
+  };
+  leases.set(key, lease);
+  return {
+    id: key,
+    token,
+    expiresAt: lease.expiresAt,
+    release() {
+      releaseLease(key, token);
+    },
+  };
+}
+
+function releaseLease(id, token) {
+  const key = String(id || '');
+  const lease = leases.get(key);
+  if (!lease || (token && lease.token !== token)) return false;
+  leases.delete(key);
+  return true;
 }
 
 function lockEngine(id, reason, by) {
@@ -68,4 +122,4 @@ function listLocked() {
 
 load();
 
-module.exports = { isLocked, getLock, lockEngine, unlockEngine, listLocked, saveNow: save };
+module.exports = { isLocked, getLock, lockEngine, unlockEngine, listLocked, acquireLease, releaseLease, saveNow: save };

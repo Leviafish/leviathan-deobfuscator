@@ -1,11 +1,22 @@
 'use strict';
 
 const KW_START = { function: 8, local: 5, while: 5, return: 6, repeat: 6, elseif: 6, else: 4, if: 2, for: 3, end: 3, until: 5 };
+const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
+
+function beautifyLimitError(message, limit) {
+  const err = new Error('[beautify] ' + message);
+  err.name = 'StabilityLimitError';
+  err.code = 'ERR_SOURCE_TOO_LARGE';
+  err.limit = limit;
+  return err;
+}
 
 function beautify(src) {
   const input = String(src || '');
-  const capped = input.length > 3000000 ? input.slice(0, 3000000) : input;
-  const lines = chunk(capped).split('\n');
+  if (Buffer.byteLength(input, 'utf8') > MAX_SOURCE_BYTES) {
+    throw beautifyLimitError('source exceeds the ' + (MAX_SOURCE_BYTES / 1024 / 1024) + ' MB beautifier limit', MAX_SOURCE_BYTES);
+  }
+  const lines = chunk(input).split('\n');
   let indent = 0;
   const out = [];
   for (let i = 0; i < lines.length; i++) {
