@@ -335,6 +335,45 @@ vendored Luau has no `debug.getinfo`).
 | 6 | **The harness has no retry and mislabels runner flakes** | Low | it also does not exercise the anti-hook layer (no `debug.getinfo` locally). |
 | 7 | **`stats.warnings` still carries free text** | **Partially resolved — Low** | the classified `stats.events` are the structured channel, and the source diagnostic (`stats.sourceDiagnostic`, carried in `stats.warnings`) now names exactly what failed to parse (`split-identifier`, line number, intended identifier). Remaining: nothing blocks the prose channel; a structured alternative could be added later. |
 | 8 | The tree is **not under version control** | Process | every change is on disk only; a repo would make the remediation reviewable. |
+| 9 | **The name space was finite** | **Resolved — implemented** | every generated name came out of a finite pool (a redrawn random draw, plus a fixed 50-pair dictionary): **133 repeats in 200 000 draws** measured, and a drawn name was never checked against the keyword list, the script's own names or the runtime's identifiers. There is now **one factory per build** (`core/obfuscate/names.js`): unbounded (a base-62 counter), unique by construction, keyword-proof by construction, and forbidden-set aware. Covered by the new `--namegate`. |
+| 10 | **The encrypted image was rewritten by the runtime's own rename** | **Resolved — implemented** | the runtime's identifier randomisation is a global `/\bNAME\b/` replace and it ran **after** the image was injected — the base64 alphabet contains `/` and `+`, which are word boundaries, so an identifier could occur inside the image (`…VfbUf/op/QmoV…` → `…VfbUf/_KbdrDGLzc/QmoV…`). The image was silently corrupted: the build compiled, the syntax check passed, and the program died at runtime inside the interpreter. The payload is now injected **after** the rename, a build-time self-check compares the shipped payload with the intended one and **fails the build** on a mismatch, and `--namegate` covers it (verified to fail when the bug is reintroduced: 5/400 builds corrupted). |
+
+| 11 | **The opcode dispatch chain was never checked for coverage** | **Resolved — implemented** | the emitter's cross-check compared the chain against **itself**, so it could never detect a **missing arm** — the failure mode is a VM that dies with `bad vm opcode` the first time that opcode runs. The audit found the **RETURN arm implemented twice** (a verbatim copy-paste leftover; the second copy was dead code). The coverage is now checked against the **opcode table**: every implemented opcode has exactly one arm, no duplicates, no unknown opcodes (`NOP` is declared unimplemented). A missing arm is now a build error. |
+
+---
+
+## H2. The bug class behind "it still breaks"
+
+The symptom was: *the output parses, the syntax check passes, and the program
+still dies at runtime.* Two independent causes were found, both invisible to a
+static check and both now pinned by a gate.
+
+**1. The payload was rewritten after the fact.** The runtime's identifier
+randomisation is a global word-boundary replace over the whole runtime
+source. The encrypted image was injected into that source **before** the
+replace ran. The base64 alphabet contains `/` and `+` — word boundaries — so a
+runtime identifier could occur *inside* the encrypted image. When it did, the
+image was corrupted, and the build shipped a corpse that died inside the
+interpreter with `attempt to perform arithmetic on number and nil`.
+
+The hit rate scales with the image size, so a small script mostly escaped it
+and a large one did not — which is why the failure looked random and
+seed-dependent. The fix is structural (the payload is injected after the
+rename) and the build now also refuses to ship a payload that does not match
+what it intended to ship.
+
+**2. The name space was finite.** Every generated name came from a pool: a
+random draw from a fixed alphabet, redrawn each time with no memory of what
+the build had already handed out (measured: **133 repeats in 200 000 draws**),
+plus a fixed list of 50 word pairs. A repeat is a re-bound local — the second
+declaration shadows the first and the script changes behaviour without
+raising an error. A drawn name was never checked against the Lua/Luau keyword
+list, against the identifiers the script already owns, or against the VM
+runtime's own identifiers, so it could shadow a global — and a file-scope
+local such as the secret anchor shadows it for the **whole script**.
+
+Both are now properties rather than probabilities, and both are asserted by
+`--namegate`, which was verified to fail when either bug is reintroduced.
 
 ---
 
@@ -365,6 +404,30 @@ What is now solid:
   one ever returns. **Locals are now renamed everywhere** — a `local` inside a
   function that is itself a table field is renamed like any other; the
   transform-rename gate fails if a distinctive local survives.
+- **The name space is unbounded and safe by construction.** One factory per
+  build (`core/obfuscate/names.js`): a base-62 counter makes the space
+  infinite, every name unique by construction, `_` + letter makes it
+  keyword-proof by construction, and a forbidden set (the script's own
+  identifiers, the runtime's identifiers) makes shadowing impossible. The
+  transform rename, the protection anchor, the string pool and the VM emitter
+  all draw from the same factory, so they cannot collide with each other.
+  Measured on the old generator: **133 repeats in 200 000 draws**.
+- **The encrypted payload can no longer be rewritten.** The runtime's
+  identifier rename is a global `/\bNAME\b/` replace, and it used to run
+  **after** the image was injected — the base64 alphabet contains `/` and `+`,
+  which are word boundaries, so an identifier could occur *inside* the image
+  (`…VfbUf/op/QmoV…` → `…VfbUf/_KbdrDGLzc/QmoV…`). The image was silently
+  corrupted: the build compiled, the syntax check passed, and the program died
+  inside the interpreter. The payload is now injected **after** the rename
+  (control-character slots protect the data placeholders), and a build-time
+  self-check compares the shipped image, alphabet and magic with the intended
+  ones and **fails the build** on a mismatch.
+- **The opcode dispatch chain is now checked for coverage.** The old
+  cross-check compared the chain against **itself**, so it could never detect
+  a missing arm — the failure mode is a VM that dies with `bad vm opcode` the
+  first time that opcode runs. The audit found the RETURN arm implemented
+  **twice** (a dead copy-paste leftover). Every implemented opcode now has
+  exactly one arm, checked against the opcode table on every build.
 - **The parser accepts the `f"string"` call form.** `error"boom"`,
   `assert"x"` and the like parse exactly as real Luau does (verified 20/20
   against the vendored Luau compiler). Real-world scripts such as

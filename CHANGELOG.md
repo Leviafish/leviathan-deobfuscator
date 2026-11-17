@@ -185,6 +185,85 @@ annotations, type casts, `//=`, type aliases, `export`, generics.
 A malformed source is now **refused loudly** instead of being "repaired" into
 something that computes a different answer.
 
+### Fixed — the opcode dispatch chain was never checked for coverage
+
+- the emitter's cross-check compared the runtime's dispatch chain **against
+  itself** (the template, after the permutation), so it could only prove that
+  the permutation was applied consistently — it could never notice that an
+  **arm was missing**. A missing arm means the VM dies at runtime with
+  `bad vm opcode` the first time that opcode is executed: a build that
+  compiles, passes the syntax check, and then dies
+- the audit found the **RETURN arm implemented twice** — a verbatim
+  copy-paste leftover. The second copy was dead code (the first `op == 46`
+  wins in an `if`/`elseif` chain)
+- the coverage is now checked against the **opcode table**: every implemented
+  opcode must have **exactly one** arm, no opcode may appear twice, and no
+  arm may reference an unknown opcode. `NOP` is declared as deliberately
+  unimplemented (the compiler never emits it)
+- the check runs on every build, so a missing arm is now a **build error**,
+  not a runtime death
+
+### Fixed — the encrypted image was being rewritten by the runtime's own rename
+
+**This was the "it compiles, the syntax is fine, and it still breaks" bug.**
+
+- the runtime's identifier randomisation is a global `/\bNAME\b/` replace over
+  the whole runtime source — and it ran **after** the encrypted image had been
+  injected into that source
+- the base64 alphabet contains `/` and `+`, which are **word boundaries** — so a
+  runtime identifier can occur *inside* the image at a word boundary. Measured
+  on a real build: the intended chunk was
+  `…VfbUf/op/QmoV8Sbv…` and the shipped chunk was
+  `…VfbUf/_KbdrDGLzc/QmoV8Sbv…`
+- the image was therefore **silently corrupted**. The build compiles, the syntax
+  check passes, and the program dies at runtime inside the interpreter
+  (`attempt to perform arithmetic on number and nil` / `bad vm image`) —
+  a broken build that no static check could see
+- **the rate grows with the image size**: ~1 build in 2 000 for a small program,
+  and far more for a large script (the base64 is what carries the chance)
+- the fix is structural: **the payload is injected AFTER the rename**, so no
+  rewrite can reach it. The rule is now *code placeholders inject before the
+  rename, data placeholders inject after it*
+- a **build-time self-check** was added as well: the emitted image, the base64
+  alphabet and the image magic are compared with what was intended, and a
+  mismatch **fails the build** instead of shipping a corpse
+- the new **`--namegate`** covers it: 400 seeds with multi-chunk images, the
+  payload compared byte for byte. The gate was verified to **fail** when the
+  bug is reintroduced (5/400 builds corrupted)
+- the gate also runs a **multi-seed runtime sweep** — 120 builds across 40
+  seeds on three programs, each checked for the syntax check, the exit code
+  and byte-identical stdout — so "no seed can emit a broken build" is
+  asserted, not assumed
+
+### Fixed — the name space was finite
+
+- every generated name came out of a **finite pool**: a random draw from a
+  fixed alphabet, redrawn every time with no memory of what the build had
+  already handed out, plus a fixed list of 50 word pairs for the 'branded'
+  style. Measured on the old generator: **133 repeats in 200 000 draws**
+- a repeated name is a **re-bound local** — the second declaration shadows the
+  first and the script changes behaviour without ever raising an error
+- a drawn name was **never checked** against the Lua/Luau keyword list, against
+  the names the script already owns, or against the VM runtime's identifiers —
+  so it could land on a keyword, or shadow a global (a file-scope local such
+  as the secret anchor shadows it for the **whole script**), or collide with
+  the interpreter's machinery
+- the generator is now **one factory per build** (`core/obfuscate/names.js`):
+  - **unbounded** — every name carries a monotonically increasing counter
+    encoded in base 62; the space is infinite, a build never runs out
+  - **unique** — the counter makes two names unequal *by construction*, not by
+    a retry loop that can give up
+  - **safe by construction** — a name always starts with `_` + a letter, so it
+    can never be a Lua or Luau keyword
+  - **aware** — the factory holds a forbidden set (every identifier the script
+    owns, the runtime's own identifiers) and steps past any candidate in it
+  - the transform rename, the protection anchor, the string pool and the VM
+    emitter all draw from the **same** factory, so they cannot collide with
+    each other either
+- the **`--namegate`** asserts the properties: 200 000 draws with no repeat, no
+  keyword, no forbidden hit, no malformed identifier; two components of one
+  build never collide; and the payload survives the emit
+
 ### Fixed — output fingerprints
 
 - the runtime template's comments were **shipping in the output** (48 lines) —

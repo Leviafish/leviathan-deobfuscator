@@ -15,6 +15,7 @@ function printUsage() {
   console.log('       node cli-obfuscate.js --acceptance   (our own deobf must NOT rebuild a working script)');
   console.log('       node cli-obfuscate.js --regression   (differential suite: original vs obfuscated, stdout + exit code)');
   console.log('       node cli-obfuscate.js --leakgate     (the script\'s global vocabulary must not appear in the output)');
+  console.log('       node cli-obfuscate.js --namegate     (the name space must be unbounded and the payload must survive the emit)');
   console.log('       node cli-obfuscate.js --hooks        (AST hook registry unit tests)');
   console.log('       node cli-obfuscate.js --vmbench      (bytecode-VM execution cost, median of 3)');
   console.log('extra: --anti-hook 0|1 --anti-tamper 0|1 --anti-debug 0|1 --ast 0|1 --ast-hook 0|1 --protection 0|1|2 --bytecode 0|1');
@@ -22,7 +23,7 @@ function printUsage() {
   console.log('tiers:   fast/balanced = transform · strong/extreme = program VM (loadstring) · maximum = bytecode VM (no source text at runtime)');
   console.log('example: node cli-obfuscate.js script.lua --preset strong -o script.obfuscated.lua');
 }
-const flags = { preset: 'strong', seed: null, out: null, selftest: false, verify: null, harness: false, bench: false, redteam: false, acceptance: false, regression: false, leakgate: false, hooks: false, vmbench: false, presets: null, seeds: null, antiHook: undefined, antiTamper: undefined, antiDebug: undefined, ast: undefined, astHook: undefined, protection: undefined, bytecode: undefined };
+const flags = { preset: 'strong', seed: null, out: null, selftest: false, verify: null, harness: false, bench: false, redteam: false, acceptance: false, regression: false, leakgate: false, namegate: false, hooks: false, vmbench: false, presets: null, seeds: null, antiHook: undefined, antiTamper: undefined, antiDebug: undefined, ast: undefined, astHook: undefined, protection: undefined, bytecode: undefined };
 const positional = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -37,6 +38,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--acceptance') flags.acceptance = true;
   else if (a === '--regression') flags.regression = true;
   else if (a === '--leakgate') flags.leakgate = true;
+  else if (a === '--namegate') flags.namegate = true;
   else if (a === '--hooks') flags.hooks = true;
   else if (a === '--vmbench') flags.vmbench = true;
   else if (a === '--presets') flags.presets = String(args[++i]).split(',').map((s) => s.trim()).filter(Boolean);
@@ -85,6 +87,13 @@ async function main() {
     const rep = await core.runRegression({ preset: flags.preset || 'maximum', seeds: flags.seeds || [42] });
     console.log('[regression] ' + rep.passed + '/' + rep.total + (rep.ok ? ' PASS' : ' FAIL'));
     for (const c of rep.cases.filter((x) => !x.ok)) console.log('FAIL', c.name, c.seed, '|', c.error);
+    process.exit(rep.ok ? 0 : 1);
+  }
+  if (flags.namegate) {
+    console.log('[namegate] the name space must be unbounded, unique and safe; the payload must survive the emit…');
+    const rep = await core.runNameGate({});
+    for (const c of rep.results) console.log((c.ok ? 'PASS ' : 'FAIL ') + c.name + (c.detail ? ' — ' + c.detail : ''));
+    console.log('[namegate] ' + rep.passed + '/' + rep.total + (rep.ok ? ' PASS' : ' FAIL'));
     process.exit(rep.ok ? 0 : 1);
   }
   if (flags.leakgate) {
