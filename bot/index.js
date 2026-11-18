@@ -947,7 +947,7 @@ async function handlePanelModal(interaction) {
     const preset = 'maximum'; // one path only — always the strongest tier
     const t0 = Date.now();
     let r;
-    try { r = await core.obfuscateVerified(input.source, { preset }); } catch (e) { await interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); return; }
+    try { r = await core.obfuscateVerified(input.source, { preset, vmForceFallbackEnv: true }); } catch (e) { await interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); return; }
     if (!r.ok) { await interaction.editReply('⚠️ obfuscation failed: `' + String(r.error).slice(0, 180) + '`'); return; }
     let syntaxNote = '';
     try {
@@ -1009,7 +1009,7 @@ async function doObfuscate(interaction, opts) {
   if (input.error) return interaction.editReply('⚠️ ' + input.error);
   const t0 = Date.now();
   let r;
-  try { r = await core.obfuscateVerified(input.source, { preset, seed: seed === null || seed === undefined ? undefined : seed }); }
+  try { r = await core.obfuscateVerified(input.source, { preset, seed: seed === null || seed === undefined ? undefined : seed, vmForceFallbackEnv: true }); }
   catch (e) { return interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); }
   if (!r.ok) return interaction.editReply('⚠️ obfuscation failed: `' + String(r.error).slice(0, 180) + '`');
   // syntax check — BLOCKING. A build that does not parse is never shipped.
