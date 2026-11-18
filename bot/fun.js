@@ -576,13 +576,13 @@ function defineCommands() {
     },
     {
       name: 'giveaway',
-    description: 'Create a giveaway',
-    options: [
-      { name: 'duration', type: 3, description: 'Duration (e.g. 1h, 30m, 1d)', required: true },
-      { name: 'winners', type: 4, description: 'Number of winners', required: false },
-      { name: 'prize', type: 3, description: 'Prize description', required: true },
-      { name: 'channel', type: 7, description: 'Channel to host giveaway', required: false },
-    ],
+      description: 'Create a giveaway',
+      options: [
+        { name: 'duration', type: 3, description: 'Duration (e.g. 1h, 30m, 1d)', required: true },
+        { name: 'prize', type: 3, description: 'Prize description', required: true },
+        { name: 'winners', type: 4, description: 'Number of winners', required: false },
+        { name: 'channel', type: 7, description: 'Channel to host giveaway', required: false },
+      ],
     dm_permission: false,
     run: async (i) => {
       const durationMs = parseDurationSafe(i.options.getString('duration'));
