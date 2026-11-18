@@ -123,15 +123,20 @@ function buildEnhancedGuard(rng, opts, secretName, secretValue, expected, guardL
     if (opts.strictHooks && !isFallback) {
       const heldNames = [
         'C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'C_BXOR', 'C_BAND',
-        'C_TONUM', 'C_TOSTR', 'C_PCALL', 'C_ERROR', 'C_GETMT', 'C_SETMT',
-        'C_DEBUG.getinfo', 'C_DEBUG.gethook', 'C_DEBUG.getupvalue'
+        'C_TONUM', 'C_TOSTR', 'C_PCALL', 'C_ERROR', 'C_GETMT', 'C_SETMT'
       ];
+      const debugHeldNames = ['C_DEBUG.getinfo', 'C_DEBUG.gethook', 'C_DEBUG.getupvalue'];
       const li = 'li' + rng.randint(1000, 9999);
       let n = 0;
       parts.push('if C_DEBUG and C_TYPE(C_DEBUG)=="table" and C_TYPE(C_DEBUG.getinfo)=="function" then');
       for (const held of heldNames) {
         n += 1;
         parts.push(`local ${li}${n}=C_DEBUG.getinfo(${held},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return nil end`);
+      }
+      // C_DEBUG.getinfo/gethook/getupvalue may not exist in plain Luau; check each is a function first
+      for (const held of debugHeldNames) {
+        n += 1;
+        parts.push(`local _h${n}=${held} if C_TYPE(_h${n})=="function" then local ${li}${n}=C_DEBUG.getinfo(_h${n},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return nil end end`);
       }
       parts.push('end');
     }
@@ -208,11 +213,15 @@ function buildEnhancedGuard(rng, opts, secretName, secretValue, expected, guardL
       'math.floor', 'math.max', 'math.min', 'loadstring', 'pcall', 'xpcall',
       'error', 'getmetatable', 'setmetatable', 'rawget', 'rawset', 'rawequal',
       'rawlen', 'next', 'pairs', 'ipairs', 'select', 'type', 'tostring', 'tonumber',
-      'debug.getinfo', 'debug.gethook', 'debug.getupvalue', 'debug.setupvalue',
       'debug.getmetatable',
     ];
+    const debugNatives = ['debug.getinfo', 'debug.gethook', 'debug.getupvalue', 'debug.setupvalue'];
     for (const nat of natives) {
       parts.push(`if C_DEBUG and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(${nat}) if i and i.source and i.source~="=[C]" then return nil end end`);
+    }
+    // debug.gethook/getupvalue/setupvalue may not exist in plain Luau; check each is a function first
+    for (const nat of debugNatives) {
+      parts.push(`if C_DEBUG and C_TYPE(C_DEBUG.getinfo)=="function" then local _h=${nat} if C_TYPE(_h)=="function" then local i=C_DEBUG.getinfo(_h) if i and i.source and i.source~="=[C]" then return nil end end end`);
     }
   }
 
@@ -253,9 +262,14 @@ function buildEnhancedPreBody(rng, opts, secretName) {
     const li = 'li' + rng.randint(1000, 9999);
     let n = 0;
     parts.push('if C_DEBUG and C_TYPE(C_DEBUG)=="table" and C_TYPE(C_DEBUG.getinfo)=="function" then');
-    for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'C_BXOR', 'C_BAND', 'C_TONUM', 'C_TOSTR', 'C_PCALL', 'C_ERROR', 'C_GETMT', 'C_SETMT', 'C_DEBUG.getinfo', 'C_DEBUG.gethook', 'C_DEBUG.getupvalue']) {
+    for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'C_BXOR', 'C_BAND', 'C_TONUM', 'C_TOSTR', 'C_PCALL', 'C_ERROR', 'C_GETMT', 'C_SETMT']) {
       n += 1;
       parts.push(`local ${li}${n}=C_DEBUG.getinfo(${held},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return false end`);
+    }
+    // C_DEBUG.getinfo/gethook/getupvalue may not exist in plain Luau; check each is a function first
+    for (const held of ['C_DEBUG.getinfo', 'C_DEBUG.gethook', 'C_DEBUG.getupvalue']) {
+      n += 1;
+      parts.push(`local _h${n}=${held} if C_TYPE(_h${n})=="function" then local ${li}${n}=C_DEBUG.getinfo(_h${n},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return false end end`);
     }
     parts.push('end');
     parts.push('if C_DEBUG and C_TYPE(C_DEBUG)=="table" and C_TYPE(C_DEBUG.gethook)=="function" then if C_DEBUG.gethook()~=nil then return false end end');

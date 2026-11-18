@@ -109,12 +109,16 @@ function emitNativeFingerprints(opts, rng, secretName, trap) {
     'math.floor', 'math.max', 'math.min', 'loadstring', 'pcall', 'xpcall',
     'error', 'getmetatable', 'setmetatable', 'rawget', 'rawset', 'rawequal',
     'rawlen', 'next', 'pairs', 'ipairs', 'select', 'type', 'tostring', 'tonumber',
-    'debug.getinfo', 'debug.gethook', 'debug.getupvalue', 'debug.setupvalue',
     'debug.getmetatable',
   ];
+  const debugNatives = ['debug.getinfo', 'debug.gethook', 'debug.getupvalue', 'debug.setupvalue'];
   const parts = [];
   for (const nat of natives) {
     parts.push(`if C_DEBUG and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(${nat}) if i and i.source and i.source~="=[C]" then ${trap} end end`);
+  }
+  // debug.gethook/getupvalue/setupvalue may not exist in plain Luau; check each is a function first
+  for (const nat of debugNatives) {
+    parts.push(`if C_DEBUG and C_TYPE(C_DEBUG.getinfo)=="function" then local _h=${nat} if C_TYPE(_h)=="function" then local i=C_DEBUG.getinfo(_h) if i and i.source and i.source~="=[C]" then ${trap} end end end`);
   }
   return parts.join(' ');
 }
@@ -362,9 +366,14 @@ function buildEnhancedPreBody(rng, opts, secretName, globals) {
       const li = 'li' + rng.randint(1000, 9999);
       let n = 0;
       parts.push(`if ${DB} and ${TP}(${DB})=="table" and ${TP}(${DB}.getinfo)=="function" then`);
-      for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'CBIT_BXOR_FN', 'CBIT_BAND_FN', 'CMTH_FLOOR_FN', 'CMTH_TOSTR_FN', 'CP_CALL_FN', 'C_ERROR_FN', 'C_GETMT_FN', 'C_SETMT_FN', 'DB_GETINFO_FN', 'DB_GETHOOK_FN', 'DB_GETUPVALUE_FN']) {
+      for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'CBIT_BXOR_FN', 'CBIT_BAND_FN', 'CMTH_FLOOR_FN', 'CMTH_TOSTR_FN', 'CP_CALL_FN', 'C_ERROR_FN', 'C_GETMT_FN', 'C_SETMT_FN']) {
         n += 1;
         parts.push(`local ${li}${n}=${DB}.getinfo(${held},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return false end`);
+      }
+      // DB_GETINFO_FN/DB_GETHOOK_FN/DB_GETUPVALUE_FN may not exist in plain Luau; check each is a function first
+      for (const held of ['DB_GETINFO_FN', 'DB_GETHOOK_FN', 'DB_GETUPVALUE_FN']) {
+        n += 1;
+        parts.push(`local _h${n}=${held} if C_TYPE(_h${n})=="function" then local ${li}${n}=${DB}.getinfo(_h${n},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return false end end`);
       }
       parts.push('end');
     }
