@@ -919,23 +919,28 @@ async function handlePanelModal(interaction) {
   const url = String(interaction.fields.getTextInputValue('pm_url') || '').trim();
   const name = action === 'deobf' || action === 'obfuscate' ? String(interaction.fields.getTextInputValue('pm_name') || '').trim() : '';
   const engineRaw = action === 'deobf' ? String(interaction.fields.getTextInputValue('pm_engine') || 'auto').trim().toLowerCase() : null;
-  const gate = canUse(interaction.user.id);
-  if (!gate.ok) {
-    await interaction.editReply('⏳ cooldown — wait **' + Math.ceil(gate.left / 1000) + 's** between jobs.');
-    return;
-  }
-  const quota = jobQuota(interaction.user.id, action === 'obfuscate' ? 'obf' : 'deobf');
-  if (!quota.ok) {
-    await interaction.editReply('🚦 ' + quota.reason + ' — try again in ' + Math.ceil((quota.resetIn || 0) / 60000) + 'm');
-    return;
+  // Obfuscation: NO cooldown / NO quota (build tool, no self-deobf risk)
+  if (action === 'deobf') {
+    const gate = canUse(interaction.user.id);
+    if (!gate.ok) {
+      await interaction.editReply('⏳ cooldown — wait **' + Math.ceil(gate.left / 1000) + 's** between jobs.');
+      return;
+    }
+    const quota = jobQuota(interaction.user.id, 'deobf');
+    if (!quota.ok) {
+      await interaction.editReply('🚦 ' + quota.reason + ' — try again in ' + Math.ceil((quota.resetIn || 0) / 60000) + 'm');
+      return;
+    }
   }
   const input = await fetchInput(null, url);
   if (input.error) {
     await interaction.editReply('⚠️ ' + input.error);
     return;
   }
-  cooldowns.set(interaction.user.id, Date.now());
-  guard.bumpQuota(interaction.user.id, action === 'obfuscate' ? 'obf' : 'deobf');
+  if (action === 'deobf') {
+    cooldowns.set(interaction.user.id, Date.now());
+    guard.bumpQuota(interaction.user.id, 'deobf');
+  }
   guard.audit({ kind: 'job', action: 'panel-' + action, user: interaction.user.id, guild: interaction.guildId, bytes: input.source.length });
   if (input.note) await interaction.followUp({ content: 'ℹ️ ' + input.note, flags: MessageFlags.Ephemeral }).catch(() => {});
   if (action === 'obfuscate') {
@@ -994,18 +999,14 @@ async function handlePanelModal(interaction) {
 }
 
 // Shared obfuscation flow — used by /obf (auto) and the panel button.
+// Obfuscation has NO cooldown / NO quota — it's a build tool, not a deobf target.
+// Only basic input validation applies.
 async function doObfuscate(interaction, opts) {
   const preset = opts.preset || 'strong';
   const seed = opts.seed;
   const outName = opts.outName;
-  const gate = canUse(interaction.user.id);
-  if (!gate.ok) return interaction.editReply('⏳ cooldown — wait **' + Math.ceil(gate.left / 1000) + 's** between jobs.');
-  const quota = jobQuota(interaction.user.id, 'obf');
-  if (!quota.ok) return interaction.editReply('🚦 ' + quota.reason + ' — try again in ' + Math.ceil((quota.resetIn || 0) / 60000) + 'm');
   const input = await fetchInput(interaction.options.getAttachment('file'), interaction.options.getString('url'));
   if (input.error) return interaction.editReply('⚠️ ' + input.error);
-  cooldowns.set(interaction.user.id, Date.now());
-  guard.bumpQuota(interaction.user.id, 'obf');
   const t0 = Date.now();
   let r;
   try { r = await core.obfuscateVerified(input.source, { preset, seed: seed === null || seed === undefined ? undefined : seed }); }
