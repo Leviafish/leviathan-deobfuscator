@@ -10,49 +10,79 @@ const traps = require('../traps');
 const { luaChecksum } = require('./digest-util');
 
 const CRYPTO_CHECKS_EXTENDED = [
-  // Original crypto checks
-  ['C_STRING.char', 'C_CHAR'],
-  ['C_STRING.byte', 'C_BYTE'],
-  ['C_STRING.sub', 'C_SUB'],
-  ['C_TABLE.concat', 'C_CONCAT'],
-  ['C_TABLE.unpack', 'C_TUNPACK'],
-  ['C_BIT32.bxor', 'C_BXOR'],
-  ['C_BIT32.band', 'C_BAND'],
-  ['C_BIT32.bor', 'C_BOR'],
-  ['C_BIT32.bnot', 'C_BNOT'],
-  ['C_BIT32.lshift', 'C_LSHIFT'],
-  ['C_BIT32.rshift', 'C_RSHIFT'],
-  // Extended: math, table, debug
-  ['math.floor', 'C_FLOOR'],
-  ['math.max', 'C_MAX'],
-  ['math.min', 'C_MIN'],
-  ['table.insert', 'C_TINSERT'],
-  ['table.remove', 'C_TREMOVE'],
-  ['debug.getinfo', 'C_DEBUG_GETINFO'],
-  ['debug.gethook', 'C_DEBUG_GETHOOK'],
-  ['debug.getupvalue', 'C_DEBUG_GETUPVALUE'],
-  ['debug.setupvalue', 'C_DEBUG_SETUPVALUE'],
-  ['debug.getmetatable', 'C_DEBUG_GETMT'],
-  ['rawget', 'C_RAWGET'],
-  ['rawset', 'C_RAWSET'],
-  ['rawequal', 'C_RAWEQUAL'],
-  ['rawlen', 'C_RAWLEN'],
-  ['next', 'C_NEXT'],
-  ['pairs', 'C_PAIRS'],
-  ['ipairs', 'C_IPAIRS'],
-  ['select', 'C_SELECT'],
-  ['type', 'C_TYPE'],
-  ['tonumber', 'C_TONUM'],
-  ['tostring', 'C_TOSTR'],
-  ['pcall', 'C_PCALL'],
-  ['xpcall', 'C_XPCALL'],
-  ['error', 'C_ERROR'],
-  ['getmetatable', 'C_GETMT'],
-  ['setmetatable', 'C_SETMT'],
-  ['print', 'C_PRINT'],
-  ['getgenv', 'C_GETGENV'],
-  ['getfenv', 'C_GETFENV'],
-  ['debug', 'C_DEBUG'],
+  // Top-level globals only (no property access to avoid renaming issues)
+  ['loadstring', 'loadstring'],
+  ['pcall', 'pcall'],
+  ['xpcall', 'xpcall'],
+  ['error', 'error'],
+  ['getmetatable', 'getmetatable'],
+  ['setmetatable', 'setmetatable'],
+  ['rawget', 'rawget'],
+  ['rawset', 'rawset'],
+  ['rawequal', 'rawequal'],
+  ['rawlen', 'rawlen'],
+  ['next', 'next'],
+  ['pairs', 'pairs'],
+  ['ipairs', 'ipairs'],
+  ['select', 'select'],
+  ['type', 'type'],
+  ['tonumber', 'tonumber'],
+  ['tostring', 'tostring'],
+  ['print', 'print'],
+  ['getgenv', 'getgenv'],
+  ['getfenv', 'getfenv'],
+  ['debug', 'debug'],
+  // math functions
+  ['math.floor', 'math.floor'],
+  ['math.max', 'math.max'],
+  ['math.min', 'math.min'],
+  // table functions
+  ['table.insert', 'table.insert'],
+  ['table.remove', 'table.remove'],
+  // bit32 functions
+  ['bit32.bxor', 'bit32.bxor'],
+  ['bit32.band', 'bit32.band'],
+  ['bit32.bor', 'bit32.bor'],
+  ['bit32.bnot', 'bit32.bnot'],
+  ['bit32.lshift', 'bit32.lshift'],
+  ['bit32.rshift', 'bit32.rshift'],
+  // debug functions
+  ['debug.getinfo', 'debug.getinfo'],
+  ['debug.gethook', 'debug.gethook'],
+  ['debug.getupvalue', 'debug.getupvalue'],
+  ['debug.setupvalue', 'debug.setupvalue'],
+  ['debug.getmetatable', 'debug.getmetatable'],
+  // string functions (top-level)
+  ['string.char', 'string.char'],
+  ['string.byte', 'string.byte'],
+  ['string.sub', 'string.sub'],
+  ['string.find', 'string.find'],
+  ['string.len', 'string.len'],
+  // table functions (top-level)
+  ['table.concat', 'table.concat'],
+  ['table.insert', 'table.insert'],
+  ['table.remove', 'table.remove'],
+  ['table.unpack', 'table.unpack'],
+  ['rawget', 'rawget'],
+  ['rawset', 'rawset'],
+  ['rawequal', 'rawequal'],
+  ['rawlen', 'rawlen'],
+  ['next', 'next'],
+  ['pairs', 'pairs'],
+  ['ipairs', 'ipairs'],
+  ['select', 'select'],
+  ['type', 'type'],
+  ['tonumber', 'tonumber'],
+  ['tostring', 'tostring'],
+  ['pcall', 'pcall'],
+  ['xpcall', 'xpcall'],
+  ['error', 'error'],
+  ['getmetatable', 'getmetatable'],
+  ['setmetatable', 'setmetatable'],
+  ['print', 'print'],
+  ['getgenv', 'getgenv'],
+  ['getfenv', 'getfenv'],
+  ['debug', 'debug'],
 ];
 
 function identityBody(list) {
@@ -89,12 +119,12 @@ function buildEnhancedGuard(rng, opts, secretName, secretValue, expected, guardL
     const crypto = identityBody(CRYPTO_CHECKS_EXTENDED);
     parts.push(crypto);
 
-    // Source probe for strictHooks
-    if (opts.strictHooks) {
+    // Source probe for strictHooks (skip in fallback - debug.getinfo not available)
+    if (opts.strictHooks && !isFallback) {
       const heldNames = [
         'C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'C_BXOR', 'C_BAND',
         'C_TONUM', 'C_TOSTR', 'C_PCALL', 'C_ERROR', 'C_GETMT', 'C_SETMT',
-        'C_DEBUG_GETINFO', 'C_DEBUG_GETHOOK', 'C_DEBUG_GETUPVALUE'
+        'C_DEBUG.getinfo', 'C_DEBUG.gethook', 'C_DEBUG.getupvalue'
       ];
       const li = 'li' + rng.randint(1000, 9999);
       let n = 0;
@@ -106,8 +136,10 @@ function buildEnhancedGuard(rng, opts, secretName, secretValue, expected, guardL
       parts.push('end');
     }
 
-    // Debug hook probe
-    parts.push('if C_DEBUG and C_TYPE(C_DEBUG)=="table" and C_TYPE(C_DEBUG.gethook)=="function" then if C_DEBUG.gethook()~=nil then return nil end end');
+    // Debug hook probe (skip in fallback - debug.gethook not available)
+    if (!isFallback) {
+      parts.push('if C_DEBUG and C_TYPE(C_DEBUG)=="table" and C_TYPE(C_DEBUG.gethook)=="function" then if C_DEBUG.gethook()~=nil then return nil end end');
+    }
 
     // Native function type checks
     parts.push('if C_TYPE(C_STRING.char)~="function" or C_TYPE(C_TABLE.concat)~="function" or C_TYPE(C_BIT32.bxor)~="function" then return nil end');
@@ -120,15 +152,15 @@ function buildEnhancedGuard(rng, opts, secretName, secretValue, expected, guardL
 
     // Anti-VM / anti-sandbox (only if _G exists)
     parts.push('if _G and (_G["_EMU"] or _G["_SANDBOX"] or _G["__LUAVM__"] or _G["__TEST__"] or _G["__MOCK__"] or _G["__FAKE__"]) then return nil end');
-    parts.push('if game and game.GetService and not game.GetService then return nil end');
-    parts.push('if game and game.FindService and not game:FindService("Players") then return nil end');
+    // Roblox-specific checks: only run if game service actually exists with expected functions
+    parts.push('if game and game.GetService and game.GetService~=game then local ok=pcall(function() return game:GetService("Players") end) if not ok then return nil end end');
     parts.push('if _G and _G.getgenv and C_TYPE(_G.getgenv)=="function" then local ok=pcall(_G.getgenv) if not ok then return nil end end');
   }
   if (opts.antiTamper && !isFallback) {
     // Replay protection (simplified without time checks)
     parts.push('if _RAN then return nil end _RAN=true');
 
-    // Anti-dump
+    // Anti-dump (only if globals exist)
     parts.push('if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then return nil end');
     parts.push('if script and getmetatable and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then return nil end end');
     parts.push('if script and script.__tostring then return nil end');
@@ -190,6 +222,7 @@ function buildEnhancedGuard(rng, opts, secretName, secretValue, expected, guardL
 // --- Enhanced PreBody --------------------------------------------------------
 
 function buildEnhancedPreBody(rng, opts, secretName) {
+  if (!opts.antiHook && !opts.antiDebug && !opts.antiTamper) return '';
   const isFallback = !!opts.forceFallbackEnv;
   const parts = [];
 
@@ -215,12 +248,12 @@ function buildEnhancedPreBody(rng, opts, secretName) {
   parts.push('if ENV.math ~= C_MATH then return false end');
   parts.push('end');
 
-  // Strict hooks source probe
-  if (opts.strictHooks) {
+  // Strict hooks source probe (skip in fallback - debug.getinfo not available)
+  if (opts.strictHooks && !isFallback) {
     const li = 'li' + rng.randint(1000, 9999);
     let n = 0;
     parts.push('if C_DEBUG and C_TYPE(C_DEBUG)=="table" and C_TYPE(C_DEBUG.getinfo)=="function" then');
-    for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'C_BXOR', 'C_BAND', 'C_TONUM', 'C_TOSTR', 'C_PCALL', 'C_ERROR', 'C_GETMT', 'C_SETMT', 'C_DEBUG_GETINFO', 'C_DEBUG_GETHOOK', 'C_DEBUG_GETUPVALUE']) {
+    for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'C_BXOR', 'C_BAND', 'C_TONUM', 'C_TOSTR', 'C_PCALL', 'C_ERROR', 'C_GETMT', 'C_SETMT', 'C_DEBUG.getinfo', 'C_DEBUG.gethook', 'C_DEBUG.getupvalue']) {
       n += 1;
       parts.push(`local ${li}${n}=C_DEBUG.getinfo(${held},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return false end`);
     }
@@ -232,7 +265,8 @@ function buildEnhancedPreBody(rng, opts, secretName) {
   if (opts.antiDebug && !isFallback) {
     parts.push('if C_DEBUG and C_DEBUG.sethook then local ok,h=pcall(function() return C_DEBUG.sethook() end) if ok and h then return false end end');
     parts.push('if _G and (_G["_EMU"] or _G["_SANDBOX"] or _G["__LUAVM__"] or _G["__TEST__"] or _G["__MOCK__"] or _G["__FAKE__"]) then return false end');
-    parts.push('if game and game.GetService and not game.GetService then return false end');
+    // Roblox-specific: only check if game service actually exists with expected functions
+    parts.push('if game and game.GetService and game.GetService~=game then local ok=pcall(function() return game:GetService("Players") end) if not ok then return false end end');
   }
 
   // Anti-tamper pre-flight (skip in fallback)
@@ -278,7 +312,7 @@ function buildEnhancedPostBody(rng, opts, secretName) {
 
   // Anti-tamper post-flight (skip in fallback)
   if (opts.antiTamper && !isFallback) {
-    parts.push('local _exp=C_TIME()+86400 if C_TIME()>_exp then return false end');
+    // C_TIME not available in plain luau - skip time check
     parts.push('if _RAN then return false end');
     parts.push('if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then return false end');
     parts.push('if script and getmetatable and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then return false end end');

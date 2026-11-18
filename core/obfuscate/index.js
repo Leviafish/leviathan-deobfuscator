@@ -70,7 +70,10 @@ function assertNoCommentsRemain(code) {
     // skip string-doubling false positives: token check for comment tokens
     // fast path: look for -- outside strings via lexer
     const toks = lexer.tokenize(line);
-    if (toks.some((t) => t.kind === 'comment')) return false;
+    if (toks.some((t) => t.kind === 'comment')) {
+      console.error('[DEBUG assertNoCommentsRemain] FAILED on line:', line);
+      return false;
+    }
   }
   return true;
 }
@@ -215,6 +218,9 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0, col
       harden: !!opts.vmHarden,
       strictHooks: !!opts.strictHooks,
       forceFallbackEnv: !!opts.vmForceFallbackEnv,
+      antiHook: !!opts.antiHook,
+      antiDebug: !!opts.antiDebug,
+      antiTamper: !!opts.antiTamper,
     });
     if (built && built.ok) {
       code = built.code;
@@ -479,7 +485,10 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0, col
   // output is a fingerprint, and the project's contract is "no comment lines
   // in the output". The check is token based, so a `--` inside a user string
   // literal is not a comment and does not trip it.
+  console.error('[DEBUG] Comment check - code length:', code.length, 'code preview:', code.slice(0, 200));
+  console.error('[DEBUG] assertNoCommentsRemain result:', assertNoCommentsRemain(code));
   if (!assertNoCommentsRemain(code)) {
+    console.error('[DEBUG] Comment check FAILED');
     return { ok: false, error: 'internal: the generated output carries comment lines — refusing to ship a fingerprinted build', stats };
   }
 
@@ -494,4 +503,4 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0, col
   return { ok: true, output: code, stats, preset: opts.label, seed };
 }
 
-module.exports = { obfuscate, validateSource };
+module.exports = { obfuscate, validateSource, assertNoCommentsRemain };

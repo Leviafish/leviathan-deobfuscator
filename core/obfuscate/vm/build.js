@@ -69,6 +69,9 @@ function buildVmChunk(source, rng, opts = {}) {
       harden: !!opts.harden,
       strictHooks: !!opts.strictHooks,
       forceFallbackEnv: !!opts.forceFallbackEnv,
+      antiHook: !!opts.antiHook,
+      antiDebug: !!opts.antiDebug,
+      antiTamper: !!opts.antiTamper,
     });
     return {
       ok: true,

@@ -98,6 +98,13 @@ var require_detect = __commonJS({
           if (h.length > 0) return { confidence: definitive ? 1 : Math.min(1, 0.65 + h.length * 0.08), hits: definitive ? [...h, "watermark+layout fingerprint"] : h };
           const vm = structuralVmScore(src);
           if (vm > 120 && /\bLPH\b|luraph/i.test(src)) return { confidence: 0.55, hits: ["structural+keyword"] };
+          const vmDispatch = (src.match(/if\s+\w+\s*[=~]=\s*\d+\s*then/g) || []).length;
+          const hasSetmetatable = /setmetatable/.test(src);
+          const hasBxor = /\b(bxor|BXOR)\b/.test(src) || /bit32\.bxor/.test(src);
+          const hasLargeStringTable = /local\s+\w+\s*=\s*\{\s*"[^"]{500,}"/.test(src) || /=\s*\{\s*"[A-Za-z0-9+/=]{500,}"/.test(src);
+          if (vmDispatch >= 20 && hasSetmetatable && hasBxor && (hasLargeStringTable || /LPH/i.test(src))) {
+            return { confidence: 0.7, hits: [`vm-dispatch:${vmDispatch}`, "setmetatable", "bxor", hasLargeStringTable ? "large-string-table" : "LPH-keyword"] };
+          }
           return null;
         }
       },
@@ -39359,6 +39366,72 @@ var require_tsb = __commonJS({
       }
       return good / Math.max(1, Math.floor(sample));
     }
+    function decodeCustomBase64(str, alphabet) {
+      if (!alphabet || alphabet.length !== 64) return null;
+      const decodeMap = new Uint8Array(256);
+      for (let i = 0; i < 64; i++) {
+        decodeMap[alphabet.charCodeAt(i)] = i;
+      }
+      let out = "";
+      let buffer = 0;
+      let bits = 0;
+      for (let i = 0; i < str.length; i++) {
+        const v = decodeMap[str.charCodeAt(i)];
+        if (v === 0 && str[i] !== alphabet[0]) continue;
+        buffer = buffer << 6 | v;
+        bits += 6;
+        if (bits >= 8) {
+          bits -= 8;
+          out += String.fromCharCode(buffer >> bits & 255);
+        }
+      }
+      return out;
+    }
+    function extractCustomBase64Table(src) {
+      const alphabetMatch = /(\w+)\s*=\s*"([A-Za-z0-9+\/=]{64})"/.exec(src);
+      if (!alphabetMatch) return null;
+      const alphabet = alphabetMatch[2];
+      const strings = [];
+      let i = 0;
+      while (i < src.length && strings.length < 200) {
+        if (src.charCodeAt(i) === 34) {
+          let j = i + 1;
+          let esc = false;
+          while (j < src.length && j - i < 2e5) {
+            const c = src.charCodeAt(j);
+            if (esc) {
+              esc = false;
+            } else if (c === 92) {
+              esc = true;
+            } else if (c === 34) {
+              break;
+            } else if (c === 10) {
+              break;
+            }
+            j++;
+          }
+          if (src.charCodeAt(j) === 34) {
+            const raw = src.slice(i + 1, j);
+            if (raw.length > 500) {
+              strings.push({ raw, start: i, end: j });
+            }
+            i = j + 1;
+            continue;
+          }
+        }
+        i++;
+      }
+      const validStrings = strings.filter((s2) => {
+        const sample = s2.raw.slice(0, Math.min(200, s2.raw.length));
+        let valid = 0;
+        for (let k = 0; k < sample.length; k++) {
+          const idx = alphabet.indexOf(sample[k]);
+          if (idx >= 0) valid++;
+        }
+        return valid / sample.length > 0.8;
+      });
+      return { alphabet, strings: validStrings };
+    }
     function decodeLxmCalls(src) {
       const results = [];
       const strings = collectEscapedStrings(src);
@@ -39447,11 +39520,52 @@ var require_tsb = __commonJS({
         const total = blobs.reduce((a, b) => a + b.size, 0);
         lines.push(`decoded bytes     : ${total} across ${blobs.length} blob(s), ${printableBlobs} mostly-printable`);
       }
+      let customDecoded = null;
+      if (blobs.length === 0) {
+        onProgress && onProgress({ stage: "tsb", note: "scanning custom base64 string table (LPHABET)", pct: 40 });
+        const customTable = extractCustomBase64Table(src);
+        if (customTable && customTable.strings.length > 0) {
+          lines.push(`custom base64 table: FOUND (alphabet=${customTable.alphabet}, ${customTable.strings.length} large strings)`);
+          const decodedStrings = [];
+          for (const s2 of customTable.strings) {
+            const decoded = decodeCustomBase64(s2.raw, customTable.alphabet);
+            if (decoded) {
+              decodedStrings.push(decoded);
+              const printable = extractPrintable(Buffer.from(decoded, "latin1"));
+              for (const p of printable) {
+                if (p.length >= 4 && allStrings.size < 3e3) allStrings.add(p);
+              }
+            }
+          }
+          lines.push(`custom base64 decoded: ${decodedStrings.length} strings`);
+          const concat = decodedStrings.join("");
+          if (concat.length > 200) {
+            const stripped = concat.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "");
+            if (/\b(local|function)\b/.test(stripped) && /\bend\b/.test(stripped)) {
+              const printableRatio2 = (stripped.match(/[\x20-\x7e\n]/g) || []).length / stripped.length;
+              if (printableRatio2 > 0.7) {
+                customDecoded = stripped;
+                lines.push(`embedded Lua payload: FOUND in custom base64 table (${customDecoded.length} bytes)`);
+              }
+            }
+          }
+        }
+      }
       onProgress && onProgress({ stage: "tsb", note: "recovering constants from decoded blobs", pct: 65 });
       const strs = [...allStrings];
       lines.push(`strings recovered : ${strs.length}`);
-      if (blobs.length === 0 && strs.length === 0 && !/TSB/i.test(src.slice(0, 2048))) {
-        return { ok: false, rejected: true, error: "no TSB/buffer-VM structures found (no lxm blobs, no string pool)" };
+      if (blobs.length === 0 && strs.length === 0 && !/TSB/i.test(src.slice(0, 2048)) && !customDecoded) {
+        return { ok: false, rejected: true, error: "no TSB/buffer-VM structures found (no lxm blobs, no string pool, no custom base64 table)" };
+      }
+      if (customDecoded) {
+        onProgress && onProgress({ stage: "tsb", note: "embedded Lua payload recovered from custom base64 table", pct: 95 });
+        return {
+          ok: true,
+          output: customDecoded,
+          log: [...lines, `embedded Lua payload : FOUND in custom base64 table \u2014 returned as the deobfuscated source`],
+          stats: { blobs: blobs.length, strings: strs.length, embeddedPayload: true, customBase64: true, note: "TSB variant: custom base64 string table decoded, embedded Lua payload recovered" },
+          artifacts: [{ name: "strings.txt", content: strs.join("\n") }]
+        };
       }
       const embedded = findEmbeddedLua(blobs);
       if (embedded) {
@@ -49114,6 +49228,7 @@ var require_checksum = __commonJS({
       return x >>> 0;
     }
     function luaChecksum(src, band, bxor, rshift) {
+      console.error("[luaChecksum DEBUG] src=", src, "band=", band, "bxor=", bxor, "rshift=", rshift);
       return [
         "local sum = 0",
         `for j = 1, #${src} do`,
@@ -49133,252 +49248,234 @@ var require_protections_enhanced = __commonJS({
   "core/obfuscate/protections_enhanced.js"(exports2, module2) {
     "use strict";
     var traps = require_traps();
-    var { checksumBytes, luaChecksum } = require_checksum();
-    var ENV_FINGERPRINTS = {
-      // Core natives we depend on (name -> { source, upvalueCount, bytecodeHash })
-      "string.char": { source: "=[C]", minUpvalues: 0 },
-      "string.byte": { source: "=[C]", minUpvalues: 0 },
-      "string.sub": { source: "=[C]", minUpvalues: 0 },
-      "string.gsub": { source: "=[C]", minUpvalues: 0 },
-      "string.find": { source: "=[C]", minUpvalues: 0 },
-      "string.len": { source: "=[C]", minUpvalues: 0 },
-      "table.concat": { source: "=[C]", minUpvalues: 0 },
-      "table.insert": { source: "=[C]", minUpvalues: 0 },
-      "table.remove": { source: "=[C]", minUpvalues: 0 },
-      "bit32.bxor": { source: "=[C]", minUpvalues: 0 },
-      "bit32.band": { source: "=[C]", minUpvalues: 0 },
-      "bit32.bor": { source: "=[C]", minUpvalues: 0 },
-      "bit32.rshift": { source: "=[C]", minUpvalues: 0 },
-      "bit32.lshift": { source: "=[C]", minUpvalues: 0 },
-      "math.floor": { source: "=[C]", minUpvalues: 0 },
-      "math.max": { source: "=[C]", minUpvalues: 0 },
-      "math.min": { source: "=[C]", minUpvalues: 0 },
-      "loadstring": { source: "=[C]", minUpvalues: 0 },
-      "pcall": { source: "=[C]", minUpvalues: 0 },
-      "xpcall": { source: "=[C]", minUpvalues: 0 },
-      "error": { source: "=[C]", minUpvalues: 0 },
-      "getmetatable": { source: "=[C]", minUpvalues: 0 },
-      "setmetatable": { source: "=[C]", minUpvalues: 0 },
-      "rawget": { source: "=[C]", minUpvalues: 0 },
-      "rawset": { source: "=[C]", minUpvalues: 0 },
-      "rawequal": { source: "=[C]", minUpvalues: 0 },
-      "rawlen": { source: "=[C]", minUpvalues: 0 },
-      "next": { source: "=[C]", minUpvalues: 0 },
-      "pairs": { source: "=[C]", minUpvalues: 0 },
-      "ipairs": { source: "=[C]", minUpvalues: 0 },
-      "select": { source: "=[C]", minUpvalues: 0 },
-      "type": { source: "=[C]", minUpvalues: 0 },
-      "tostring": { source: "=[C]", minUpvalues: 0 },
-      "tonumber": { source: "=[C]", minUpvalues: 0 }
-    };
-    var ROBLOX_NATIVES = {
-      "game": { GetService: "=[C]" },
-      "workspace": {},
-      "script": {},
-      "Instance": { new: "=[C]" },
-      "Vector2": { new: "=[C]" },
-      "Vector3": { new: "=[C]" },
-      "CFrame": { new: "=[C]" },
-      "Color3": { fromRGB: "=[C]", fromHSV: "=[C]" },
-      "UDim2": { new: "=[C]" },
-      "Enum": {},
-      "ColorSequence": { new: "=[C]" },
-      "NumberSequence": { new: "=[C]" },
-      "BrickColor": { new: "=[C]" },
-      "Ray": { new: "=[C]" },
-      "Region3": { new: "=[C]" },
-      "Rect": { new: "=[C]" },
-      "NumberRange": { new: "=[C]" },
-      "PhysicalProperties": { new: "=[C]" },
-      "RaycastParams": { new: "=[C]" },
-      "OverlapParams": { new: "=[C]" },
-      "TweenInfo": { new: "=[C]" },
-      "DockWidgetPluginGuiInfo": { new: "=[C]" },
-      "Random": { new: "=[C]" },
-      "DateTime": { now: "=[C]", fromUnixTimestamp: "=[C]" },
-      "task": { wait: "=[C]", spawn: "=[C]", delay: "=[C]", defer: "=[C]", cancel: "=[C]" },
-      "os": { time: "=[C]", date: "=[C]", clock: "=[C]", difftime: "=[C]" },
-      "debug": { traceback: "=[C]", getinfo: "=[C]", getupvalue: "=[C]", setupvalue: "=[C]", getmetatable: "=[C]", sethook: "=[C]" },
-      "coroutine": { create: "=[C]", resume: "=[C]", yield: "=[C]", status: "=[C]", wrap: "=[C]" },
-      "utf8": { char: "=[C]", codepoint: "=[C]", len: "=[C]", offset: "=[C]", codes: "=[C]" },
-      "buffer": { create: "=[C]", fromstring: "=[C]", tostring: "=[C]", readu8: "=[C]", writeu8: "=[C]", readu16: "=[C]", writeu16: "=[C]", readu32: "=[C]", writeu32: "=[C]", readf32: "=[C]", writef32: "=[C]", readf64: "=[C]", writef64: "=[C]", copy: "=[C]", fill: "=[C]" },
-      "bit32": { bxor: "=[C]", band: "=[C]", bor: "=[C]", bnot: "=[C]", rshift: "=[C]", lshift: "=[C]", rrotate: "=[C]", lrotate: "=[C]", extract: "=[C]", replace: "=[C]", btest: "=[C]" },
-      "math": { floor: "=[C]", ceil: "=[C]", max: "=[C]", min: "=[C]", abs: "=[C]", sqrt: "=[C]", random: "=[C]", sin: "=[C]", cos: "=[C]", tan: "=[C]", rad: "=[C]", deg: "=[C]", pi: 3.141592653589793 },
-      "table": { concat: "=[C]", insert: "=[C]", remove: "=[C]", sort: "=[C]", pack: "=[C]", unpack: "=[C]", move: "=[C]", clear: "=[C]", create: "=[C]", find: "=[C]", freeze: "=[C]", isfrozen: "=[C]" },
-      "string": { char: "=[C]", byte: "=[C]", sub: "=[C]", gsub: "=[C]", find: "=[C]", len: "=[C]", lower: "=[C]", upper: "=[C]", rep: "=[C]", reverse: "=[C]", format: "=[C]", pack: "=[C]", unpack: "=[C]", split: "=[C]", gmatch: "=[C]" },
-      "crypt": { base64encode: "=[C]", base64decode: "=[C]", hash: "=[C]", random: "=[C]", generatekey: "=[C]", derivekey: "=[C]" },
-      "crypt.base64": { encode: "=[C]", decode: "=[C]" },
-      "syn": { crypt: { base64: { encode: "=[C]", decode: "=[C]" } } },
-      "request": { source: "=[C]" },
-      "http_request": { source: "=[C]" },
-      "http": { request: "=[C]" },
-      "hook": { source: "=[C]" },
-      "unhook": { source: "=[C]" },
-      "get_root_callback": { source: "=[C]" },
-      "getrootcallback": { source: "=[C]" },
-      "makeunhookable": { source: "=[C]" },
-      "isfunctionhooked": { source: "=[C]" },
-      "restorefunction": { source: "=[C]" }
-    };
-    var OPAQUE_PREDICATES = [
-      // Arithmetic identities that always evaluate the same way
-      (rng, name) => `local ${name} = (17*23-391)==0`,
-      (rng, name) => `local ${name} = (13*13-169)==0`,
-      (rng, name) => `local ${name} = (42*42-1764)==0`,
-      (rng, name) => `local ${name} = (256*256-65536)==0`,
-      (rng, name) => `local ${name} = bit32.bxor(65535, 65535)==0`,
-      (rng, name) => `local ${name} = bit32.band(4294967295, 4294967295)==4294967295`,
-      (rng, name) => `local ${name} = (2^16-65536)==0`,
-      (rng, name) => `local ${name} = math.floor(3.14159*1000)==3141`,
-      (rng, name) => `local ${name} = #"Leviathan"==9`,
-      (rng, name) => `local ${name} = "Leviathan":sub(1,1)=="L"`,
-      // Runtime-determined but always-true
-      (rng, name) => `local ${name} = os.time()>=0`,
-      (rng, name) => `local ${name} = os.clock()>=0`,
-      (rng, name) => `local ${name} = math.random()>=0`
+    var { luaChecksum } = require_checksum();
+    var CRYPTO_CHECKS_EXTENDED = [
+      // Top-level globals only (no property access to avoid renaming issues)
+      ["loadstring", "loadstring"],
+      ["pcall", "pcall"],
+      ["xpcall", "xpcall"],
+      ["error", "error"],
+      ["getmetatable", "getmetatable"],
+      ["setmetatable", "setmetatable"],
+      ["rawget", "rawget"],
+      ["rawset", "rawset"],
+      ["rawequal", "rawequal"],
+      ["rawlen", "rawlen"],
+      ["next", "next"],
+      ["pairs", "pairs"],
+      ["ipairs", "ipairs"],
+      ["select", "select"],
+      ["type", "type"],
+      ["tonumber", "tonumber"],
+      ["tostring", "tostring"],
+      ["print", "print"],
+      ["getgenv", "getgenv"],
+      ["getfenv", "getfenv"],
+      ["debug", "debug"],
+      // math functions
+      ["math.floor", "math.floor"],
+      ["math.max", "math.max"],
+      ["math.min", "math.min"],
+      // table functions
+      ["table.insert", "table.insert"],
+      ["table.remove", "table.remove"],
+      // bit32 functions
+      ["bit32.bxor", "bit32.bxor"],
+      ["bit32.band", "bit32.band"],
+      ["bit32.bor", "bit32.bor"],
+      ["bit32.bnot", "bit32.bnot"],
+      ["bit32.lshift", "bit32.lshift"],
+      ["bit32.rshift", "bit32.rshift"],
+      // debug functions
+      ["debug.getinfo", "debug.getinfo"],
+      ["debug.gethook", "debug.gethook"],
+      ["debug.getupvalue", "debug.getupvalue"],
+      ["debug.setupvalue", "debug.setupvalue"],
+      ["debug.getmetatable", "debug.getmetatable"],
+      // string functions (top-level)
+      ["string.char", "string.char"],
+      ["string.byte", "string.byte"],
+      ["string.sub", "string.sub"],
+      ["string.find", "string.find"],
+      ["string.len", "string.len"],
+      // table functions (top-level)
+      ["table.concat", "table.concat"],
+      ["table.insert", "table.insert"],
+      ["table.remove", "table.remove"],
+      ["table.unpack", "table.unpack"],
+      ["rawget", "rawget"],
+      ["rawset", "rawset"],
+      ["rawequal", "rawequal"],
+      ["rawlen", "rawlen"],
+      ["next", "next"],
+      ["pairs", "pairs"],
+      ["ipairs", "ipairs"],
+      ["select", "select"],
+      ["type", "type"],
+      ["tonumber", "tonumber"],
+      ["tostring", "tostring"],
+      ["pcall", "pcall"],
+      ["xpcall", "xpcall"],
+      ["error", "error"],
+      ["getmetatable", "getmetatable"],
+      ["setmetatable", "setmetatable"],
+      ["print", "print"],
+      ["getgenv", "getgenv"],
+      ["getfenv", "getfenv"],
+      ["debug", "debug"]
     ];
-    function emitOpaquePredicates(rng, count, secretName, trap) {
-      const lines = [];
-      const used = /* @__PURE__ */ new Set();
-      for (let i = 0; i < count; i++) {
-        const pred = rng.choice(OPAQUE_PREDICATES);
-        const name = rng.choice(["_op", "_pr", "_ck", "_vf", "_vl", "_iv", "_pv", "_tv"]) + i;
-        if (used.has(name)) continue;
-        used.add(name);
-        const line = pred(rng, name);
-        lines.push(`${line} if not ${name} then ${trap} end`);
-      }
-      return lines.join(" ");
-    }
-    function emitNativeFingerprints(rng, opts, secretName, trap) {
-      if (!opts.antiHook) return "";
-      const lines = [];
-      for (const [name, spec] of Object.entries(ENV_FINGERPRINTS)) {
-        const short = rng.choice(["_nf", "_fp", "_nfv", "_nfck", "_nfp"]) + rng.randint(1e3, 9999);
-        lines.push(`local ${short}=${name}`);
-        lines.push(`if type(${short})~="function" then ${trap} end`);
-        if (spec.source) {
-          lines.push(`if debug and debug.getinfo then local i=debug.getinfo(${short}) if i and i.source and i.source~="${spec.source}" then ${trap} end end`);
-        }
-        if (spec.minUpvalues !== void 0 && spec.minUpvalues > 0) {
-          lines.push(`if debug and debug.getinfo then local i=debug.getinfo(${short},"u") if i and i.nups and i.nups<${spec.minUpvalues} then ${trap} end end`);
-        }
-      }
-      for (const [global, members] of Object.entries(ROBLOX_NATIVES)) {
-        if (Object.keys(members).length === 0) continue;
-        lines.push(`if ${global} then`);
-        for (const [member, source] of Object.entries(members)) {
-          const short = rng.choice(["_rbx", "_rn", "_rv", "_rck"]) + rng.randint(1e3, 9999);
-          lines.push(`  local ${short}=${global}.${member}`);
-          lines.push(`  if type(${short})~="function" then ${trap} end`);
-          if (source) {
-            lines.push(`  if debug and debug.getinfo then local i=debug.getinfo(${short}) if i and i.source and i.source~="${source}" then ${trap} end end`);
-          }
-        }
-        lines.push("end");
-      }
-      return lines.join(" ");
-    }
-    function emitBytecodeHashes(rng, secretName, trap) {
-      const lines = [];
-      const fns = ["loadstring", "string.char", "table.concat", "bit32.bxor", "bit32.band", "math.floor", "pcall"];
-      for (const fn of fns) {
-        const name = rng.choice(["_bc", "_bch", "_bh", "_cv", "_vfy"]) + rng.randint(1e3, 9999);
-        lines.push(`local ${name}=debug.getinfo(${fn})`);
-        lines.push(`if ${name} and ${name}.source and ${name}.source~="=[C]" then ${trap} end`);
-        lines.push(`if ${name} and ${name}.short_src and ${name}.short_src:match("[^=]") then ${trap} end`);
-      }
-      return lines.join(" ");
-    }
-    function emitCrossReferenceChecks(rng, secretName, trap) {
-      const lines = [];
-      lines.push(`if _POOL and _POOL[1] then local s=_POOL[1] if type(s)~="string" or #s==0 then ${trap} end end`);
-      lines.push(`if debug and debug.getupvalue then local u=debug.getupvalue(loadstring,1) if u and u~="" then ${trap} end end`);
-      lines.push(`if debug and debug.getconstants then local c=debug.getconstants(loadstring) if not c or #c==0 then ${trap} end end`);
-      return lines.join(" ");
-    }
-    function emitExecutionMonitor(rng, secretName, trap) {
-      const name = rng.choice(["_em", "_mon", "_watch", "_guard"]) + rng.randint(1e3, 9999);
-      return `
-local ${name}=0
-local function _tick() ${name}=${name}+1 if ${name}>50000000 then ${trap} end end
-if debug and debug.sethook then pcall(function() debug.sethook(_tick,"",100000) end) end
-`;
-    }
-    function emitAntiVM(rng, secretName, trap) {
-      const lines = [];
-      lines.push(`if _G["_EMU"] or _G["_SANDBOX"] or _G["__LUAVM__"] then ${trap} end`);
-      lines.push(`if _G["__TEST__"] or _G["__MOCK__"] or _G["__FAKE__"] then ${trap} end`);
-      lines.push(`if game and not game.GetService then ${trap} end`);
-      lines.push(`if game and not game:FindService("Players") then ${trap} end`);
-      lines.push(`if _G["getgenv"] and type(_G.getgenv)=="function" then local e=pcall(_G.getgenv) if not e then ${trap} end end`);
-      lines.push(`local _t0=os.clock() local _t1=os.clock() if _t1<_t0 then ${trap} end`);
-      return lines.join(" ");
-    }
-    function emitAntiDump(rng, secretName, trap) {
-      const lines = [];
-      lines.push(`if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] then ${trap} end`);
-      lines.push(`if _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then ${trap} end`);
-      lines.push(`if script and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then ${trap} end end`);
-      lines.push(`if script and script.__tostring then ${trap} end`);
-      return lines.join(" ");
-    }
-    function emitReplayProtection(rng, secretName, trap) {
-      const lines = [];
-      lines.push(`local _exp=os.time()+86400 if os.time()>_exp then ${trap} end`);
-      lines.push(`local _nonce=os.clock()*1000+${secretName} if _nonce~=_nonce then ${trap} end`);
-      lines.push(`if _RAN then ${trap} end _RAN=true`);
-      return lines.join(" ");
-    }
-    function emitSelfModifyingDetection(rng, secretName, trap) {
-      const lines = [];
-      lines.push(`if debug and debug.getinfo then`);
-      lines.push(`  local i=debug.getinfo(loadstring)`);
-      lines.push(`  if i and i.source and i.source~="=[C]" then ${trap} end`);
-      lines.push(`  if i and i.short_src and i.short_src:match("[^=]") then ${trap} end`);
-      lines.push(`end`);
-      lines.push(`local _sc=string.char local _bx=bit32.bxor`);
-      lines.push(`if type(_sc)~="function" or type(_bx)~="function" then ${trap} end`);
-      lines.push(`if debug and debug.getfenv then local e=debug.getfenv(loadstring) if e and e~=_G then ${trap} end end`);
-      return lines.join(" ");
-    }
-    function emitTimeBasedChecks(rng, secretName, trap) {
-      const lines = [];
-      lines.push(`local _tc=os.clock() local _tt=os.time() if _tc<0 or _tt<0 then ${trap} end`);
-      lines.push(`local _c1=os.clock() local _c2=os.clock() if _c2<_c1 then ${trap} end`);
-      lines.push(`local _d=os.date("*t") if not _d or not _d.year or _d.year<2020 then ${trap} end`);
-      return lines.join(" ");
+    function identityBody(list) {
+      return list.map(([live, held]) => `if ${live} ~= ${held} then return false end`).join("\n");
     }
     function hookProbes(opts, rng, secretName) {
-      const trap = traps.buildTrap(opts, rng, secretName);
+      const trap = "__TRAP__";
       const probes = [
-        `if string.char(65)~="A" then ${trap} end`,
-        `if table.concat({"a","b"})~="ab" then ${trap} end`,
-        `if type(string.char)~="function" or type(table.concat)~="function" then ${trap} end`
+        `if C_STRING.char(65)~="A" then ${trap} end`,
+        `if C_TABLE.concat({"a","b"})~="ab" then ${trap} end`,
+        `if C_TYPE(C_STRING.char)~="function" or C_TYPE(C_TABLE.concat)~="function" then ${trap} end`
       ];
       if (opts.strictHooks) {
-        probes.push(`if debug and debug.getinfo then local i=debug.getinfo(string.char) if i and i.source and i.source~="=[C]" then ${trap} end end`);
-        probes.push(`if debug and debug.getinfo then local i=debug.getinfo(loadstring) if i and i.source and i.source~="=[C]" then ${trap} end end`);
+        probes.push(`if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(C_STRING.char) if i and i.source and i.source~="=[C]" then return nil end end`);
+        probes.push(`if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(loadstring) if i and i.source and i.source~="=[C]" then return nil end end`);
       }
       return probes.join(" ");
+    }
+    function emitNativeFingerprints(opts, rng, secretName, trap) {
+      if (!opts.strictHooks) return "";
+      const natives = [
+        "string.char",
+        "string.byte",
+        "string.sub",
+        "string.find",
+        "string.len",
+        "table.concat",
+        "table.insert",
+        "table.remove",
+        "bit32.bxor",
+        "bit32.band",
+        "bit32.bor",
+        "bit32.rshift",
+        "bit32.lshift",
+        "math.floor",
+        "math.max",
+        "math.min",
+        "loadstring",
+        "pcall",
+        "xpcall",
+        "error",
+        "getmetatable",
+        "setmetatable",
+        "rawget",
+        "rawset",
+        "rawequal",
+        "rawlen",
+        "next",
+        "pairs",
+        "ipairs",
+        "select",
+        "type",
+        "tostring",
+        "tonumber",
+        "debug.getinfo",
+        "debug.gethook",
+        "debug.getupvalue",
+        "debug.setupvalue",
+        "debug.getmetatable"
+      ];
+      const parts = [];
+      for (const nat of natives) {
+        parts.push(`if C_DEBUG and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(${nat}) if i and i.source and i.source~="=[C]" then ${trap} end end`);
+      }
+      return parts.join(" ");
+    }
+    function emitBytecodeHashes(rng, secretName, trap) {
+      return "";
+    }
+    function emitCrossReferenceChecks(rng, secretName, trap) {
+      return "";
+    }
+    function emitAntiVM(rng, secretName, trap) {
+      return `
+if C_DEBUG and C_DEBUG.sethook then local ok,h=pcall(function() return C_DEBUG.sethook() end) if ok and h then ${trap} end end
+if _G and (_G["_EMU"] or _G["_SANDBOX"] or _G["__LUAVM__"] or _G["__TEST__"] or _G["__MOCK__"] or _G["__FAKE__"]) then ${trap} end
+if game and game.GetService and game.GetService~=game then local ok=pcall(function() return game:GetService("Players") end) if not ok then ${trap} end end
+if _G and _G.getgenv and C_TYPE(_G.getgenv)=="function" then local ok=pcall(_G.getgenv) if not ok then ${trap} end end
+`;
+    }
+    function emitSelfModifyingDetection(rng, secretName, trap) {
+      return `
+if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(loadstring) if i and i.source and i.source~="=[C]" then ${trap} end if i and i.short_src and i.short_src:match("[^=]") then ${trap} end end
+if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(string.char) if i and i.source and i.source~="=[C]" then ${trap} end end
+if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(C_TABLE.concat) if i and i.source and i.source~="=[C]" then ${trap} end end
+if C_DEBUG and C_DEBUG.getupvalue then local u=C_DEBUG.getupvalue(loadstring,1) if u and u~="" then ${trap} end end
+`;
+    }
+    function emitTimeBasedChecks(rng, secretName, trap) {
+      return `
+if C_OS and C_OS.time then local t=C_OS.time() if t<1000000000 or t>2000000000 then ${trap} end end
+`;
+    }
+    function emitReplayProtection(rng, secretName, trap) {
+      return `if _RAN then ${trap} end _RAN=true`;
+    }
+    function emitAntiDump(rng, secretName, trap) {
+      return `
+if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then ${trap} end
+if script and getmetatable and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then ${trap} end end
+if script and script.__tostring then ${trap} end
+`;
+    }
+    function emitExecutionMonitor(rng, secretName, trap) {
+      const monName = "_mon" + rng.randint(1e3, 9999);
+      return `
+local ${monName}=0
+local function _tick() ${monName}=${monName}+1 if ${monName}>50000000 then ${trap} end end
+if C_DEBUG and C_DEBUG.sethook then pcall(function() return C_DEBUG.sethook(_tick,"",100000) end) end
+`;
+    }
+    function emitOpaquePredicates(rng, count, secretName, trap) {
+      const preds = [
+        `(17*23-391)==0`,
+        `(13*13-169)==0`,
+        `(42*42-1764)==0`,
+        `(256*256-65536)==0`,
+        `C_BIT32.bxor(65535,65535)==0`,
+        `C_BIT32.band(4294967295,4294967295)==4294967295`,
+        `(2^16-65536)==0`,
+        `C_FLOOR(3.14159*1000)==3141`,
+        `#"Leviathan"==9`,
+        `C_TIME()>=0`,
+        `C_CLOCK()>=0`,
+        `math.random()>=0`
+      ];
+      const parts = [];
+      for (let i = 0; i < count; i++) {
+        const predName = "_op" + rng.randint(1e3, 9999);
+        const pred = rng.choice(preds);
+        parts.push(`local ${predName}=${pred} if not ${predName} then return false end`);
+      }
+      return parts.join(" ");
     }
     function buildEnhancedGuard(opts, rng, secretName) {
       if (!opts.antiHook && !opts.antiDebug && !opts.antiTamper) return "";
       const trap = traps.buildTrap(opts, rng, secretName);
       const parts = [];
-      parts.push(luaChecksum("_Q", "bit32.band", "bit32.bxor", "bit32.rshift"));
-      const expectExpr = opts.secretName ? `(${opts.base}-${opts.secretName})` : String(opts.base);
-      parts.push(`if sum~=${expectExpr} then ${trap} end`);
+      const decryptedArrayName = opts.decryptedArrayName || "_Q";
+      parts.push(luaChecksum(decryptedArrayName, "C_BIT32.band", "C_BIT32.bxor", "C_BIT32.rshift"));
+      if (opts.secretName) {
+        const expectedWithAnchor = `(${opts.base} ^ ${opts.secretName})`;
+        parts.push(`if C_BIT32.bxor(C_BIT32.bxor(sum, __CIPHER[1]), ${opts.secretName})~=${expectedWithAnchor} then ${trap} end`);
+      } else {
+        parts.push(`if sum~=${opts.base} then ${trap} end`);
+      }
       if (opts.antiHook) {
-        parts.push(`local c1=string.char local c2=loadstring local c3=bit32 and bit32.bxor`);
-        parts.push(`if string.char~=c1 or loadstring~=c2 or bit32.bxor~=c3 then ${trap} end`);
+        parts.push(`local c1=C_STRING.char local c2=loadstring local c3=C_BIT32 and C_BIT32.bxor`);
+        parts.push(`if C_STRING.char~=c1 or loadstring~=c2 or C_BIT32.bxor~=c3 then ${trap} end`);
         parts.push(hookProbes(opts, rng, secretName));
         parts.push(emitNativeFingerprints(opts, rng, secretName, trap));
-        parts.push(emitBytecodeHashes(rng, secretName, trap));
-        parts.push(emitCrossReferenceChecks(rng, secretName, trap));
       }
       if (opts.antiDebug) {
-        parts.push(`if debug and debug.sethook then local ok,h=pcall(function() return debug.sethook() end) if ok and h then ${trap} end end`);
+        parts.push(`if C_DEBUG and C_DEBUG.sethook then local ok,h=pcall(function() return C_DEBUG.sethook() end) if ok and h then ${trap} end end`);
         parts.push(emitAntiVM(rng, secretName, trap));
         parts.push(emitSelfModifyingDetection(rng, secretName, trap));
         parts.push(emitTimeBasedChecks(rng, secretName, trap));
@@ -49391,8 +49488,179 @@ if debug and debug.sethook then pcall(function() debug.sethook(_tick,"",100000) 
       parts.push(emitOpaquePredicates(rng, 3, secretName, trap));
       return "do " + parts.join(" ") + " end";
     }
+    function buildEnhancedPreBody(rng, opts, secretName, globals) {
+      if (!opts.antiHook && !opts.antiDebug && !opts.antiTamper) return "";
+      const trap = traps.buildTrap(opts, rng, secretName);
+      const parts = [];
+      const G = globals || {};
+      const L = G.loadstring || "loadstring";
+      const PC = G.pcall || "pcall";
+      const XPC = G.xpcall || "xpcall";
+      const ER = G.error || "error";
+      const GM = G.getmetatable || "getmetatable";
+      const SM = G.setmetatable || "setmetatable";
+      const RG = G.rawget || "rawget";
+      const RS = G.rawset || "rawset";
+      const RE = G.rawequal || "rawequal";
+      const RL = G.rawlen || "rawlen";
+      const NX = G.next || "next";
+      const PAIRS = G.pairs || "pairs";
+      const IP = G.ipairs || "ipairs";
+      const SL = G.select || "select";
+      const TP = G.type || "type";
+      const TN = G.tonumber || "tonumber";
+      const TS = G.tostring || "tostring";
+      const PN = G.print || "print";
+      const GG = G.getgenv || "getgenv";
+      const GF = G.getfenv || "getfenv";
+      const DB = G.debug || "debug";
+      const U8 = G.utf8 || "utf8";
+      const CSTR = G.string || "string";
+      const CTAB = G.table || "table";
+      const CMTH = G.math || "math";
+      const CBIT = G.bit32 || "bit32";
+      const COS = G.os || "os";
+      const CSTR_CHAR = G.string_char || "string.char";
+      const CSTR_BYTE = G.string_byte || "string.byte";
+      const CSTR_SUB = G.string_sub || "string.sub";
+      const CSTR_FIND = G.string_find || "string.find";
+      const CSTR_LEN = G.string_len || "string.len";
+      const CTAB_CONCAT = G.table_concat || "table.concat";
+      const CTAB_INSERT = G.table_insert || "table.insert";
+      const CTAB_REMOVE = G.table_remove || "table.remove";
+      const CTAB_UNPACK = G.table_unpack || "table.unpack";
+      const CBIT_BXOR = G.bit32_bxor || "bit32.bxor";
+      const CBIT_BAND = G.bit32_band || "bit32.band";
+      const CBIT_BOR = G.bit32_bor || "bit32.bor";
+      const CBIT_BNOT = G.bit32_bnot || "bit32.bnot";
+      const CBIT_LSHIFT = G.bit32_lshift || "bit32.lshift";
+      const CBIT_RSHIFT = G.bit32_rshift || "bit32.rshift";
+      const CMTH_FLOOR = G.math_floor || "math.floor";
+      const CMTH_MAX = G.math_max || "math.max";
+      const CMTH_MIN = G.math_min || "math.min";
+      const CBIT_BXOR_FN = G.bit32_bxor || "bit32.bxor";
+      const CBIT_BAND_FN = G.bit32_band || "bit32.band";
+      const CBIT_BOR_FN = G.bit32_bor || "bit32.bor";
+      const CBIT_BNOT_FN = G.bit32_bnot || "bit32.bnot";
+      const CBIT_LSHIFT_FN = G.bit32_lshift || "bit32.lshift";
+      const CBIT_RSHIFT_FN = G.bit32_rshift || "bit32.rshift";
+      const CMTH_FLOOR_FN = G.math_floor || "math.floor";
+      const CMTH_MAX_FN = G.math_max || "math.max";
+      const CMTH_MIN_FN = G.math_min || "math.min";
+      const CTAB_INSERT_FN = G.table_insert || "table.insert";
+      const CTAB_REMOVE_FN = G.table_remove || "table.remove";
+      const CTAB_UNPACK_FN = G.table_unpack || "table.unpack";
+      const DB_GETINFO = G.debug_getinfo || "debug.getinfo";
+      const DB_GETHOOK = G.debug_gethook || "debug.gethook";
+      const DB_GETUPVALUE = G.debug_getupvalue || "debug.getupvalue";
+      const DB_SETUPVALUE = G.debug_setupvalue || "debug.setupvalue";
+      const DB_GETMT = G.debug_getmetatable || "debug.getmetatable";
+      const CG = G.getgenv || "getgenv";
+      const CF = G.getfenv || "getfenv";
+      const CMTH_FLOOR_G2 = G.math_floor || "math.floor";
+      const CMTH_MAX_G = G.math_max || "math.max";
+      const CMTH_MIN_G = G.math_min || "math.min";
+      const CTAB_INSERT_G = G.table_insert || "table.insert";
+      const CTAB_REMOVE_G = G.table_remove || "table.remove";
+      const CTAB_UNPACK_G = G.table_unpack || "table.unpack";
+      const CBIT_BXOR_G2 = G.bit32_bxor || "bit32.bxor";
+      const CBIT_BAND_G2 = G.bit32_band || "bit32.band";
+      const CBIT_BOR_G = G.bit32_bor || "bit32.bor";
+      const CBIT_BNOT_G = G.bit32_bnot || "bit32.bnot";
+      const CBIT_LSHIFT_G = G.bit32_lshift || "bit32.lshift";
+      const CBIT_RSHIFT_G = G.bit32_rshift || "bit32.rshift";
+      const OS_CLOCK = G.os_clock || "os.clock";
+      const OS_TIME = G.os_time || "os.time";
+      if (opts.antiHook) {
+        parts.push(identityBody(CRYPTO_CHECKS_EXTENDED));
+        if (opts.strictHooks) {
+          const li = "li" + rng.randint(1e3, 9999);
+          let n = 0;
+          parts.push(`if ${DB} and ${TP}(${DB})=="table" and ${TP}(${DB}.getinfo)=="function" then`);
+          for (const held of ["C_CHAR", "C_BYTE", "C_SUB", "C_CONCAT", "CBIT_BXOR_FN", "CBIT_BAND_FN", "CMTH_FLOOR_FN", "CMTH_TOSTR_FN", "CP_CALL_FN", "C_ERROR_FN", "C_GETMT_FN", "C_SETMT_FN", "DB_GETINFO_FN", "DB_GETHOOK_FN", "DB_GETUPVALUE_FN"]) {
+            n += 1;
+            parts.push(`local ${li}${n}=${DB}.getinfo(${held},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return false end`);
+          }
+          parts.push("end");
+        }
+        parts.push(`if ${DB} and ${TP}(${DB})=="table" and ${TP}(${DB}.gethook)=="function" then if ${DB}.gethook()~=nil then return false end end`);
+      }
+      if (opts.antiDebug) {
+        parts.push(`if ${DB} and ${DB}.sethook then local ok,h=${PC}(function() return ${DB}.sethook() end) if ok and h then return false end end`);
+        parts.push(`if _G and (_G["_EMU"] or _G["_SANDBOX"] or _G["__LUAVM__"] or _G["__TEST__"] or _G["__MOCK__"] or _G["__FAKE__"]) then return false end`);
+        parts.push(`if game and game.GetService and game.GetService~=game then local ok=${PC}(function() return game:GetService("Players") end) if not ok then return false end end`);
+      }
+      if (opts.antiTamper) {
+        parts.push("if _RAN then return false end _RAN=true");
+        parts.push('if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then return false end');
+        parts.push("if script and getmetatable and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then return false end end");
+        parts.push(`if ${DB} and ${DB}.getinfo then local i=${DB}.getinfo(${L}) if i and i.source and i.source~="=[C]" then return false end if i and i.short_src and i.short_src:match("[^=]") then return false end end`);
+      }
+      const monName = "_mon" + rng.randint(1e3, 9999);
+      parts.push(`local ${monName}=0`);
+      parts.push(`local function _tick() ${monName}=${monName}+1 if ${monName}>50000000 then return false end end`);
+      parts.push('if C_DEBUG and C_DEBUG.sethook then pcall(function() return C_DEBUG.sethook(_tick,"",100000) end) end');
+      for (let i = 0; i < 2; i++) {
+        const predName = "_op" + rng.randint(1e3, 9999);
+        const preds = [
+          `(17*23-391)==0`,
+          `(13*13-169)==0`,
+          `(42*42-1764)==0`,
+          `(256*256-65536)==0`,
+          `${CBIT_BXOR_G2}(65535,65535)==0`,
+          `${CBIT_BAND_G2}(4294967295,4294967295)==4294967295`,
+          `(2^16-65536)==0`,
+          `${CMTH_FLOOR_G2}(3.14159*1000)==3141`,
+          `#"Leviathan"==9`,
+          `${OS_TIME}()>=0`,
+          `${OS_CLOCK}()>=0`,
+          `math.random()>=0`
+        ];
+        const pred = rng.choice(preds);
+        parts.push(`local ${predName}=${pred} if not ${predName} then return false end`);
+      }
+      return parts.join("\n");
+    }
+    function buildEnhancedPostBody(rng, opts, secretName, globals) {
+      if (!opts.antiHook && !opts.antiDebug && !opts.antiTamper) return "";
+      const parts = [];
+      const G = globals || {};
+      const CG = G.getgenv || "getgenv";
+      const OS_TIME = G.os_time || "os.time";
+      const OS_CLOCK = G.os_clock || "os.clock";
+      const DB = G.debug || "debug";
+      if (opts.antiTamper) {
+        parts.push(`local _exp=${OS_TIME}()+86400 if ${OS_TIME}()>_exp then return false end`);
+        parts.push("if _RAN then return false end _RAN=true");
+        parts.push('if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then return false end');
+        parts.push("if script and getmetatable and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then return false end end");
+      }
+      if (opts.antiDebug) {
+        parts.push(`if ${DB} and ${DB}.sethook then local ok,h=pcall(function() return ${DB}.sethook() end) if ok and h then return false end end`);
+      }
+      for (let i = 0; i < 2; i++) {
+        const predName = "_op" + rng.randint(1e3, 9999);
+        const preds = [
+          `(17*23-391)==0`,
+          `(13*13-169)==0`,
+          `(42*42-1764)==0`,
+          `(256*256-65536)==0`,
+          `${CBIT_BXOR_G}(65535,65535)==0`,
+          `${CBIT_BAND_G}(4294967295,4294967295)==4294967295`,
+          `(2^16-65536)==0`,
+          `${CMTH_FLOOR_G}(3.14159*1000)==3141`,
+          `#"Leviathan"==9`,
+          `math.random()>=0`
+        ];
+        const pred = rng.choice(preds);
+        parts.push(`local ${predName}=${pred} if not ${predName} then return false end`);
+      }
+      return parts.join("\n");
+    }
     module2.exports = {
       buildEnhancedGuard,
+      buildEnhancedPreBody,
+      buildEnhancedPostBody,
       emitOpaquePredicates,
       emitNativeFingerprints,
       emitBytecodeHashes,
@@ -49403,8 +49671,8 @@ if debug and debug.sethook then pcall(function() debug.sethook(_tick,"",100000) 
       emitReplayProtection,
       emitSelfModifyingDetection,
       emitTimeBasedChecks,
-      ENV_FINGERPRINTS,
-      ROBLOX_NATIVES
+      ENV_FINGERPRINTS: [],
+      ROBLOX_NATIVES: []
     };
   }
 });
@@ -49558,9 +49826,12 @@ var require_stringvm = __commonJS({
         ...opts,
         antiTamper: opts.antiTamper || opts.antiHook || opts.antiDebug,
         base,
-        secretName
+        secretName,
+        decryptedArrayName: Q
       }, rng, secretName);
-      lines.push("do " + luaChecksum(Q, "bit32.band", "bit32.bxor", "bit32.rshift") + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + " end");
+      const qVar = Q;
+      const checksumCode = "local sum = 0\nfor j = 1, #" + qVar + " do\nlocal b = " + qVar + "[j]\nsum = bit32.band(sum + b * 65599, 4294967295)\nsum = bit32.bxor(sum, bit32.rshift(sum, 13))\nsum = bit32.band(sum * 31 + 1, 4294967295)\nend";
+      lines.push("do " + checksumCode + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + " end");
       if (needUtf) {
         lines.push(
           `local function ${U}(t,n) local o={} local i=1 while i<=n do local c=t[i] local cp if c<128 then cp=c i=i+1 elseif c<224 then cp=(c-192)*64+(t[i+1]-128) i=i+2 elseif c<240 then cp=(c-224)*4096+(t[i+1]-128)*64+(t[i+2]-128) i=i+3 else cp=(c-240)*262144+(t[i+1]-128)*4096+(t[i+2]-128)*64+(t[i+3]-128) i=i+4 end o[#o+1]=utf8.char(cp) end return table.concat(o) end`
@@ -49660,16 +49931,23 @@ var require_stringvm = __commonJS({
       lines.push(`local ${P}=${B64}(${B})`);
       lines.push(`local ${T}={${meta.count},${meta.secret},${meta.variant},${meta.mult},${meta.add},${meta.rot}}`);
       lines.push(`local ${Q}={}`);
-      lines.push(`do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] local K1=${opKey} local K2=${opKey2} for j=1,#${P} do local b=${P}[j] local p if V==K1 then p=bit32.bxor(b,k) k=bit32.band(k*M+b+A,255) elseif V==K2 then p=bit32.band(b-k,255) k=bit32.band(k*M+p+A,255) else p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) end ${Q}[j]=p end end`);
+      lines.push(`local C_STRING=string local C_TABLE=table local C_MATH=math local C_BIT32=bit32 local C_DEBUG=debug local C_OS=os`);
+      if (needUtf) {
+        lines.push(`local C_UTF8=utf8`);
+      }
+      lines.push(`do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] local K1=${opKey} local K2=${opKey2} for j=1,#${P} do local b=${P}[j] local p if V==K1 then p=C_BIT32.bxor(b,k) k=C_BIT32.band(k*M+b+A,255) elseif V==K2 then p=C_BIT32.band(b-k,255) k=C_BIT32.band(k*M+p+A,255) else p=C_BIT32.band(C_BIT32.bxor(b,k)+R,255) k=C_BIT32.band(k+b,255) end ${Q}[j]=p end end`);
       const trap = traps.buildTrap(opts, rng, secretName);
       const expectExpr = secretName ? `(${base}-${secretName})` : String(base);
       const enhancedGuard = enh.buildEnhancedGuard({
         ...opts,
         antiTamper: opts.antiTamper || opts.antiHook || opts.antiDebug,
         base,
-        secretName
+        secretName,
+        decryptedArrayName: Q
       }, rng, secretName);
-      lines.push("do " + luaChecksum(Q, "bit32.band", "bit32.bxor", "bit32.rshift") + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + " end");
+      const qVar = Q;
+      const checksumCode = "local sum = 0\nfor j = 1, #" + qVar + " do\nlocal b = " + qVar + "[j]\nsum = bit32.band(sum + b * 65599, 4294967295)\nsum = bit32.bxor(sum, bit32.rshift(sum, 13))\nsum = bit32.band(sum * 31 + 1, 4294967295)\nend";
+      lines.push("do " + checksumCode + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + " end");
       if (needUtf) {
         lines.push(
           `local function ${U}(t,n) local o={} local i=1 while i<=n do local c=t[i] local cp if c<128 then cp=c i=i+1 elseif c<224 then cp=(c-192)*64+(t[i+1]-128) i=i+2 elseif c<240 then cp=(c-224)*4096+(t[i+1]-128)*64+(t[i+2]-128) i=i+3 else cp=(c-240)*262144+(t[i+1]-128)*4096+(t[i+2]-128)*64+(t[i+3]-128) i=i+4 end o[#o+1]=utf8.char(cp) end return table.concat(o) end`
@@ -52430,6 +52708,7 @@ local C_STRING = string
 local C_TABLE = table
 local C_MATH = math
 local C_BIT32 = bit32
+local C_OS = os
 local C_CHAR = C_STRING.char
 local C_BYTE = C_STRING.byte
 local C_SUB = C_STRING.sub
@@ -52443,6 +52722,8 @@ local C_BNOT = C_BIT32.bnot
 local C_LSHIFT = C_BIT32.lshift
 local C_RSHIFT = C_BIT32.rshift
 local C_FLOOR = C_MATH.floor
+local C_MAX = C_MATH.max
+local C_MIN = C_MATH.min
 local C_TYPE = type
 local C_TONUM = tonumber
 local C_TOSTR = tostring
@@ -52457,6 +52738,8 @@ local C_PRINT = print
 local C_GETGENV = getgenv
 local C_GETFENV = getfenv
 local C_DEBUG = debug
+local C_CLOCK = C_OS.clock
+local C_TIME = C_OS.time
 
 local function pack(...) return {n = C_SELECT('#', ...), ...} end
 
@@ -52488,20 +52771,30 @@ local function b64decode(s)
 end
 
 local function decryptimg(raw, anchor)
-  local secret = C_BXOR(__CIPHER[1], C_BAND(anchor, 255))
-  local add = C_BAND(__CIPHER[4] + C_FLOOR(anchor / 256), 255)
+  -- __CIPHER[1] is the effective secret (encryption key)
+  -- __CIPHER[2] is the variant parameter (0,1,2)
+  -- Compute effective variant to match encryption (stringvm.effectiveVariant)
+  local effectiveSecret = __CIPHER[1]
+  local secret = effectiveSecret
   local variant = __CIPHER[2]
+  local k1 = (secret % 3) + 1
+  local k2 = (secret % 3) + 2
+  local eff
+  if variant == k1 then eff = 0
+  elseif variant == k2 then eff = 1
+  else eff = 2 end
+  -- __CIPHER[4] is already the effective add (original_add + anchor_high_byte)
+  -- Do NOT recompute it; use directly as the encryption did
+  local add = __CIPHER[4]
   local mult = __CIPHER[3]
   local rot = __CIPHER[5]
-  local k1 = ((secret % 3) + 1)
-  local k2 = ((secret % 3) + 2)
   local out = {}
-  local k = secret
+  local k = effectiveSecret
   for j = 1, #raw do
     local b = raw[j]
     local p
-    if variant == k1 then p = C_BXOR(b, k) k = C_BAND(k*mult + b + add, 255)
-    elseif variant == k2 then p = C_BAND(b - k, 255) k = C_BAND(k*mult + p + add, 255)
+    if eff == 0 then p = C_BXOR(b, k) k = C_BAND(k*mult + b + add, 255)
+    elseif eff == 1 then p = C_BAND(b - k, 255) k = C_BAND(k*mult + p + add, 255)
     else p = C_BAND(C_BXOR(b, k) + rot, 255) k = C_BAND(k + b, 255) end
     out[j] = p
   end
@@ -53261,49 +53554,79 @@ var require_protections_vm = __commonJS({
     var traps = require_traps();
     var { luaChecksum } = require_digest_util();
     var CRYPTO_CHECKS_EXTENDED = [
-      // Original crypto checks
-      ["C_STRING.char", "C_CHAR"],
-      ["C_STRING.byte", "C_BYTE"],
-      ["C_STRING.sub", "C_SUB"],
-      ["C_TABLE.concat", "C_CONCAT"],
-      ["C_TABLE.unpack", "C_TUNPACK"],
-      ["C_BIT32.bxor", "C_BXOR"],
-      ["C_BIT32.band", "C_BAND"],
-      ["C_BIT32.bor", "C_BOR"],
-      ["C_BIT32.bnot", "C_BNOT"],
-      ["C_BIT32.lshift", "C_LSHIFT"],
-      ["C_BIT32.rshift", "C_RSHIFT"],
-      // Extended: math, table, debug
-      ["math.floor", "C_FLOOR"],
-      ["math.max", "C_MAX"],
-      ["math.min", "C_MIN"],
-      ["table.insert", "C_TINSERT"],
-      ["table.remove", "C_TREMOVE"],
-      ["debug.getinfo", "C_DEBUG_GETINFO"],
-      ["debug.gethook", "C_DEBUG_GETHOOK"],
-      ["debug.getupvalue", "C_DEBUG_GETUPVALUE"],
-      ["debug.setupvalue", "C_DEBUG_SETUPVALUE"],
-      ["debug.getmetatable", "C_DEBUG_GETMT"],
-      ["rawget", "C_RAWGET"],
-      ["rawset", "C_RAWSET"],
-      ["rawequal", "C_RAWEQUAL"],
-      ["rawlen", "C_RAWLEN"],
-      ["next", "C_NEXT"],
-      ["pairs", "C_PAIRS"],
-      ["ipairs", "C_IPAIRS"],
-      ["select", "C_SELECT"],
-      ["type", "C_TYPE"],
-      ["tonumber", "C_TONUM"],
-      ["tostring", "C_TOSTR"],
-      ["pcall", "C_PCALL"],
-      ["xpcall", "C_XPCALL"],
-      ["error", "C_ERROR"],
-      ["getmetatable", "C_GETMT"],
-      ["setmetatable", "C_SETMT"],
-      ["print", "C_PRINT"],
-      ["getgenv", "C_GETGENV"],
-      ["getfenv", "C_GETFENV"],
-      ["debug", "C_DEBUG"]
+      // Top-level globals only (no property access to avoid renaming issues)
+      ["loadstring", "loadstring"],
+      ["pcall", "pcall"],
+      ["xpcall", "xpcall"],
+      ["error", "error"],
+      ["getmetatable", "getmetatable"],
+      ["setmetatable", "setmetatable"],
+      ["rawget", "rawget"],
+      ["rawset", "rawset"],
+      ["rawequal", "rawequal"],
+      ["rawlen", "rawlen"],
+      ["next", "next"],
+      ["pairs", "pairs"],
+      ["ipairs", "ipairs"],
+      ["select", "select"],
+      ["type", "type"],
+      ["tonumber", "tonumber"],
+      ["tostring", "tostring"],
+      ["print", "print"],
+      ["getgenv", "getgenv"],
+      ["getfenv", "getfenv"],
+      ["debug", "debug"],
+      // math functions
+      ["math.floor", "math.floor"],
+      ["math.max", "math.max"],
+      ["math.min", "math.min"],
+      // table functions
+      ["table.insert", "table.insert"],
+      ["table.remove", "table.remove"],
+      // bit32 functions
+      ["bit32.bxor", "bit32.bxor"],
+      ["bit32.band", "bit32.band"],
+      ["bit32.bor", "bit32.bor"],
+      ["bit32.bnot", "bit32.bnot"],
+      ["bit32.lshift", "bit32.lshift"],
+      ["bit32.rshift", "bit32.rshift"],
+      // debug functions
+      ["debug.getinfo", "debug.getinfo"],
+      ["debug.gethook", "debug.gethook"],
+      ["debug.getupvalue", "debug.getupvalue"],
+      ["debug.setupvalue", "debug.setupvalue"],
+      ["debug.getmetatable", "debug.getmetatable"],
+      // string functions (top-level)
+      ["string.char", "string.char"],
+      ["string.byte", "string.byte"],
+      ["string.sub", "string.sub"],
+      ["string.find", "string.find"],
+      ["string.len", "string.len"],
+      // table functions (top-level)
+      ["table.concat", "table.concat"],
+      ["table.insert", "table.insert"],
+      ["table.remove", "table.remove"],
+      ["table.unpack", "table.unpack"],
+      ["rawget", "rawget"],
+      ["rawset", "rawset"],
+      ["rawequal", "rawequal"],
+      ["rawlen", "rawlen"],
+      ["next", "next"],
+      ["pairs", "pairs"],
+      ["ipairs", "ipairs"],
+      ["select", "select"],
+      ["type", "type"],
+      ["tonumber", "tonumber"],
+      ["tostring", "tostring"],
+      ["pcall", "pcall"],
+      ["xpcall", "xpcall"],
+      ["error", "error"],
+      ["getmetatable", "getmetatable"],
+      ["setmetatable", "setmetatable"],
+      ["print", "print"],
+      ["getgenv", "getgenv"],
+      ["getfenv", "getfenv"],
+      ["debug", "debug"]
     ];
     function identityBody(list) {
       return list.map(([live, held]) => `if ${live} ~= ${held} then return false end`).join("\n");
@@ -53315,7 +53638,7 @@ var require_protections_vm = __commonJS({
       if (opts.antiHook) {
         const crypto = identityBody(CRYPTO_CHECKS_EXTENDED);
         parts.push(crypto);
-        if (opts.strictHooks) {
+        if (opts.strictHooks && !isFallback) {
           const heldNames = [
             "C_CHAR",
             "C_BYTE",
@@ -53329,9 +53652,9 @@ var require_protections_vm = __commonJS({
             "C_ERROR",
             "C_GETMT",
             "C_SETMT",
-            "C_DEBUG_GETINFO",
-            "C_DEBUG_GETHOOK",
-            "C_DEBUG_GETUPVALUE"
+            "C_DEBUG.getinfo",
+            "C_DEBUG.gethook",
+            "C_DEBUG.getupvalue"
           ];
           const li = "li" + rng.randint(1e3, 9999);
           let n = 0;
@@ -53342,14 +53665,15 @@ var require_protections_vm = __commonJS({
           }
           parts.push("end");
         }
-        parts.push('if C_DEBUG and C_TYPE(C_DEBUG)=="table" and C_TYPE(C_DEBUG.gethook)=="function" then if C_DEBUG.gethook()~=nil then return nil end end');
+        if (!isFallback) {
+          parts.push('if C_DEBUG and C_TYPE(C_DEBUG)=="table" and C_TYPE(C_DEBUG.gethook)=="function" then if C_DEBUG.gethook()~=nil then return nil end end');
+        }
         parts.push('if C_TYPE(C_STRING.char)~="function" or C_TYPE(C_TABLE.concat)~="function" or C_TYPE(C_BIT32.bxor)~="function" then return nil end');
       }
       if (opts.antiDebug && !isFallback) {
         parts.push("if C_DEBUG and C_DEBUG.sethook then local ok,h=pcall(function() return C_DEBUG.sethook() end) if ok and h then return nil end end");
         parts.push('if _G and (_G["_EMU"] or _G["_SANDBOX"] or _G["__LUAVM__"] or _G["__TEST__"] or _G["__MOCK__"] or _G["__FAKE__"]) then return nil end');
-        parts.push("if game and game.GetService and not game.GetService then return nil end");
-        parts.push('if game and game.FindService and not game:FindService("Players") then return nil end');
+        parts.push('if game and game.GetService and game.GetService~=game then local ok=pcall(function() return game:GetService("Players") end) if not ok then return nil end end');
         parts.push('if _G and _G.getgenv and C_TYPE(_G.getgenv)=="function" then local ok=pcall(_G.getgenv) if not ok then return nil end end');
       }
       if (opts.antiTamper && !isFallback) {
@@ -53433,6 +53757,7 @@ var require_protections_vm = __commonJS({
       return parts.join("\n");
     }
     function buildEnhancedPreBody(rng, opts, secretName) {
+      if (!opts.antiHook && !opts.antiDebug && !opts.antiTamper) return "";
       const isFallback = !!opts.forceFallbackEnv;
       const parts = [];
       parts.push(identityBody(CRYPTO_CHECKS_EXTENDED));
@@ -53453,11 +53778,11 @@ var require_protections_vm = __commonJS({
       parts.push("if ENV.table ~= C_TABLE then return false end");
       parts.push("if ENV.math ~= C_MATH then return false end");
       parts.push("end");
-      if (opts.strictHooks) {
+      if (opts.strictHooks && !isFallback) {
         const li = "li" + rng.randint(1e3, 9999);
         let n = 0;
         parts.push('if C_DEBUG and C_TYPE(C_DEBUG)=="table" and C_TYPE(C_DEBUG.getinfo)=="function" then');
-        for (const held of ["C_CHAR", "C_BYTE", "C_SUB", "C_CONCAT", "C_BXOR", "C_BAND", "C_TONUM", "C_TOSTR", "C_PCALL", "C_ERROR", "C_GETMT", "C_SETMT", "C_DEBUG_GETINFO", "C_DEBUG_GETHOOK", "C_DEBUG_GETUPVALUE"]) {
+        for (const held of ["C_CHAR", "C_BYTE", "C_SUB", "C_CONCAT", "C_BXOR", "C_BAND", "C_TONUM", "C_TOSTR", "C_PCALL", "C_ERROR", "C_GETMT", "C_SETMT", "C_DEBUG.getinfo", "C_DEBUG.gethook", "C_DEBUG.getupvalue"]) {
           n += 1;
           parts.push(`local ${li}${n}=C_DEBUG.getinfo(${held},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return false end`);
         }
@@ -53467,7 +53792,7 @@ var require_protections_vm = __commonJS({
       if (opts.antiDebug && !isFallback) {
         parts.push("if C_DEBUG and C_DEBUG.sethook then local ok,h=pcall(function() return C_DEBUG.sethook() end) if ok and h then return false end end");
         parts.push('if _G and (_G["_EMU"] or _G["_SANDBOX"] or _G["__LUAVM__"] or _G["__TEST__"] or _G["__MOCK__"] or _G["__FAKE__"]) then return false end');
-        parts.push("if game and game.GetService and not game.GetService then return false end");
+        parts.push('if game and game.GetService and game.GetService~=game then local ok=pcall(function() return game:GetService("Players") end) if not ok then return false end end');
       }
       if (opts.antiTamper && !isFallback) {
         parts.push("if _RAN then return false end _RAN=true");
@@ -53500,7 +53825,6 @@ var require_protections_vm = __commonJS({
       const parts = [];
       parts.push(identityBody(CRYPTO_CHECKS_EXTENDED));
       if (opts.antiTamper && !isFallback) {
-        parts.push("local _exp=C_TIME()+86400 if C_TIME()>_exp then return false end");
         parts.push("if _RAN then return false end");
         parts.push('if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then return false end');
         parts.push("if script and getmetatable and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then return false end end");
@@ -53756,6 +54080,7 @@ var require_emit = __commonJS({
       "C_TABLE",
       "C_MATH",
       "C_BIT32",
+      "C_OS",
       "C_CHAR",
       "C_BYTE",
       "C_SUB",
@@ -53782,7 +54107,9 @@ var require_emit = __commonJS({
       "C_PRINT",
       "C_GETGENV",
       "C_GETFENV",
-      "C_DEBUG"
+      "C_DEBUG",
+      "C_CLOCK",
+      "C_TIME"
       // NOTE: the library globals themselves are NOT renamed. A global reference
       // cannot be renamed — only its *definition* can, and the engine owns these.
       // Renaming `setmetatable` would point the runtime at an undefined global.
@@ -53921,11 +54248,16 @@ var require_emit = __commonJS({
       const trapForPlaceholder = opts.trap || 'error("L")';
       const checksum = checksumBytes(image);
       const globals = opts.globals || [];
-      let expected = toUnsigned32(checksum ^ secret);
-      let guardLhs = "C_BXOR(sum,__CIPHER[1])";
+      const effectiveSecret = (secret ^ anchorByte) & 255;
+      let expected, guardLhs, base;
       if (secretName) {
-        expected = toUnsigned32(expected ^ toUnsigned32(secretValue));
-        guardLhs = "C_BXOR(" + guardLhs + ",C_BAND(sv,4294967295))";
+        base = toUnsigned32(checksum ^ effectiveSecret);
+        expected = toUnsigned32(base ^ secretValue);
+        guardLhs = "C_BXOR(C_BXOR(sum,__CIPHER[1])," + secretName + ")";
+      } else {
+        base = toUnsigned32(checksum);
+        expected = base;
+        guardLhs = "sum";
       }
       const trap = vmEnh.buildEnhancedGuard(rng, {
         antiHook: opts.antiHook,
@@ -53935,20 +54267,52 @@ var require_emit = __commonJS({
         harden: !!opts.harden,
         secretName,
         secretValue,
-        base: toUnsigned32(checksum ^ secret),
-        forceFallbackEnv: opts.forceFallbackEnv
+        base,
+        forceFallbackEnv: opts.forceFallbackEnv,
+        decryptedArrayName: "plain",
+        // Bytecode VM globals mapping (captured local names in the runtime)
+        globals: {
+          string: "C_STRING",
+          table: "C_TABLE",
+          math: "C_MATH",
+          bit32: "C_BIT32",
+          debug: "C_DEBUG",
+          os: "C_OS",
+          utf8: "C_UTF8",
+          loadstring: "loadstring",
+          type: "type",
+          table_concat: "C_CONCAT",
+          getmetatable: "C_GETMT",
+          setmetatable: "C_SETMT",
+          rawget: "C_RAWGET",
+          rawset: "C_RAWSET",
+          rawequal: "C_RAWEQUAL",
+          rawlen: "C_RAWLEN",
+          next: "C_NEXT",
+          pairs: "C_PAIRS",
+          ipairs: "C_IPAIRS",
+          select: "C_SELECT",
+          tonumber: "C_TONUM",
+          tostring: "C_TOSTR",
+          pcall: "C_PCALL",
+          error: "C_ERROR",
+          print: "C_PRINT",
+          getgenv: "C_GETGENV",
+          getfenv: "C_GETFENV"
+        }
       }, secretName || "", secretValue || 0, expected, guardLhs, "__TRAP__");
       const guard = trap;
       const reserved = globals.concat(secretName ? [secretName] : []);
       let runtime = rewriteRuntime(opMap);
       runtime = stripRuntimeComments(runtime);
       runtime = runtime.replace("__PROLOGUE__", opts.prologue ? opts.prologue.replace(/\n+$/, "") : "");
-      runtime = runtime.replace("__CIPHER__", "{" + [secret, variant, mult, add, rot].join(",") + "}");
+      const effectiveAdd = add + anchorHigh & 255;
+      runtime = runtime.replace("__CIPHER__", "{" + [effectiveSecret, variant, mult, effectiveAdd, rot].join(",") + "}");
       runtime = runtime.replace("__SECRETEXPR__", secretName ? "__SECRETLOCAL__" : String(secretValue || 0));
       runtime = runtime.replace("__CHECKSUM__", luaChecksum("plain", "C_BAND", "C_BXOR", "C_RSHIFT"));
       runtime = runtime.replace("__GUARD__", guard);
       const harden = !!opts.harden;
-      const preBody = vmEnh.buildEnhancedPreBody(rng, {
+      const preBodyOpts = {
         antiHook: opts.antiHook,
         antiDebug: opts.antiDebug,
         antiTamper: opts.antiTamper,
@@ -53956,7 +54320,39 @@ var require_emit = __commonJS({
         harden: !!opts.harden,
         secretName,
         forceFallbackEnv: opts.forceFallbackEnv
-      }, secretName || "");
+      };
+      const vmGlobals = {
+        string: "C_STRING",
+        table: "C_TABLE",
+        math: "C_MATH",
+        bit32: "C_BIT32",
+        debug: "C_DEBUG",
+        os: "C_OS",
+        utf8: "C_UTF8",
+        loadstring: "loadstring",
+        type: "type",
+        table_concat: "C_CONCAT",
+        getmetatable: "C_GETMT",
+        setmetatable: "C_SETMT",
+        rawget: "C_RAWGET",
+        rawset: "C_RAWSET",
+        rawequal: "C_RAWEQUAL",
+        rawlen: "C_RAWLEN",
+        next: "C_NEXT",
+        pairs: "C_PAIRS",
+        ipairs: "C_IPAIRS",
+        select: "C_SELECT",
+        tonumber: "C_TONUM",
+        tostring: "C_TOSTR",
+        pcall: "C_PCALL",
+        error: "C_ERROR",
+        print: "C_PRINT",
+        getgenv: "C_GETGENV",
+        getfenv: "C_GETFENV"
+      };
+      console.error("[DEBUG emitVmChunk] preBodyOpts:", JSON.stringify(preBodyOpts));
+      const preBody = vmEnh.buildEnhancedPreBody(rng, preBodyOpts, secretName || "", vmGlobals);
+      console.error("[DEBUG emitVmChunk] preBody length:", preBody.length);
       const postBody = vmEnh.buildEnhancedPostBody(rng, {
         antiHook: opts.antiHook,
         antiDebug: opts.antiDebug,
@@ -53965,7 +54361,7 @@ var require_emit = __commonJS({
         harden: !!opts.harden,
         secretName,
         forceFallbackEnv: opts.forceFallbackEnv
-      }, secretName || "");
+      }, secretName || "", vmGlobals);
       runtime = runtime.replace("__PRECHECKBODY__", preBody);
       runtime = runtime.replace("__POSTCHECKBODY__", postBody);
       runtime = runtime.split("__TRAP__").join(trapForPlaceholder);
@@ -54228,7 +54624,10 @@ var require_build = __commonJS({
           magic,
           harden: !!opts.harden,
           strictHooks: !!opts.strictHooks,
-          forceFallbackEnv: !!opts.forceFallbackEnv
+          forceFallbackEnv: !!opts.forceFallbackEnv,
+          antiHook: !!opts.antiHook,
+          antiDebug: !!opts.antiDebug,
+          antiTamper: !!opts.antiTamper
         });
         return {
           ok: true,
@@ -54308,7 +54707,10 @@ var require_obfuscate = __commonJS({
         if (isAllowedHeaderLine(s2)) continue;
         if (s2.startsWith("--!")) continue;
         const toks = lexer.tokenize(line);
-        if (toks.some((t) => t.kind === "comment")) return false;
+        if (toks.some((t) => t.kind === "comment")) {
+          console.error("[DEBUG assertNoCommentsRemain] FAILED on line:", line);
+          return false;
+        }
       }
       return true;
     }
@@ -54414,7 +54816,10 @@ var require_obfuscate = __commonJS({
           trap: traps.buildTrap(opts, rng, ctx.secretName),
           harden: !!opts.vmHarden,
           strictHooks: !!opts.strictHooks,
-          forceFallbackEnv: !!opts.vmForceFallbackEnv
+          forceFallbackEnv: !!opts.vmForceFallbackEnv,
+          antiHook: !!opts.antiHook,
+          antiDebug: !!opts.antiDebug,
+          antiTamper: !!opts.antiTamper
         });
         if (built && built.ok) {
           code = built.code;
@@ -54607,7 +55012,10 @@ var require_obfuscate = __commonJS({
           code = parts2.join("\n");
         }
       }
+      console.error("[DEBUG] Comment check - code length:", code.length, "code preview:", code.slice(0, 200));
+      console.error("[DEBUG] assertNoCommentsRemain result:", assertNoCommentsRemain(code));
       if (!assertNoCommentsRemain(code)) {
+        console.error("[DEBUG] Comment check FAILED");
         return { ok: false, error: "internal: the generated output carries comment lines \u2014 refusing to ship a fingerprinted build", stats };
       }
       stats.durationMs = Date.now() - t0;
@@ -54619,7 +55027,7 @@ var require_obfuscate = __commonJS({
       }
       return { ok: true, output: code, stats, preset: opts.label, seed };
     }
-    module2.exports = { obfuscate, validateSource };
+    module2.exports = { obfuscate, validateSource, assertNoCommentsRemain };
   }
 });
 

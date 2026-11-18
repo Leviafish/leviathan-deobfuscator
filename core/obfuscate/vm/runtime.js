@@ -35,6 +35,7 @@ local C_STRING = string
 local C_TABLE = table
 local C_MATH = math
 local C_BIT32 = bit32
+local C_OS = os
 local C_CHAR = C_STRING.char
 local C_BYTE = C_STRING.byte
 local C_SUB = C_STRING.sub
@@ -48,6 +49,8 @@ local C_BNOT = C_BIT32.bnot
 local C_LSHIFT = C_BIT32.lshift
 local C_RSHIFT = C_BIT32.rshift
 local C_FLOOR = C_MATH.floor
+local C_MAX = C_MATH.max
+local C_MIN = C_MATH.min
 local C_TYPE = type
 local C_TONUM = tonumber
 local C_TOSTR = tostring
@@ -62,6 +65,8 @@ local C_PRINT = print
 local C_GETGENV = getgenv
 local C_GETFENV = getfenv
 local C_DEBUG = debug
+local C_CLOCK = C_OS.clock
+local C_TIME = C_OS.time
 
 local function pack(...) return {n = C_SELECT('#', ...), ...} end
 
@@ -93,20 +98,30 @@ local function b64decode(s)
 end
 
 local function decryptimg(raw, anchor)
-  local secret = C_BXOR(__CIPHER[1], C_BAND(anchor, 255))
-  local add = C_BAND(__CIPHER[4] + C_FLOOR(anchor / 256), 255)
+  -- __CIPHER[1] is the effective secret (encryption key)
+  -- __CIPHER[2] is the variant parameter (0,1,2)
+  -- Compute effective variant to match encryption (stringvm.effectiveVariant)
+  local effectiveSecret = __CIPHER[1]
+  local secret = effectiveSecret
   local variant = __CIPHER[2]
+  local k1 = (secret % 3) + 1
+  local k2 = (secret % 3) + 2
+  local eff
+  if variant == k1 then eff = 0
+  elseif variant == k2 then eff = 1
+  else eff = 2 end
+  -- __CIPHER[4] is already the effective add (original_add + anchor_high_byte)
+  -- Do NOT recompute it; use directly as the encryption did
+  local add = __CIPHER[4]
   local mult = __CIPHER[3]
   local rot = __CIPHER[5]
-  local k1 = ((secret % 3) + 1)
-  local k2 = ((secret % 3) + 2)
   local out = {}
-  local k = secret
+  local k = effectiveSecret
   for j = 1, #raw do
     local b = raw[j]
     local p
-    if variant == k1 then p = C_BXOR(b, k) k = C_BAND(k*mult + b + add, 255)
-    elseif variant == k2 then p = C_BAND(b - k, 255) k = C_BAND(k*mult + p + add, 255)
+    if eff == 0 then p = C_BXOR(b, k) k = C_BAND(k*mult + b + add, 255)
+    elseif eff == 1 then p = C_BAND(b - k, 255) k = C_BAND(k*mult + p + add, 255)
     else p = C_BAND(C_BXOR(b, k) + rot, 255) k = C_BAND(k + b, 255) end
     out[j] = p
   end

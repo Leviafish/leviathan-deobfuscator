@@ -64,6 +64,73 @@ function printableRatio(buf) {
   return good / Math.max(1, Math.floor(sample));
 }
 
+// Custom base64 decoder for TSB variant with LPHABET alphabet
+function decodeCustomBase64(str, alphabet) {
+  if (!alphabet || alphabet.length !== 64) return null;
+  const decodeMap = new Uint8Array(256);
+  for (let i = 0; i < 64; i++) {
+    decodeMap[alphabet.charCodeAt(i)] = i;
+  }
+  let out = '';
+  let buffer = 0;
+  let bits = 0;
+  for (let i = 0; i < str.length; i++) {
+    const v = decodeMap[str.charCodeAt(i)];
+    if (v === 0 && str[i] !== alphabet[0]) continue; // skip invalid
+    buffer = (buffer << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out += String.fromCharCode((buffer >> bits) & 0xFF);
+    }
+  }
+  return out;
+}
+
+function extractCustomBase64Table(src) {
+  // Look for: __ALPHABET = "..." (64-char custom base64 alphabet)
+  const alphabetMatch = /(\w+)\s*=\s*"([A-Za-z0-9+\/=]{64})"/.exec(src);
+  if (!alphabetMatch) return null;
+  const alphabet = alphabetMatch[2];
+  // Search the ENTIRE source for large strings (the table is often BEFORE the alphabet)
+  const strings = [];
+  let i = 0;
+  while (i < src.length && strings.length < 200) {
+    if (src.charCodeAt(i) === 34) { // "
+      let j = i + 1;
+      let esc = false;
+      while (j < src.length && j - i < 200000) {
+        const c = src.charCodeAt(j);
+        if (esc) { esc = false; }
+        else if (c === 92) { esc = true; }
+        else if (c === 34) { break; }
+        else if (c === 10) { break; }
+        j++;
+      }
+      if (src.charCodeAt(j) === 34) {
+        const raw = src.slice(i + 1, j);
+        if (raw.length > 500) { // Only large strings
+          strings.push({ raw, start: i, end: j });
+        }
+        i = j + 1;
+        continue;
+      }
+    }
+    i++;
+  }
+  // Filter: keep only strings that use characters from the alphabet (likely encoded)
+  const validStrings = strings.filter(s => {
+    const sample = s.raw.slice(0, Math.min(200, s.raw.length));
+    let valid = 0;
+    for (let k = 0; k < sample.length; k++) {
+      const idx = alphabet.indexOf(sample[k]);
+      if (idx >= 0) valid++;
+    }
+    return valid / sample.length > 0.8; // 80% of chars in alphabet
+  });
+  return { alphabet, strings: validStrings };
+}
+
 function decodeLxmCalls(src) {
   const results = [];
   const strings = collectEscapedStrings(src);
@@ -156,13 +223,59 @@ async function run(source, opts, onProgress) {
     const total = blobs.reduce((a, b) => a + b.size, 0);
     lines.push(`decoded bytes     : ${total} across ${blobs.length} blob(s), ${printableBlobs} mostly-printable`);
   }
+
+  // Try custom base64 string table (TSB variant with LPHABET)
+  let customDecoded = null;
+  if (blobs.length === 0) {
+    onProgress && onProgress({ stage: 'tsb', note: 'scanning custom base64 string table (LPHABET)', pct: 40 });
+    const customTable = extractCustomBase64Table(src);
+    if (customTable && customTable.strings.length > 0) {
+      lines.push(`custom base64 table: FOUND (alphabet=${customTable.alphabet}, ${customTable.strings.length} large strings)`);
+      const decodedStrings = [];
+      for (const s of customTable.strings) {
+        const decoded = decodeCustomBase64(s.raw, customTable.alphabet);
+        if (decoded) {
+          decodedStrings.push(decoded);
+          const printable = extractPrintable(Buffer.from(decoded, 'latin1'));
+          for (const p of printable) {
+            if (p.length >= 4 && allStrings.size < 3000) allStrings.add(p);
+          }
+        }
+      }
+      lines.push(`custom base64 decoded: ${decodedStrings.length} strings`);
+      // Try to find embedded Lua in concatenated decoded data
+      const concat = decodedStrings.join('');
+      if (concat.length > 200) {
+        const stripped = concat.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+        if (/\b(local|function)\b/.test(stripped) && /\bend\b/.test(stripped)) {
+          const printableRatio = (stripped.match(/[\x20-\x7e\n]/g) || []).length / stripped.length;
+          if (printableRatio > 0.7) {
+            customDecoded = stripped;
+            lines.push(`embedded Lua payload: FOUND in custom base64 table (${customDecoded.length} bytes)`);
+          }
+        }
+      }
+    }
+  }
+
   onProgress && onProgress({ stage: 'tsb', note: 'recovering constants from decoded blobs', pct: 65 });
 
   const strs = [...allStrings];
   lines.push(`strings recovered : ${strs.length}`);
 
-  if (blobs.length === 0 && strs.length === 0 && !/TSB/i.test(src.slice(0, 2048))) {
-    return { ok: false, rejected: true, error: 'no TSB/buffer-VM structures found (no lxm blobs, no string pool)' };
+  if (blobs.length === 0 && strs.length === 0 && !/TSB/i.test(src.slice(0, 2048)) && !customDecoded) {
+    return { ok: false, rejected: true, error: 'no TSB/buffer-VM structures found (no lxm blobs, no string pool, no custom base64 table)' };
+  }
+
+  if (customDecoded) {
+    onProgress && onProgress({ stage: 'tsb', note: 'embedded Lua payload recovered from custom base64 table', pct: 95 });
+    return {
+      ok: true,
+      output: customDecoded,
+      log: [...lines, `embedded Lua payload : FOUND in custom base64 table — returned as the deobfuscated source`],
+      stats: { blobs: blobs.length, strings: strs.length, embeddedPayload: true, customBase64: true, note: 'TSB variant: custom base64 string table decoded, embedded Lua payload recovered' },
+      artifacts: [{ name: 'strings.txt', content: strs.join('\n') }],
+    };
   }
 
   const embedded = findEmbeddedLua(blobs);

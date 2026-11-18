@@ -96,6 +96,14 @@ const SIGNATURES = [
       if (h.length > 0) return { confidence: definitive ? 1 : Math.min(1, 0.65 + h.length * 0.08), hits: definitive ? [...h, 'watermark+layout fingerprint'] : h };
       const vm = structuralVmScore(src);
       if (vm > 120 && /\bLPH\b|luraph/i.test(src)) return { confidence: 0.55, hits: ['structural+keyword'] };
+      // TSB/variant detection: VM dispatch + setmetatable + bit32/bxor + large string tables
+      const vmDispatch = (src.match(/if\s+\w+\s*[=~]=\s*\d+\s*then/g) || []).length;
+      const hasSetmetatable = /setmetatable/.test(src);
+      const hasBxor = /\b(bxor|BXOR)\b/.test(src) || /bit32\.bxor/.test(src);
+      const hasLargeStringTable = /local\s+\w+\s*=\s*\{\s*"[^"]{500,}"/.test(src) || /=\s*\{\s*"[A-Za-z0-9+/=]{500,}"/.test(src);
+      if (vmDispatch >= 20 && hasSetmetatable && hasBxor && (hasLargeStringTable || /LPH/i.test(src))) {
+        return { confidence: 0.7, hits: [`vm-dispatch:${vmDispatch}`, 'setmetatable', 'bxor', hasLargeStringTable ? 'large-string-table' : 'LPH-keyword'] };
+      }
       return null;
     },
   },

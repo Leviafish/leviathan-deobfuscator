@@ -219,8 +219,11 @@ function emitPool(pool, opts = {}) {
     antiTamper: opts.antiTamper || opts.antiHook || opts.antiDebug,
     base: base,
     secretName: secretName,
+    decryptedArrayName: Q,
   }, rng, secretName);
-  lines.push('do ' + luaChecksum(Q, 'bit32.band', 'bit32.bxor', 'bit32.rshift') + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + ' end');
+  const qVar = Q;
+  const checksumCode = 'local sum = 0\nfor j = 1, #' + qVar + ' do\nlocal b = ' + qVar + '[j]\nsum = bit32.band(sum + b * 65599, 4294967295)\nsum = bit32.bxor(sum, bit32.rshift(sum, 13))\nsum = bit32.band(sum * 31 + 1, 4294967295)\nend';
+  lines.push('do ' + checksumCode + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + ' end');
   if (needUtf) {
     lines.push(
       `local function ${U}(t,n) local o={} local i=1 while i<=n do local c=t[i] local cp if c<128 then cp=c i=i+1 elseif c<224 then cp=(c-192)*64+(t[i+1]-128) i=i+2 elseif c<240 then cp=(c-224)*4096+(t[i+1]-128)*64+(t[i+2]-128) i=i+3 else cp=(c-240)*262144+(t[i+1]-128)*4096+(t[i+2]-128)*64+(t[i+3]-128) i=i+4 end o[#o+1]=utf8.char(cp) end return table.concat(o) end`
@@ -363,7 +366,12 @@ function emitProgramLoader(blob, rng, opts = {}) {
   lines.push(`local ${P}=${B64}(${B})`);
   lines.push(`local ${T}={${meta.count},${meta.secret},${meta.variant},${meta.mult},${meta.add},${meta.rot}}`);
   lines.push(`local ${Q}={}`);
-  lines.push(`do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] local K1=${opKey} local K2=${opKey2} for j=1,#${P} do local b=${P}[j] local p if V==K1 then p=bit32.bxor(b,k) k=bit32.band(k*M+b+A,255) elseif V==K2 then p=bit32.band(b-k,255) k=bit32.band(k*M+p+A,255) else p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) end ${Q}[j]=p end end`);
+  // Capture globals as locals to survive renaming and ensure availability
+  lines.push(`local C_STRING=string local C_TABLE=table local C_MATH=math local C_BIT32=bit32 local C_DEBUG=debug local C_OS=os`);
+  if (needUtf) {
+    lines.push(`local C_UTF8=utf8`);
+  }
+  lines.push(`do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] local K1=${opKey} local K2=${opKey2} for j=1,#${P} do local b=${P}[j] local p if V==K1 then p=C_BIT32.bxor(b,k) k=C_BIT32.band(k*M+b+A,255) elseif V==K2 then p=C_BIT32.band(b-k,255) k=C_BIT32.band(k*M+p+A,255) else p=C_BIT32.band(C_BIT32.bxor(b,k)+R,255) k=C_BIT32.band(k+b,255) end ${Q}[j]=p end end`);
   // Enhanced guard for program loader (same protections as pool)
   const trap = traps.buildTrap(opts, rng, secretName);
   const expectExpr = secretName ? `(${base}-${secretName})` : String(base);
@@ -372,8 +380,11 @@ function emitProgramLoader(blob, rng, opts = {}) {
     antiTamper: opts.antiTamper || opts.antiHook || opts.antiDebug,
     base: base,
     secretName: secretName,
+    decryptedArrayName: Q,
   }, rng, secretName);
-  lines.push('do ' + luaChecksum(Q, 'bit32.band', 'bit32.bxor', 'bit32.rshift') + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + ' end');
+  const qVar = Q;
+  const checksumCode = 'local sum = 0\nfor j = 1, #' + qVar + ' do\nlocal b = ' + qVar + '[j]\nsum = bit32.band(sum + b * 65599, 4294967295)\nsum = bit32.bxor(sum, bit32.rshift(sum, 13))\nsum = bit32.band(sum * 31 + 1, 4294967295)\nend';
+  lines.push('do ' + checksumCode + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + ' end');
   if (needUtf) {
     lines.push(
       `local function ${U}(t,n) local o={} local i=1 while i<=n do local c=t[i] local cp if c<128 then cp=c i=i+1 elseif c<224 then cp=(c-192)*64+(t[i+1]-128) i=i+2 elseif c<240 then cp=(c-224)*4096+(t[i+1]-128)*64+(t[i+2]-128) i=i+3 else cp=(c-240)*262144+(t[i+1]-128)*4096+(t[i+2]-128)*64+(t[i+3]-128) i=i+4 end o[#o+1]=utf8.char(cp) end return table.concat(o) end`

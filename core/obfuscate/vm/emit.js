@@ -186,11 +186,12 @@ const RUNTIME_IDENTS = [
   'nproto', 'ncode', 'nconst', 'nslots', 'nctrl', 'nlabel', 'nup', 'ncell',
   'isvar', 'nargs',
   // the captured natives — every one of them is a local the interpreter owns
-  'C_STRING', 'C_TABLE', 'C_MATH', 'C_BIT32', 'C_CHAR', 'C_BYTE', 'C_SUB',
+  'C_STRING', 'C_TABLE', 'C_MATH', 'C_BIT32', 'C_OS', 'C_CHAR', 'C_BYTE', 'C_SUB',
   'C_CONCAT', 'C_TUNPACK', 'C_UNPACK', 'C_BXOR', 'C_BAND', 'C_BOR', 'C_BNOT',
   'C_LSHIFT', 'C_RSHIFT', 'C_FLOOR', 'C_TYPE', 'C_TONUM', 'C_TOSTR', 'C_SELECT',
   'C_PCALL', 'C_ERROR', 'C_RAWGET', 'C_RAWSET', 'C_GETMT', 'C_SETMT',
   'C_PRINT', 'C_GETGENV', 'C_GETFENV', 'C_DEBUG',
+  'C_CLOCK', 'C_TIME',
   // NOTE: the library globals themselves are NOT renamed. A global reference
   // cannot be renamed — only its *definition* can, and the engine owns these.
   // Renaming `setmetatable` would point the runtime at an undefined global.
@@ -420,11 +421,17 @@ function emitVmChunk(image, rng, opts = {}) {
   //
   // Everything stays UNSIGNED 32-bit: bit32 in Luau returns unsigned values,
   // which is what the JS side produces with `>>> 0`.
-  let expected = toUnsigned32(checksum ^ secret);
-  let guardLhs = 'C_BXOR(sum,__CIPHER[1])';
+  // The effective secret used for encryption/decryption
+  const effectiveSecret = (secret ^ anchorByte) & 0xff;
+  let expected, guardLhs, base;
   if (secretName) {
-    expected = toUnsigned32(expected ^ toUnsigned32(secretValue));
-    guardLhs = 'C_BXOR(' + guardLhs + ',C_BAND(sv,4294967295))';
+    base = toUnsigned32(checksum ^ effectiveSecret);
+    expected = toUnsigned32(base ^ secretValue);
+    guardLhs = 'C_BXOR(C_BXOR(sum,__CIPHER[1]),' + secretName + ')';
+  } else {
+    base = toUnsigned32(checksum);
+    expected = base;
+    guardLhs = 'sum';
   }
   // Enhanced guard with all advanced protections (anti-hook, anti-debug, anti-tamper, anti-vm, anti-dump, etc.)
   const trap = vmEnh.buildEnhancedGuard(rng, {
@@ -435,8 +442,39 @@ function emitVmChunk(image, rng, opts = {}) {
     harden: !!opts.harden,
     secretName: secretName,
     secretValue: secretValue,
-    base: toUnsigned32(checksum ^ secret),
+    base,
     forceFallbackEnv: opts.forceFallbackEnv,
+    decryptedArrayName: 'plain',
+    // Bytecode VM globals mapping (captured local names in the runtime)
+    globals: {
+      string: 'C_STRING',
+      table: 'C_TABLE',
+      math: 'C_MATH',
+      bit32: 'C_BIT32',
+      debug: 'C_DEBUG',
+      os: 'C_OS',
+      utf8: 'C_UTF8',
+      loadstring: 'loadstring',
+      type: 'type',
+      table_concat: 'C_CONCAT',
+      getmetatable: 'C_GETMT',
+      setmetatable: 'C_SETMT',
+      rawget: 'C_RAWGET',
+      rawset: 'C_RAWSET',
+      rawequal: 'C_RAWEQUAL',
+      rawlen: 'C_RAWLEN',
+      next: 'C_NEXT',
+      pairs: 'C_PAIRS',
+      ipairs: 'C_IPAIRS',
+      select: 'C_SELECT',
+      tonumber: 'C_TONUM',
+      tostring: 'C_TOSTR',
+      pcall: 'C_PCALL',
+      error: 'C_ERROR',
+      print: 'C_PRINT',
+      getgenv: 'C_GETGENV',
+      getfenv: 'C_GETFENV',
+    },
   }, secretName || '', secretValue || 0, expected, guardLhs, '__TRAP__');
   const guard = trap;
   // the secret anchor and every global name are reserved: the runtime must
@@ -482,7 +520,9 @@ function emitVmChunk(image, rng, opts = {}) {
   // inside the image loader, right next to the checksum guard that consumes
   // it. The first thing a reader sees is the encrypted image — pure data.
   runtime = runtime.replace('__PROLOGUE__', opts.prologue ? opts.prologue.replace(/\n+$/, '') : '');
-  runtime = runtime.replace('__CIPHER__', '{' + [secret, variant, mult, add, rot].join(',') + '}');
+  // __CIPHER[4] must be the effective add (original_add + anchor_high_byte) for the runtime
+  const effectiveAdd = (add + anchorHigh) & 0xff;
+  runtime = runtime.replace('__CIPHER__', '{' + [effectiveSecret, variant, mult, effectiveAdd, rot].join(',') + '}');
   // the secret anchor is injected AFTER the renaming: the runtime must never
   // shadow it, and the guard must read the real local.
   runtime = runtime.replace('__SECRETEXPR__', secretName ? '__SECRETLOCAL__' : String(secretValue || 0));
@@ -495,7 +535,7 @@ function emitVmChunk(image, rng, opts = {}) {
   // machinery only — a script that wraps `print` or `tostring` for its own
   // reasons must not trip the build.
   const harden = !!opts.harden;
-  const preBody = vmEnh.buildEnhancedPreBody(rng, {
+  const preBodyOpts = {
     antiHook: opts.antiHook,
     antiDebug: opts.antiDebug,
     antiTamper: opts.antiTamper,
@@ -503,7 +543,39 @@ function emitVmChunk(image, rng, opts = {}) {
     harden: !!opts.harden,
     secretName: secretName,
     forceFallbackEnv: opts.forceFallbackEnv,
-  }, secretName || '');
+  };
+  const vmGlobals = {
+    string: 'C_STRING',
+    table: 'C_TABLE',
+    math: 'C_MATH',
+    bit32: 'C_BIT32',
+    debug: 'C_DEBUG',
+    os: 'C_OS',
+    utf8: 'C_UTF8',
+    loadstring: 'loadstring',
+    type: 'type',
+    table_concat: 'C_CONCAT',
+    getmetatable: 'C_GETMT',
+    setmetatable: 'C_SETMT',
+    rawget: 'C_RAWGET',
+    rawset: 'C_RAWSET',
+    rawequal: 'C_RAWEQUAL',
+    rawlen: 'C_RAWLEN',
+    next: 'C_NEXT',
+    pairs: 'C_PAIRS',
+    ipairs: 'C_IPAIRS',
+    select: 'C_SELECT',
+    tonumber: 'C_TONUM',
+    tostring: 'C_TOSTR',
+    pcall: 'C_PCALL',
+    error: 'C_ERROR',
+    print: 'C_PRINT',
+    getgenv: 'C_GETGENV',
+    getfenv: 'C_GETFENV',
+  };
+  console.error('[DEBUG emitVmChunk] preBodyOpts:', JSON.stringify(preBodyOpts));
+  const preBody = vmEnh.buildEnhancedPreBody(rng, preBodyOpts, secretName || '', vmGlobals);
+  console.error('[DEBUG emitVmChunk] preBody length:', preBody.length);
   const postBody = vmEnh.buildEnhancedPostBody(rng, {
     antiHook: opts.antiHook,
     antiDebug: opts.antiDebug,
@@ -512,7 +584,7 @@ function emitVmChunk(image, rng, opts = {}) {
     harden: !!opts.harden,
     secretName: secretName,
     forceFallbackEnv: opts.forceFallbackEnv,
-  }, secretName || '');
+  }, secretName || '', vmGlobals);
   runtime = runtime.replace('__PRECHECKBODY__', preBody);
   runtime = runtime.replace('__POSTCHECKBODY__', postBody);
   runtime = runtime.split('__TRAP__').join(trapForPlaceholder);
