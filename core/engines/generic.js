@@ -13,8 +13,12 @@ function collectStrings(src) {
 }
 
 async function run(source, opts, onProgress) {
+  onProgress && onProgress({ stage: 'generic', note: 'pre-processing with cleaner', pct: 10 });
+  const { cleanCode } = require('../cleaner');
+  const preProcessed = await cleanCode(source, { useAI: false });
+  
   onProgress && onProgress({ stage: 'generic', note: 'unwrapping loaders + beautify', pct: 40 });
-  const src = String(source || '');
+  const src = String(preProcessed || '');
   const strings = collectStrings(src);
   const urls = [...new Set((src.match(URL_RE) || []).map((s) => s.slice(0, 200)))].slice(0, 80);
   const notes = [];

@@ -574,7 +574,149 @@ function defineCommands() {
         await i.reply({ embeds: [em] });
       },
     },
-  ];
+    {
+      name: 'giveaway',
+    description: 'Create a giveaway',
+    options: [
+      { name: 'duration', type: 3, description: 'Duration (e.g. 1h, 30m, 1d)', required: true },
+      { name: 'winners', type: 4, description: 'Number of winners', required: false },
+      { name: 'prize', type: 3, description: 'Prize description', required: true },
+      { name: 'channel', type: 7, description: 'Channel to host giveaway', required: false },
+    ],
+    dm_permission: false,
+    run: async (i) => {
+      const durationMs = parseDurationSafe(i.options.getString('duration'));
+      if (!durationMs) return i.reply({ content: 'duration like 1h / 30m / 1d', flags: MessageFlags.Ephemeral });
+      if (durationMs > 7 * 86400000) return i.reply({ content: 'max 7 days', flags: MessageFlags.Ephemeral });
+      const winners = Math.max(1, Math.min(20, i.options.getInteger('winners') || 1));
+      const prize = i.options.getString('prize').slice(0, 100);
+      const channel = i.options.getChannel('channel') || i.channel;
+
+      const em = new EmbedBuilder()
+        .setTitle('🎉 GIVEAWAY')
+        .setColor(COLOR.gold)
+        .setDescription(`**Prize:** ${prize}\n**Winners:** ${winners}\n**Ends:** <t:${Math.floor((Date.now() + durationMs) / 1000)}:R> (<t:${Math.floor((Date.now() + durationMs) / 1000)}:f>)\n**Hosted by:** ${i.user}\n\nReact with 🎉 to enter!`)
+        .setFooter({ text: `Giveaway ID: ${i.id}` })
+        .setTimestamp(Date.now() + durationMs);
+
+      await i.reply({ embeds: [em], fetchReply: true }).then(async (msg) => {
+        await msg.react('🎉');
+
+        const gid = `giveaway:${i.guildId}:${msg.id}`;
+        const data = {
+          guildId: i.guildId,
+          channelId: channel.id,
+          messageId: msg.id,
+          prize,
+          winners,
+          endsAt: Date.now() + durationMs,
+          ended: false,
+          participants: [],
+        };
+        store.setGiveaway(gid, data);
+
+        setTimeout(async () => {
+          const gw = store.getGiveaway(gid);
+          if (!gw || gw.ended) return;
+          gw.ended = true;
+          store.saveGiveaway(gid);
+
+          const channel = i.client.channels.cache.get(gw.channelId);
+          if (!channel) return;
+          const msg = await channel.messages.fetch(gw.messageId).catch(() => null);
+          if (!msg) return;
+
+          const participants = gw.participants || [];
+          if (participants.length === 0) {
+            const em = new EmbedBuilder().setTitle('🎉 Giveaway Ended').setColor(COLOR.bad)
+              .setDescription(`**Prize:** ${gw.prize}\n**No participants** — no winner`);
+            return msg.edit({ embeds: [em], components: [] });
+          }
+
+          const shuffled = [...participants].sort(() => Math.random() - 0.5);
+          const winners = shuffled.slice(0, gw.winners);
+          const winnerMentions = winners.map(id => `<@${id}>`).join(', ');
+
+          const em = new EmbedBuilder()
+            .setTitle('🎉 GIVEAWAY ENDED')
+            .setColor(COLOR.ok)
+            .setDescription(`**Prize:** ${gw.prize}\n**Winner(s):** ${winnerMentions}\n\nCongratulations!`)
+            .setFooter({ text: `Giveaway ID: ${gid}` });
+
+          await msg.edit({ embeds: [em], components: [] }).catch(() => {});
+          await channel.send(`🎉 Congratulations ${winnerMentions}! You won **${gw.prize}**!`).catch(() => {});
+        }, durationMs);
+      });
+    },
+  },
+  {
+    name: 'clear',
+    description: 'Clear messages (improved: supports user filter, before/after, bot-only)',
+    options: [
+      { name: 'amount', type: 4, description: 'Number of messages to delete (1-100)', required: true },
+      { name: 'user', type: 6, description: 'Only delete messages from this user', required: false },
+      { name: 'bot', type: 5, description: 'Only delete bot messages', required: false },
+      { name: 'before', type: 3, description: 'Delete messages before this message ID', required: false },
+      { name: 'after', type: 3, description: 'Delete messages after this message ID', required: false },
+      { name: 'contains', type: 3, description: 'Only delete messages containing this text', required: false },
+    ],
+    dm_permission: false,
+    run: async (i) => {
+      const amount = Math.max(1, Math.min(100, i.options.getInteger('amount')));
+      const user = i.options.getUser('user');
+      const botOnly = i.options.getBoolean('bot');
+      const beforeId = i.options.getString('before');
+      const afterId = i.options.getString('after');
+      const contains = i.options.getString('contains');
+
+      if (!i.member.permissions.has('ManageMessages')) {
+        return i.reply({ content: 'need Manage Messages permission', flags: MessageFlags.Ephemeral });
+      }
+      if (!i.guild.members.me.permissions.has('ManageMessages')) {
+        return i.reply({ content: 'I need Manage Messages permission', flags: MessageFlags.Ephemeral });
+      }
+
+      await i.deferReply({ flags: MessageFlags.Ephemeral });
+
+      let fetched;
+      try {
+        const options = { limit: 100 };
+        if (beforeId) options.before = beforeId;
+        if (afterId) options.after = afterId;
+        fetched = await i.channel.messages.fetch(options);
+      } catch (e) {
+        return i.editReply({ content: 'failed to fetch messages', flags: MessageFlags.Ephemeral });
+      }
+
+      let messages = [...fetched.values()];
+      if (user) messages = messages.filter(m => m.author.id === user.id);
+      if (botOnly) messages = messages.filter(m => m.author.bot);
+      if (contains) messages = messages.filter(m => m.content.includes(contains));
+      messages = messages.slice(0, amount);
+
+      if (messages.length === 0) {
+        return i.editReply({ content: 'no messages matched', flags: MessageFlags.Ephemeral });
+      }
+
+      try {
+        if (messages.length === 1) {
+          await messages[0].delete();
+        } else {
+          await i.channel.bulkDelete(messages, true);
+        }
+      } catch (e) {
+        return i.editReply({ content: 'failed to delete (messages may be >14 days old)', flags: MessageFlags.Ephemeral });
+      }
+
+      const details = [];
+      if (user) details.push(`from <@${user.id}>`);
+      if (botOnly) details.push('bot only');
+      if (contains) details.push(`containing "${contains}"`);
+
+      await i.editReply({ content: `🗑️ deleted ${messages.length} message${messages.length > 1 ? 's' : ''} ${details.join(' ')}` });
+    }
+  },
+  ]
   return RAW.map((c) => ui.withEmoji(c, 'fun'));
 }
 

@@ -95,6 +95,10 @@ const WORKER_TASKS = {
     const { beautify } = require('./beautify');
     return { output: beautify(checkedSource(payload)) };
   },
+  clean: (payload) => {
+    const { cleanCode } = require('./cleaner');
+    return { output: cleanCode(checkedSource(payload)) };
+  },
   clyde: (payload) => {
     if (!clydeMod) return { rejected: true, reason: 'vendor_missing' };
     const source = checkedSource(payload);

@@ -238,32 +238,58 @@ function emit(ir, opts = {}) {
   }
 
   // --- 3. disassembly --------------------------------------------------------
-  lines.push('-- --- block disassembly ------------------------------------------------');
-  lines.push('');
-  for (const b of ir.blocks.slice(0, MAX_RENDERED_BLOCKS)) {
-    lines.push('-- block ' + b.number + '  slots=' + b.instructionCount +
-      '  pool=' + b.poolCount + '  key=' + hex32(b.key));
-    for (const v of b.pool) {
-      lines.push('--   pool  ' + luaValue(v));
+  // Only include disassembly for small outputs.  For Vxeze the lifted output
+  // is huge (200KB+) and not human-readable as raw disassembly.  The artifacts
+  // (lifted.txt, blocks.json, constants.txt) carry the full data.
+  const MAX_DISASM_BYTES = 80 * 1024;
+  const disasm = ir.blocks.map((b) => b.instructions.map((ins) =>
+    String(ins.slot).padStart(4) + '  op=' + String(ins.op).padStart(2) + '  ' +
+    String(ins.name || '?').padEnd(26) + '  ' + renderOperands(ins) +
+    (ins.srcPos ? '  @' + ins.srcPos : '')).join('\n')).join('\n\n');
+
+  if (disasm.length <= MAX_DISASM_BYTES) {
+    lines.push('-- --- block disassembly ------------------------------------------------');
+    lines.push('');
+    for (const b of ir.blocks.slice(0, MAX_RENDERED_BLOCKS)) {
+      lines.push('-- block ' + b.number + '  slots=' + b.instructionCount +
+        '  pool=' + b.poolCount + '  key=' + hex32(b.key));
+      for (const v of b.pool) {
+        lines.push('--   pool  ' + luaValue(v));
+      }
+      for (const ins of b.instructions) {
+        lines.push('--   ' + String(ins.slot).padStart(4) + '  op=' + String(ins.op).padStart(2) +
+          '  ' + String(ins.name || '?').padEnd(26) + '  ' + renderOperands(ins) +
+          (ins.srcPos ? '  @' + ins.srcPos : ''));
+      }
+      lines.push('');
     }
-    for (const ins of b.instructions) {
-      lines.push('--   ' + String(ins.slot).padStart(4) + '  op=' + String(ins.op).padStart(2) +
-        '  ' + String(ins.name || '?').padEnd(26) + '  ' + renderOperands(ins) +
-        (ins.srcPos ? '  @' + ins.srcPos : ''));
-    }
+    lines.push('');
+  } else {
+    lines.push('-- --- block disassembly (suppressed — ' + disasm.length + ' bytes, see lifted.txt artifact) ---');
     lines.push('');
   }
 
   // --- 4. lifted pseudo-Lua --------------------------------------------------
+  // Suppress inline if too large; the lifted.txt artifact has the full data.
   const lifted = LIFT.liftAll(ir);
-  lines.push('-- --- lifted pseudo-Lua ------------------------------------------------');
-  lines.push('-- registers are 0-based; L<slot> is the instruction slot;');
-  lines.push('-- G/ENV are the global and environment tables; the jump targets are');
-  lines.push('-- the interpreter\'s own pc arithmetic (chain pc == slot + 1).');
-  lines.push('');
-  for (const b of lifted.blocks.slice(0, MAX_RENDERED_BLOCKS)) {
-    lines.push('-- block ' + b.number);
-    for (const line of b.lines) lines.push('--   ' + line);
+  const liftedText = lifted.blocks.map((b) =>
+    '-- block ' + b.number + '\n' + b.lines.map((l) => '--   ' + l).join('\n')
+  ).join('\n\n');
+
+  const MAX_LIFTED_BYTES = 80 * 1024;
+  if (liftedText.length <= MAX_LIFTED_BYTES) {
+    lines.push('-- --- lifted pseudo-Lua ------------------------------------------------');
+    lines.push('-- registers are 0-based; L<slot> is the instruction slot;');
+    lines.push('-- G/ENV are the global and environment tables; the jump targets are');
+    lines.push('-- the interpreter\'s own pc arithmetic (chain pc == slot + 1).');
+    lines.push('');
+    for (const b of lifted.blocks.slice(0, MAX_RENDERED_BLOCKS)) {
+      lines.push('-- block ' + b.number);
+      for (const line of b.lines) lines.push('--   ' + line);
+      lines.push('');
+    }
+  } else {
+    lines.push('-- --- lifted pseudo-Lua (suppressed — ' + liftedText.length + ' bytes, see lifted.txt artifact) ---');
     lines.push('');
   }
 

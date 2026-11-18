@@ -12,6 +12,7 @@ const { RUNTIME_LUA } = require('./runtime');
 const { encryptBytes, decryptBytes } = require('../stringvm');
 const { checksumBytes, toUnsigned32, luaChecksum } = require('./digest-util');
 const { decodeB64 } = require('../fingerprint');
+const vmEnh = require('./protections_vm');
 
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -397,7 +398,7 @@ function emitVmChunk(image, rng, opts = {}) {
   const chunks = [];
   for (let i = 0; i < b64.length; i += chunkSize) chunks.push(b64.slice(i, i + chunkSize));
 
-  const trap = opts.trap || 'error("L")';
+  const trapForPlaceholder = opts.trap || 'error("L")';
   const checksum = checksumBytes(image);
 
   // The global accessors are GONE: they used to be a plaintext table
@@ -425,10 +426,19 @@ function emitVmChunk(image, rng, opts = {}) {
     expected = toUnsigned32(expected ^ toUnsigned32(secretValue));
     guardLhs = 'C_BXOR(' + guardLhs + ',C_BAND(sv,4294967295))';
   }
-  // The checksum guard reports a bad image by returning nil; the CALLER
-  // applies the trap. A trap raised inside loadimage() would only end
-  // loadimage() — and the caller would then continue with a nil image.
-  const guard = `if ${guardLhs}~=${expected} then return nil end`;
+  // Enhanced guard with all advanced protections (anti-hook, anti-debug, anti-tamper, anti-vm, anti-dump, etc.)
+  const trap = vmEnh.buildEnhancedGuard(rng, {
+    antiHook: opts.antiHook,
+    antiDebug: opts.antiDebug,
+    antiTamper: opts.antiTamper,
+    strictHooks: opts.strictHooks,
+    harden: !!opts.harden,
+    secretName: secretName,
+    secretValue: secretValue,
+    base: toUnsigned32(checksum ^ secret),
+    forceFallbackEnv: opts.forceFallbackEnv,
+  }, secretName || '', secretValue || 0, expected, guardLhs, '__TRAP__');
+  const guard = trap;
   // the secret anchor and every global name are reserved: the runtime must
   // never shadow them (it lives in a closure that sees the file scope).
   const reserved = globals.concat(secretName ? [secretName] : []);
@@ -485,31 +495,27 @@ function emitVmChunk(image, rng, opts = {}) {
   // machinery only — a script that wraps `print` or `tostring` for its own
   // reasons must not trip the build.
   const harden = !!opts.harden;
-  let preBody = '';
-  let postBody = '';
-  if (harden) {
-    preBody = identityBody(CRYPTO_CHECKS) + '\n' + identityBody(GLOBAL_CHECKS);
-    preBody += '\nif ENV then\nif ENV.string ~= C_STRING then return false end\nif ENV.table ~= C_TABLE then return false end\nif ENV.math ~= C_MATH then return false end\nend';
-    if (opts.strictHooks) {
-      // The source probe: a native reports "=[C]", a Lua-level wrapper does
-      // not. The references are the CAPTURED ones, so a wrapper installed
-      // before the build cannot hide itself by being what we captured.
-      const li = newName(rng, null, reserved);
-      preBody += '\nif C_DEBUG and C_TYPE(C_DEBUG) == "table" and C_TYPE(C_DEBUG.getinfo) == "function" then';
-      let n = 0;
-      for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'C_BXOR', 'C_BAND', 'C_TONUM', 'C_TOSTR']) {
-        n += 1;
-        preBody += `\nlocal ${li}${n} = C_DEBUG.getinfo(${held}, "S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source ~= "=[C]" then return false end`;
-      }
-      preBody += '\nend';
-      // A hook installed by a debugger shows up as an active debug hook.
-      preBody += '\nif C_DEBUG and C_TYPE(C_DEBUG) == "table" and C_TYPE(C_DEBUG.gethook) == "function" then if C_DEBUG.gethook() ~= nil then return false end end';
-    }
-    postBody = identityBody(CRYPTO_CHECKS);
-  }
+  const preBody = vmEnh.buildEnhancedPreBody(rng, {
+    antiHook: opts.antiHook,
+    antiDebug: opts.antiDebug,
+    antiTamper: opts.antiTamper,
+    strictHooks: opts.strictHooks,
+    harden: !!opts.harden,
+    secretName: secretName,
+    forceFallbackEnv: opts.forceFallbackEnv,
+  }, secretName || '');
+  const postBody = vmEnh.buildEnhancedPostBody(rng, {
+    antiHook: opts.antiHook,
+    antiDebug: opts.antiDebug,
+    antiTamper: opts.antiTamper,
+    strictHooks: opts.strictHooks,
+    harden: !!opts.harden,
+    secretName: secretName,
+    forceFallbackEnv: opts.forceFallbackEnv,
+  }, secretName || '');
   runtime = runtime.replace('__PRECHECKBODY__', preBody);
   runtime = runtime.replace('__POSTCHECKBODY__', postBody);
-  runtime = runtime.split('__TRAP__').join(trap);
+  runtime = runtime.split('__TRAP__').join(trapForPlaceholder);
   runtime = runtime.replace('__FORCEENV__', opts.forceFallbackEnv ? 'true' : 'false');
 
   // -------------------------------------------------------------------------

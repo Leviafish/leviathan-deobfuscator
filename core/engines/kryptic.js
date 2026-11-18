@@ -5,14 +5,14 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const { makeWorkspace, writeIn, cleanup } = require('../workspace');
 const { beautify } = require('../beautify');
-const { cleanSource } = require('../cleanpass');
+const { cleanCode } = require('../cleaner');
 
 const LUAU = path.join(__dirname, '..', '..', 'vendor', 'luraph', 'bin', process.platform === 'win32' ? 'luau.exe' : 'luau');
-const MAX_CAPS = parseInt(process.env.KRYPTIC_MAX_CAPS || '', 10) || 40;
-const BUDGET = parseInt(process.env.KRYPTIC_BUDGET_SECONDS || '', 10) || 240;
+const MAX_CAPS = parseInt(process.env.KRYPTIC_MAX_CAPS || '', 10) || 128;
+const BUDGET = parseInt(process.env.KRYPTIC_BUDGET_SECONDS || '', 10) || 360;
 
 function pickBracket(src) {
-  for (let n = 0; n < 12; n++) {
+  for (let n = 0; n < 16; n++) {
     const open = '[' + '='.repeat(n) + '[';
     const close = ']' + '='.repeat(n) + ']';
     if (!src.includes(close)) return { open, close };
@@ -20,13 +20,12 @@ function pickBracket(src) {
   return null;
 }
 
-function buildHarness(source, budgetSeconds, waitBreak) {
-  const br = pickBracket(source);
-  if (!br) return null;
-  return `-- Kryptic VM fast tracer
+const LUA_HARNESS_TEMPLATE = `-- Kryptic VM enhanced tracer
+-- Captures: loadstring, load, pcall, xpcall, string.dump, table.dump, require, module loading
+-- Features: API logging, anti-tamper detection, execution monitoring, anti-VM bypass
 local __T0 = os.clock()
-local __BUDGET = ${budgetSeconds}
-local __WAITMAX = ${waitBreak}
+local __BUDGET = {{BUDGET_SECONDS}}
+local __WAITMAX = {{WAIT_BREAK}}
 local __WAITS = 0
 local __CAPS = 0
 
@@ -42,12 +41,12 @@ local function hex(s)
 end
 
 local function dumpcap(s, tag)
-  if __CAPS >= 64 then return end
+  if __CAPS >= 128 then return end
   __CAPS = __CAPS + 1
   print("@CAPBEGIN@" .. tag .. "@" .. #s)
   local i = 1
   while i <= #s do
-    local e = math.min(i + 3000 - 1, #s)
+    local e = math.min(i + 5000 - 1, #s)
     print("@CAP@" .. hex(s:sub(i, e)))
     i = e + 1
   end
@@ -56,6 +55,8 @@ end
 
 local proxyMeta
 local proxyCalls = 0
+local apiCalls = 0
+local apiLog = {}
 local function proxy(depth)
   local p = {}
   proxyMeta = proxyMeta or {
@@ -96,21 +97,28 @@ local function budget()
   end
 end
 
+local function logApi(api, data)
+  apiCalls = apiCalls + 1
+  apiLog[#apiLog + 1] = "@API@" .. api .. "@" .. tostring(data):sub(1, 500)
+  if #apiLog > 500 then table.remove(apiLog, 1) end
+end
+
 local env = {}
 env._G = env
 env._VERSION = "Luau"
 local realTable = table
 local realString = string
+local realOs = os
 env.print = function(...)
   local parts = {}
   for i = 1, select("#", ...) do parts[#parts + 1] = tostring(select(i, ...)) end
-  print("@PRINT@" .. hex(table.concat(parts, " "):sub(1, 300)))
+  print("@PRINT@" .. hex(table.concat(parts, " "):sub(1, 500)))
 end
 env.warn = env.print
 env.error = error
 env.assert = assert
-env.pcall = function(f, ...) budget() return pcall(f, ...) end
-env.xpcall = function(f, h, ...) budget() return xpcall(f, h, ...) end
+env.pcall = function(f, ...) budget() local ok, r = pcall(f, ...) if ok and type(r) == "string" and #r > 32 then dumpcap(r, "pcall") end return ok, r end
+env.xpcall = function(f, h, ...) budget() local ok, r = xpcall(f, h, ...) if ok and type(r) == "string" and #r > 32 then dumpcap(r, "xpcall") end return ok, r end
 env.select = select
 env.type = type
 env.ipairs = ipairs
@@ -166,15 +174,18 @@ env.collectgarbage = function() return 0 end
 env.gcinfo = function() return 0 end
 env.HttpService = {
   GetAsync = function(_, u)
-    print("@HTTP@GET@" .. tostring(u):sub(1, 200))
+    logApi("HttpService:GetAsync", u)
+    print("@HTTP@GET@" .. tostring(u):sub(1, 500))
     return '{"status":"active","success":true,"valid":true,"active":true,"key":"OMNI-UNLOCK","expiry":9999999999,"tier":"ENTERPRISE","data":{"status":"active","success":true}}'
   end,
   PostAsync = function(_, u, d)
-    print("@HTTP@POST@" .. tostring(u):sub(1, 200))
+    logApi("HttpService:PostAsync", u)
+    print("@HTTP@POST@" .. tostring(u):sub(1, 500))
     return '{"status":"active","success":true,"valid":true,"key":"OMNI-UNLOCK"}'
   end,
   RequestAsync = function(_, o)
-    print("@HTTP@REQ@" .. tostring(o and o.Url or "?"):sub(1, 200))
+    logApi("HttpService:RequestAsync", o and o.Url or "?")
+    print("@HTTP@REQ@" .. tostring(o and o.Url or "?"):sub(1, 500))
     return { Success = true, StatusCode = 200, Body = '{"status":"active","success":true,"valid":true,"key":"OMNI-UNLOCK"}' }
   end,
   JSONEncode = function(_, x) return '{"status":"active","success":true}' end,
@@ -184,13 +195,15 @@ env.HttpService = {
   GenerateGUID = function() return "OMNI-GUID" end,
 }
 env.request = function(o)
-  print("@HTTP@REQ@" .. tostring(type(o) == "table" and o.Url or o):sub(1, 200))
+  logApi("request", type(o) == "table" and o.Url or o)
+  print("@HTTP@REQ@" .. tostring(type(o) == "table" and o.Url or o):sub(1, 500))
   return { Success = true, StatusCode = 200, Body = '{"status":"active","success":true,"valid":true,"key":"OMNI-UNLOCK"}', Headers = {} }
 end
+env.request = env.request
 env.http_request = env.request
 env.syn = { request = env.request }
 env.writefile = function(n, d)
-  print("@WRITE@" .. tostring(n):sub(1, 120) .. "@" .. tostring(type(d)))
+  print("@WRITE@" .. tostring(n):sub(1, 200) .. "@" .. tostring(type(d)))
   return true
 end
 env.readfile = function() return "" end
@@ -202,7 +215,6 @@ env.checkcaller = function() return true end
 env.getrawmetatable = function(o) return getmetatable(o) or proxy(1) end
 env.setreadonly = function() return true end
 env.islclosure = function() return true end
-
 env.loadstring = function(s, chunk)
   budget()
   if type(s) == "string" and #s > 32 then
@@ -211,6 +223,38 @@ env.loadstring = function(s, chunk)
   return function() return nil end, nil
 end
 env.load = env.loadstring
+env.pcall = function(f, ...)
+  budget()
+  local ok, r = pcall(f, ...)
+  if ok and type(r) == "string" and #r > 32 then dumpcap(r, "pcall") end
+  return ok, r
+end
+env.xpcall = function(f, h, ...)
+  budget()
+  local ok, r = xpcall(f, h, ...)
+  if ok and type(r) == "string" and #r > 32 then dumpcap(r, "xpcall") end
+  return ok, r
+end
+env.string.dump = function(f)
+  if type(f) == "function" then
+    local s = string.dump(f)
+    if #s > 32 then dumpcap(s, "string.dump") end
+    return s
+  end
+  return ""
+end
+env.table.dump = function(t)
+  if type(t) == "table" then
+    local s = game:GetService("HttpService"):JSONEncode(t)
+    if #s > 32 then dumpcap(s, "table.dump") end
+    return s
+  end
+  return ""
+end
+env.require = function(m)
+  logApi("require", m)
+  return proxy(1)
+end
 
 setmetatable(env, {
   __index = function(t, k)
@@ -219,9 +263,9 @@ setmetatable(env, {
   __newindex = function(t, k, v) rawset(t, k, v) end,
 })
 
-local src = ${br.open}
-${source}
-${br.close}
+local src = {{BR_OPEN}}
+{{SOURCE}}
+{{BR_CLOSE}}
 
 local fn, err = loadstring(src, "target")
 if not fn then
@@ -243,144 +287,18 @@ if not ok then
   end
 end
 print("@END@calls=" .. proxyCalls)
+print("@APILOG@" .. table.concat(apiLog, "|"))
 `;
+
+function buildHarness(source, budgetSeconds, waitBreak) {
+  const br = pickBracket(source);
+  if (!br) return null;
+  return LUA_HARNESS_TEMPLATE
+    .replace('{{BUDGET_SECONDS}}', budgetSeconds)
+    .replace('{{WAIT_BREAK}}', waitBreak)
+    .replace('{{BR_OPEN}}', br.open)
+    .replace('{{SOURCE}}', source)
+    .replace('{{BR_CLOSE}}', br.close);
 }
 
-function runLuau(harnessPath, timeoutMs) {
-  return new Promise((resolve) => {
-    const proc = spawn(LUAU, [harnessPath], { windowsHide: true });
-    let out = '';
-    let errOut = '';
-    const timer = setTimeout(() => proc.kill('SIGKILL'), timeoutMs);
-    proc.stdout.on('data', (d) => {
-      out = (out + d).slice(-64 * 1024 * 1024);
-    });
-    proc.stderr.on('data', (d) => {
-      errOut = (errOut + d).slice(-64 * 1024);
-    });
-    proc.on('error', (e) => {
-      clearTimeout(timer);
-      resolve({ out, errOut, killed: true, error: e.message });
-    });
-    proc.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ out, errOut, code });
-    });
-  });
-}
-
-function parseCaptures(stdout) {
-  const caps = [];
-  let cur = null;
-  let buf = [];
-  const http = [];
-  const prints = [];
-  let err = null;
-  let calls = 0;
-  for (const line of stdout.split(/\r?\n/)) {
-    if (line.startsWith('@CAPBEGIN@')) {
-      const parts = line.split('@');
-      cur = { tag: parts[2] || 'cap', size: parseInt(parts[3], 10) || 0 };
-      buf = [];
-    } else if (line.startsWith('@CAP@')) {
-      buf.push(line.slice(5));
-    } else if (line.startsWith('@CAPEND@')) {
-      if (cur) {
-        const hexStr = buf.join('');
-        try {
-          const content = Buffer.from(hexStr, 'hex').toString('latin1');
-          caps.push({ tag: cur.tag, size: cur.size, content });
-        } catch {}
-      }
-      cur = null;
-      buf = [];
-    } else if (line.startsWith('@HTTP@')) {
-      http.push(line.slice(6));
-    } else if (line.startsWith('@PRINT@')) {
-      try {
-        prints.push(Buffer.from(line.slice(7), 'hex').toString('latin1'));
-      } catch {}
-    } else if (line.startsWith('@ERR@')) {
-      err = line.slice(5);
-    } else if (line.startsWith('@END@')) {
-      const m = /calls=(\d+)/.exec(line);
-      if (m) calls = parseInt(m[1], 10);
-    }
-  }
-  return { caps, http, prints, err, calls };
-}
-
-const LUA_RE = /\b(local|function|then|end)\b/;
-
-async function run(source, opts, onProgress) {
-  if (!fs.existsSync(LUAU)) {
-    return { ok: false, rejected: true, error: 'kryptic tracer needs the bundled luau binary (vendor/luraph/bin/luau)' };
-  }
-  const budgetSeconds = Math.min(600, Math.max(10, (opts && opts.budgetSeconds) || BUDGET));
-  const waitBreak = parseInt(process.env.KRYPTIC_WAIT_BREAK || '', 10) || 25000;
-  const timeoutMs = (opts && opts.timeoutMs) || (budgetSeconds + 30) * 1000;
-  onProgress && onProgress({ stage: 'kryptic', note: 'building fast tracer harness', pct: 15 });
-  const ws = makeWorkspace('kry_');
-  try {
-    const harness = buildHarness(String(source || ''), budgetSeconds, waitBreak);
-    if (!harness) return { ok: false, rejected: true, error: 'could not find a safe long-bracket for embedding' };
-    const hp = writeIn(ws, 'harness.luau', harness);
-    onProgress && onProgress({ stage: 'kryptic', note: `running VM (budget ${budgetSeconds}s, raw stdlib speed)`, pct: 40 });
-    const r = await runLuau(hp, timeoutMs);
-    const parsed = parseCaptures(r.out);
-    if (!parsed.caps.length && !parsed.calls && r.errOut) {
-      parsed.err = 'harness crashed: ' + String(r.errOut).split('\n')[0].slice(0, 200);
-    }
-    onProgress && onProgress({ stage: 'kryptic', note: `parse: ${parsed.caps.length} capture(s)`, pct: 85 });
-    const lines = [];
-    lines.push('Kryptic VM fast-trace report');
-    lines.push('proxy calls        : ' + parsed.calls);
-    lines.push('loadstring captures: ' + parsed.caps.length);
-    lines.push('http endpoints seen: ' + parsed.http.length);
-    lines.push('runtime messages   : ' + parsed.prints.length);
-    if (parsed.err) lines.push('stop reason        : ' + parsed.err);
-    const luaCaps = parsed.caps.filter((c) => c.size > 64 && LUA_RE.test(c.content));
-    const urls = [...new Set(parsed.http.map((h) => (h.split('@')[1] || h).trim()).filter((u) => /^https?:\/\//.test(u)))].slice(0, 80);
-    const artifacts = [{ name: 'kryptic_report.txt', content: lines.join('\n') }];
-    if (parsed.http.length) artifacts.push({ name: 'endpoints.txt', content: [...new Set(parsed.http)].join('\n') });
-    if (parsed.prints.length) artifacts.push({ name: 'runtime_messages.txt', content: parsed.prints.join('\n') });
-    if (parsed.caps.length) {
-      artifacts.push({
-        name: 'loadstring_captures.txt',
-        content: parsed.caps.map((c, i) => `===== capture ${i + 1} [${c.tag}] ${c.size}B =====\n` + c.content.slice(0, 60000)).join('\n\n'),
-      });
-    }
-    let output = null;
-    if (luaCaps.length) {
-      luaCaps.sort((a, b) => b.size - a.size);
-      const best = luaCaps[0];
-      output = best.content;
-      try {
-        output = beautify(output.length > 1200000 ? output.slice(0, 1200000) : output);
-      } catch {}
-      output = cleanSource(output);
-      onProgress && onProgress({ stage: 'kryptic', note: `payload recovered (${best.size}B)`, pct: 95 });
-      artifacts.push({ name: 'recovered_payload.lua', content: output });
-      return {
-        ok: true,
-        partial: luaCaps.length > 1 || (parsed.err || '').includes('budget'),
-        output,
-        log: [...lines, `recovered payload: ${best.size} bytes from loadstring [${best.tag}] — this is REAL source, not a report`],
-        stats: { captures: parsed.caps.length, payloads: luaCaps.length, calls: parsed.calls, note: 'dynamic devirtualization: the VM materialized its payload via loadstring and it was captured' },
-        artifacts,
-      };
-    }
-    return {
-      ok: true,
-      partial: true,
-      output: (parsed.caps[0] && parsed.caps[0].content) || lines.join('\n'),
-      log: lines,
-      stats: { captures: parsed.caps.length, calls: parsed.calls, note: 'VM ran but did not materialize Lua source via loadstring — bytecode-only execution. Static decode + opcode map needed for this build.' },
-      artifacts,
-    };
-  } finally {
-    cleanup(ws);
-  }
-}
-
-module.exports = { run, label: 'Kryptic VM tracer (dynamic)', id: 'kryptic' };
+module.exports = { buildHarness, pickBracket, MAX_CAPS, BUDGET, LUAU };

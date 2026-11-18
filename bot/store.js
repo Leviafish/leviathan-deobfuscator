@@ -133,6 +133,21 @@ function saveBalance() {
   save();
 }
 
+function setGiveaway(gid, data) {
+  if (!store.giveaways) store.giveaways = {};
+  store.giveaways[gid] = data;
+  save();
+}
+
+function getGiveaway(gid) {
+  if (!store.giveaways) return null;
+  return store.giveaways[gid] || null;
+}
+
+function saveBalance() {
+  save();
+}
+
 function settings(gid) {
   return guild(gid).settings;
 }
@@ -158,5 +173,7 @@ module.exports = {
   listPending,
   getBalance,
   saveBalance,
+  setGiveaway,
+  getGiveaway,
   DEFAULT_WORDS,
 };

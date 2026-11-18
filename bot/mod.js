@@ -456,6 +456,50 @@ function defineCommands() {
         await interaction.reply({ content: list.length ? list.map((p) => `**#${p.id}** <@${p.userId}> â€” ${String(p.reason).slice(0, 120)}`).join('\n').slice(0, 1900) : 'no pending approvals ðŸŽ‰', flags: MessageFlags.Ephemeral });
       },
     },
+    {
+      name: 'role',
+      description: 'Add or remove a role from a member',
+      ...modOnly,
+      options: [
+        { name: 'action', type: 3, description: 'add or remove', required: true, choices: [{ name: 'add', value: 'add' }, { name: 'remove', value: 'remove' }] },
+        { name: 'user', type: 6, description: 'target user', required: true },
+        { name: 'role', type: 8, description: 'role to add/remove', required: true },
+        { name: 'reason', type: 3, description: 'reason', required: false },
+      ],
+      run: async (interaction) => {
+        const action = interaction.options.getString('action');
+        const user = interaction.options.getUser('user');
+        const role = interaction.options.getRole('role');
+        const reason = interaction.options.getString('reason') || 'no reason';
+
+        if (user.id === interaction.client.user.id) return interaction.reply({ content: 'I cannot modify my own roles', flags: MessageFlags.Ephemeral });
+        if (role.managed) return interaction.reply({ content: 'cannot modify managed role (integration/bot)', flags: MessageFlags.Ephemeral });
+        if (role.position >= interaction.guild.members.me.roles.highest.position) return interaction.reply({ content: 'role is higher than my highest role', flags: MessageFlags.Ephemeral });
+        if (interaction.member.roles.highest.position <= role.position && interaction.user.id !== interaction.guild.ownerId) return interaction.reply({ content: 'your highest role is below this role', flags: MessageFlags.Ephemeral });
+
+        const canAct = canBotAct(interaction.guild, PermissionFlagsBits.ManageRoles);
+        await interaction.deferReply(canAct ? undefined : { flags: MessageFlags.Ephemeral });
+
+        if (!canAct) {
+          await sendForApproval(interaction.client, interaction.guild, store.settings(interaction.guildId), { userId: user.id, by: interaction.user.id, byTag: true, reason: `ROLE ${action.toUpperCase()} ${role.name} (requested): ${reason}` });
+          return interaction.editReply({ content: 'I lack **Manage Roles** permission — sent to admin channel.' });
+        }
+
+        const member = await fetchMember(interaction.guild, user.id);
+        if (!member) return interaction.editReply({ content: 'user not found in this server', flags: MessageFlags.Ephemeral });
+
+        if (action === 'add') {
+          if (member.roles.cache.has(role.id)) return interaction.editReply({ content: `user already has ${role.name}` });
+          await member.roles.add(role, `${interaction.user.tag}: ${reason}`).catch((e) => e.message);
+        } else {
+          if (!member.roles.cache.has(role.id)) return interaction.editReply({ content: `user does not have ${role.name}` });
+          await member.roles.remove(role, `${interaction.user.tag}: ${reason}`).catch((e) => e.message);
+        }
+
+        guard.audit({ kind: 'mod', action: 'role_' + action, mod: interaction.user.id, guild: interaction.guildId, target: user.id, role: role.id, reason });
+        await interaction.editReply(`âœ… ${action === 'add' ? 'added' : 'removed'} <@&${role.id}> to/from <@${user.id}> â€” ${reason}`);
+      },
+    },
   ];
   return RAW.map((c) => ui.withEmoji(c, 'mod'));
 }

@@ -47,7 +47,6 @@ const engines = {
   hercules: require('./engines/hercules'),
   ironbrew2: require('./engines/ironbrew2'),
   moonsecv2: require('./engines/moonsecv2'),
-  leviathan: require('./engines/leviathan'),
   emulator: require('./engines/emulator'),
   vxeze: require('./engines/vxeze'),
   generic: require('./engines/generic'),

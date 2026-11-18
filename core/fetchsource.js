@@ -277,6 +277,18 @@ function rawVariants(url) {
     } else if (h === 'hastebin.com' || h === 'sourceb.in') {
       const id = url.pathname.split('/').filter(Boolean).pop();
       if (id) add(new URL(`https://${h}/raw/${id}`));
+    } else if (h === 'vxezestudio.online' || h === 'vxezestudio.com') {
+      // Vxeze Studio protected script
+      const m = /\/api\/scripts\/([^/]+)/.exec(url.pathname);
+      if (m) {
+        const scriptId = m[1];
+        add(new URL(`https://${h}/api/scripts/${scriptId}/stream/init?deliveryRetry=1`));
+        add(new URL(`https://${h}/api/scripts/${scriptId}/stream/init`));
+      }
+    } else if (h === 'vss.pandauth.com') {
+      // Pandauth.com key system - the page returns a Lua script that fetches executor info
+      // We need to execute the Lua or extract the key from the page
+      add(new URL(url.origin + '/api/key/verify'));
     }
   } catch {}
   return out;
@@ -567,29 +579,53 @@ async function getSourceUncached(url, signal) {
   if (signal.aborted) return { error: TOTAL_BUDGET_ERROR };
 
   let text = best.text;
-  if (/_bsdata0\s*=\s*\{/.test(text) && /luarmor/i.test(text)) {
-    const info = luarmorStubInfo(text);
-    if (info && info.initUrl) {
-      const nu = normalizeUrl(info.initUrl);
-      if (nu && (await hostAllowed(nu.hostname, signal))) {
-        const ri = await fetchBestParallel([nu], signal);
-        if (!ri.error && ri.text) {
-          const primed = luarmorPrime(info, ri.text);
-          if (primed) {
-            return {
-              source: primed,
-              url: best.variant.href,
-              kind: 'luarmor',
-              note: 'Luarmor v4 loader primed into a Luraph v15 chunk — luraph15 can devirtualize it',
-            };
-          }
-        }
-      }
+  
+  // Handle vxezestudio.online protected scripts
+  if (url.hostname === 'vxezestudio.online' || url.hostname === 'vxezestudio.com') {
+    const scriptIdMatch = /\/api\/scripts\/([^/]+)/.exec(url.pathname);
+    if (scriptIdMatch) {
+      const scriptId = scriptIdMatch[1];
+      // Try to get the protected payload via the delivery protocol
+      // This would require a session/token - the script itself contains the protocol
+      // For now, return the loader as-is with a note
+      return { 
+        source: text, 
+        url: best.variant.href, 
+        kind: 'vxeze-loader',
+        note: 'Vxeze protected loader - requires session/token for payload delivery. Run through vxeze engine for full deobfuscation.'
+      };
     }
   }
 
-  const kind = /text\/html/i.test(best.contentType) || /^\s*<(!doctype|html)/i.test(text) ? 'html' : 'raw';
-  if (kind === 'html') {
+  // Handle pandauth.com / vss.pandauth.com key system
+  if (url.hostname === 'vss.pandauth.com' || url.hostname === 'pandauth.com') {
+    // The page returns a Lua script that fetches executor info and calls the pandauth API
+    // We need to extract the key URL and parameters from the script
+    const keyMatch = /\/api\/key\/verify/.test(text) || /\/api\/scripts\//.test(text);
+    if (keyMatch || /identifyexecutor|getexecutorname/.test(text)) {
+      // Try to extract the key/token from the page or script
+      // The script typically does: game:HttpGet("https://vss.pandauth.com/api/key/verify?exec=...&plat=...")
+      const keyUrlMatch = /https?:\/\/vss\.pandauth\.com\/api\/key\/verify[^"'\s]+/i.exec(text);
+      if (keyUrlMatch) {
+        const keyUrl = normalizeUrl(keyUrlMatch[0]);
+        if (keyUrl && (await hostAllowed(keyUrl.hostname, signal))) {
+          const ri = await fetchBestParallel([keyUrl], signal);
+          if (!ri.error && ri.text) {
+            return { source: ri.text, url: keyUrl.href, kind: 'pandauth-key', note: 'Pandauth key verification response' };
+          }
+        }
+      }
+      // If we can't extract the key URL, try the base API
+      const apiUrl = new URL('https://vss.pandauth.com/api/key/verify');
+      apiUrl.searchParams.set('exec', 'omni');
+      apiUrl.searchParams.set('plat', 'windows');
+      if (await hostAllowed(apiUrl.hostname, signal)) {
+        const ri = await fetchBestParallel([apiUrl], signal);
+        if (!ri.error && ri.text) {
+          return { source: ri.text, url: apiUrl.href, kind: 'pandauth-key', note: 'Pandauth key verification response' };
+        }
+      }
+    }
     const { scripts, urls } = extractFromHtml(text);
     if (scripts.length > 0) {
       return { source: scripts[0], url: best.variant.href, kind, note: `extracted Lua from HTML (${scripts.length} candidate block(s) found)` };

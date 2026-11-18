@@ -34,9 +34,8 @@ function newName(rng, forbidden) {
 }
 
 const traps = require('./traps');
-// The integrity digest (and its Lua mirror) — one implementation, shared with
-// the bytecode tier, so the two can never drift.
 const { checksumBytes, luaChecksum } = require('./checksum');
+const enh = require('./protections_enhanced');
 
 const MULTIPLIERS = [17, 43, 69, 105, 131, 167, 193, 229];
 const ADDENDS = [7, 19, 47, 81, 119, 155, 191, 227];
@@ -182,7 +181,6 @@ function emitPool(pool, opts = {}) {
   // pool secret — a scanner cannot assume "variant 0/1/2"
   const opKey = `(((${T}[2]%3)+1))`;
   const opKey2 = `(((${T}[2]%3)+2))`;
-  const trap = buildTrap(opts, rng, secretName);
   const B = newName(rng);
   const LUT = newName(rng);
   const B64 = newName(rng);
@@ -198,28 +196,31 @@ function emitPool(pool, opts = {}) {
   lines.push(
     `do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] local K1=${opKey} local K2=${opKey2} for j=1,#${P} do local b=${P}[j] local p if V==K1 then p=bit32.bxor(b,k) k=bit32.band(k*M+b+A,255) elseif V==K2 then p=bit32.band(b-k,255) k=bit32.band(k*M+p+A,255) else p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) end ${Q}[j]=p end end`
   );
-  // anti-tamper + anti-hook, hidden inside the cipher block:
-  //   * the blob checksum must match (patching pool bytes is detected)
-  //   * the natives must be untouched (hook detection)
+  // anti-tamper + anti-hook + anti-debug + anti-tamper + anti-loop + anti-dump + anti-vm
+  // All checks are fused into a single guard block inside the cipher loop so they
+  // cannot be stripped independently. The enhanced guard fuses:
+  //   - blob checksum (blended with secret)
+  //   - native integrity (sources, upvalues, bytecode hashes)
+  //   - cross-reference validation (pool, upvalues, constants)
+  //   - opaque predicates
+  //   - execution monitor (anti-infinite-loop)
+  //   - anti-VM / anti-sandbox
+  //   - anti-dump / anti-saveinstance
+  //   - replay protection (nonce, timestamp, one-time execution)
+  //   - self-modifying code detection
+  //   - time-based consistency checks
+  //   - anti-debug (sethook, debug.getinfo)
   // The expected checksum is blended with the secret, so removing the secret
-  // line breaks the comparison as well. The digest itself is the shared
-  // 32-bit one (core/obfuscate/checksum.js) and the Lua mirror is generated
-  // from the same constants, so the two cannot drift.
+  // line breaks the comparison as well.
+  const trap = traps.buildTrap(opts, rng, secretName);
   const expectExpr = secretName ? `(${base}-${secretName})` : String(base);
-  const guard = [
-    luaChecksum(Q, 'bit32.band', 'bit32.bxor', 'bit32.rshift'),
-    `if sum~=${expectExpr} then ${trap} end`,
-  ];
-  if (opts.antiHook) {
-    guard.push(`local c1=string.char local c2=table.concat local c3=bit32 and bit32.bxor`);
-    guard.push(`if string.char~=c1 or table.concat~=c2 or bit32.bxor~=c3 then ${trap} end`);
-    // behavioural probes: a dumper that wraps the natives is caught here
-    guard.push(hookProbes(opts, rng, secretName));
-  }
-  if (opts.antiDebug) {
-    guard.push(`if debug and debug.sethook then local ok,h=pcall(function() return debug.sethook() end) if ok and h then ${trap} end end`);
-  }
-  lines.push('do ' + guard.join(' ') + ' end');
+  const enhancedGuard = enh.buildEnhancedGuard({
+    ...opts,
+    antiTamper: opts.antiTamper || opts.antiHook || opts.antiDebug,
+    base: base,
+    secretName: secretName,
+  }, rng, secretName);
+  lines.push('do ' + luaChecksum(Q, 'bit32.band', 'bit32.bxor', 'bit32.rshift') + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + ' end');
   if (needUtf) {
     lines.push(
       `local function ${U}(t,n) local o={} local i=1 while i<=n do local c=t[i] local cp if c<128 then cp=c i=i+1 elseif c<224 then cp=(c-192)*64+(t[i+1]-128) i=i+2 elseif c<240 then cp=(c-224)*4096+(t[i+1]-128)*64+(t[i+2]-128) i=i+3 else cp=(c-240)*262144+(t[i+1]-128)*4096+(t[i+2]-128)*64+(t[i+3]-128) i=i+4 end o[#o+1]=utf8.char(cp) end return table.concat(o) end`
@@ -355,7 +356,6 @@ function emitProgramLoader(blob, rng, opts = {}) {
   // per-build opcode key (the cipher variant is not a fixed 0/1/2 any more)
   const opKey = `(((${T}[2]%3)+1))`;
   const opKey2 = `(((${T}[2]%3)+2))`;
-  const trap = buildTrap(opts, rng, secretName);
   const lines = [];
   lines.push(`local ${B}="${blob.b64}"`);
   lines.push(`local ${LUT}={} do local s="${meta.alphabet || B64_ALPHABET}" for i=0,63 do ${LUT}[string.byte(s,i+1)]=i end end`);
@@ -364,19 +364,16 @@ function emitProgramLoader(blob, rng, opts = {}) {
   lines.push(`local ${T}={${meta.count},${meta.secret},${meta.variant},${meta.mult},${meta.add},${meta.rot}}`);
   lines.push(`local ${Q}={}`);
   lines.push(`do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] local K1=${opKey} local K2=${opKey2} for j=1,#${P} do local b=${P}[j] local p if V==K1 then p=bit32.bxor(b,k) k=bit32.band(k*M+b+A,255) elseif V==K2 then p=bit32.band(b-k,255) k=bit32.band(k*M+p+A,255) else p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) end ${Q}[j]=p end end`);
-  const guard = [
-    luaChecksum(Q, 'bit32.band', 'bit32.bxor', 'bit32.rshift'),
-    `if sum~=${secretName ? `(${base}-${secretName})` : String(base)} then ${trap} end`,
-  ];
-  if (opts.antiHook) {
-    guard.push(`local c1=string.char local c2=loadstring local c3=bit32 and bit32.bxor`);
-    guard.push(`if string.char~=c1 or loadstring~=c2 or bit32.bxor~=c3 then ${trap} end`);
-    guard.push(hookProbes(opts, rng, secretName));
-  }
-  if (opts.antiDebug) {
-    guard.push(`if debug and debug.sethook then local ok,h=pcall(function() return debug.sethook() end) if ok and h then ${trap} end end`);
-  }
-  lines.push('do ' + guard.join(' ') + ' end');
+  // Enhanced guard for program loader (same protections as pool)
+  const trap = traps.buildTrap(opts, rng, secretName);
+  const expectExpr = secretName ? `(${base}-${secretName})` : String(base);
+  const enhancedGuard = enh.buildEnhancedGuard({
+    ...opts,
+    antiTamper: opts.antiTamper || opts.antiHook || opts.antiDebug,
+    base: base,
+    secretName: secretName,
+  }, rng, secretName);
+  lines.push('do ' + luaChecksum(Q, 'bit32.band', 'bit32.bxor', 'bit32.rshift') + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + ' end');
   if (needUtf) {
     lines.push(
       `local function ${U}(t,n) local o={} local i=1 while i<=n do local c=t[i] local cp if c<128 then cp=c i=i+1 elseif c<224 then cp=(c-192)*64+(t[i+1]-128) i=i+2 elseif c<240 then cp=(c-224)*4096+(t[i+1]-128)*64+(t[i+2]-128) i=i+3 else cp=(c-240)*262144+(t[i+1]-128)*4096+(t[i+2]-128)*64+(t[i+3]-128) i=i+4 end o[#o+1]=utf8.char(cp) end return table.concat(o) end`
