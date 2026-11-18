@@ -789,14 +789,18 @@ function deobfModal() {
 }
 
 function obfuscateModal() {
-  // One path only: the strongest tier, always. A second "manual" entry point
-  // would be a way to ship a weaker build by accident.
   return new ModalBuilder().setCustomId('pmodal:obfuscate').setTitle('🛡️ Obfuscate from URL').addComponents(
     new ActionRowBuilder().addComponents(
       new TextInputBuilder().setCustomId('pm_url').setLabel('clean script URL (raw link works best)').setStyle(TextInputStyle.Short).setRequired(true).setPlaceholder('https://…')
     ),
     new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('pm_preset').setLabel('preset (fast/balanced/strong/extreme/maximum)').setStyle(TextInputStyle.Short).setRequired(false).setPlaceholder('maximum (default) — or fast/balanced/strong/extreme')
+    ),
+    new ActionRowBuilder().addComponents(
       new TextInputBuilder().setCustomId('pm_name').setLabel('output file name (optional)').setStyle(TextInputStyle.Short).setRequired(false).setPlaceholder('my script')
+    ),
+    new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('pm_seed').setLabel('seed for reproducible build (optional, 0-4294967295)').setStyle(TextInputStyle.Short).setRequired(false).setPlaceholder('random')
     )
   );
 }
@@ -944,10 +948,17 @@ async function handlePanelModal(interaction) {
   guard.audit({ kind: 'job', action: 'panel-' + action, user: interaction.user.id, guild: interaction.guildId, bytes: input.source.length });
   if (input.note) await interaction.followUp({ content: 'ℹ️ ' + input.note, flags: MessageFlags.Ephemeral }).catch(() => {});
   if (action === 'obfuscate') {
-    const preset = 'maximum'; // one path only — always the strongest tier
+    const presetInput = String(interaction.fields.getTextInputValue('pm_preset') || '').trim().toLowerCase();
+    const validPresets = ['fast', 'balanced', 'strong', 'extreme', 'maximum'];
+    const preset = validPresets.includes(presetInput) ? presetInput : 'maximum';
+    const seedInput = String(interaction.fields.getTextInputValue('pm_seed') || '').trim();
+    const seed = seedInput ? parseInt(seedInput, 10) : undefined;
+    if (seedInput && (isNaN(seed) || seed < 0 || seed > 0xffffffff)) {
+      return interaction.editReply('⚠️ seed must be a 32-bit unsigned integer (0–4294967295)');
+    }
     const t0 = Date.now();
     let r;
-    try { r = await core.obfuscateVerified(input.source, { preset, vmForceFallbackEnv: true }); } catch (e) { await interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); return; }
+    try { r = await core.obfuscateVerified(input.source, { preset, seed, vmForceFallbackEnv: true }); } catch (e) { await interaction.editReply('⚠️ obfuscation failed: `' + String(e.message).slice(0, 180) + '`'); return; }
     if (!r.ok) { await interaction.editReply('⚠️ obfuscation failed: `' + String(r.error).slice(0, 180) + '`'); return; }
     let syntaxNote = '';
     try {
@@ -961,7 +972,7 @@ async function handlePanelModal(interaction) {
     const em = ui.brandEmbed(interaction.client, '🛡️ Leviathan obfuscated', ui.COLORS.ok).addFields(
       { name: '📥 input', value: '`' + input.filename + '` · ' + fmtBytes(input.source.length), inline: true },
       { name: '📤 output', value: fmtBytes(Buffer.byteLength(r.output, 'utf8')), inline: true },
-      { name: '⚙️ preset', value: '`' + preset + '` · ' + (r.stats.vm === 'bytecode-vm' ? 'bytecode VM' : r.stats.vm === 'program-vm' ? 'VM' : 'transform'), inline: true },
+      { name: '⚙️ preset', value: '`' + preset + '`' + (r.stats.vm === 'bytecode-vm' ? ' · bytecode VM' : r.stats.vm === 'program-vm' ? ' · VM' : ' · transform') + ' · seed ' + (seed === undefined ? 'random' : '`' + seed + '`'), inline: true },
       { name: '🎯 self-detect', value: det.engine ? '`' + det.engine + '` ' + Math.round(det.confidence * 100) + '%' : 'unknown', inline: true },
       { name: '⏱️ time', value: ui.fmtDur(Date.now() - t0), inline: true }
     );
@@ -1088,17 +1099,30 @@ const DEOBF_COMMANDS = [
     // One obfuscation command only. The manual `/obfuscate` entry point is gone:
     // two ways to obfuscate means two ways to accidentally ship a weak build.
     name: 'obf',
-    description: '🛡️ Obfuscate a clean script — strongest tier, random seed, private result',
+    description: '🛡️ Obfuscate a clean script — choose tier, random seed, private result',
     options: [
       { name: 'file', description: '📁 the clean .lua/.luau/.txt file', type: 11, required: false },
       { name: 'url', description: '🔗 or a link to the clean script', type: 3, required: false },
+      { name: 'preset', description: '⚙️ protection tier', type: 3, required: false, choices: [
+        { name: '🚀 fast', value: 'fast' },
+        { name: '⚖️ balanced', value: 'balanced' },
+        { name: '💪 strong', value: 'strong' },
+        { name: '🔥 extreme', value: 'extreme' },
+        { name: '☠️ maximum (bytecode VM)', value: 'maximum' },
+      ] },
       { name: 'name', description: '🏷️ custom output file name (without .lua)', type: 3, required: false },
+      { name: 'seed', description: '🎲 fixed seed for reproducible builds (optional)', type: 3, required: false },
     ],
     run: async (interaction) => {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      // auto: highest protection level, fresh random seed every time
+      const preset = interaction.options.getString('preset') || 'maximum';
+      const seed = interaction.options.getString('seed');
       const outName = interaction.options.getString('name');
-      await doObfuscate(interaction, { preset: 'maximum', seed: undefined, outName: outName || undefined });
+      const seedNum = seed ? parseInt(seed, 10) : undefined;
+      if (seed && (isNaN(seedNum) || seedNum < 0 || seedNum > 0xffffffff)) {
+        return interaction.editReply('⚠️ seed must be a 32-bit unsigned integer (0–4294967295)');
+      }
+      await doObfuscate(interaction, { preset, seed: seedNum, outName: outName || undefined });
     },
   },
   {

@@ -54696,6 +54696,29 @@ var require_obfuscate = __commonJS({
     function fixSeparators(code) {
       return String(code || "").replace(/;;+/g, ";").replace(/\bend\s+(if|do|local|while|for|repeat|function)\b/g, "end;$1").replace(/\)\(\)\s*(if|do|local|while|for)\b/g, ")();$1").replace(/\bend\s+end\b/g, "end;end");
     }
+    function polymorphicAssemble({ header, integrityLine, protCode, body, poolCode, rng, opts, bytecodeDone, vmLevel, protEnabled, hasPool, headerEnabled }) {
+      if (bytecodeDone) {
+        return body;
+      }
+      const sections = [];
+      if (headerEnabled) sections.push(header);
+      const integrityPos = rng.randint(0, 2);
+      let integrityAdded = false;
+      if (protEnabled) sections.push(protCode);
+      if (integrityLine && integrityPos === 0) {
+        sections.push(integrityLine);
+      }
+      if (hasPool) sections.push(poolCode);
+      if (integrityLine && integrityPos === 1) {
+        sections.push(integrityLine);
+      } else if (integrityLine && integrityPos === 2) {
+        sections.push(integrityLine);
+      } else if (integrityLine) {
+        sections.push(integrityLine);
+      }
+      sections.push(body);
+      return sections.filter(Boolean).join("\n");
+    }
     function countTopLevelLocals(code) {
       let count = 0;
       try {
@@ -54942,21 +54965,21 @@ var require_obfuscate = __commonJS({
         const useFlatten = vmLevelEarly >= 1 ? false : !!opts.controlFlowFlatten && !registerPressure;
         const junkRate = Math.min(60, junkCap);
         if (junkRate > 0 && (opts.deadCode || opts.opaquePredicates || junkLevel > 0)) {
-          let parts2 = lexer.splitTopLevelStatements(code);
-          if (parts2.length > 1) {
-            if (useFlatten && parts2.length >= 3) {
-              code = transforms.flattenStatementList(parts2, rng);
-              stats.flattened = parts2.length;
+          let parts = lexer.splitTopLevelStatements(code);
+          if (parts.length > 1) {
+            if (useFlatten && parts.length >= 3) {
+              code = transforms.flattenStatementList(parts, rng);
+              stats.flattened = parts.length;
             } else {
-              parts2 = transforms.injectJunkBetweenStatements(parts2, rng, junkRate);
-              code = parts2.join(";") + ";";
+              parts = transforms.injectJunkBetweenStatements(parts, rng, junkRate);
+              code = parts.join(";") + ";";
             }
           }
         } else if (useFlatten) {
-          const parts2 = lexer.splitTopLevelStatements(code);
-          if (parts2.length >= 3) {
-            code = transforms.flattenStatementList(parts2, rng);
-            stats.flattened = parts2.length;
+          const parts = lexer.splitTopLevelStatements(code);
+          if (parts.length >= 3) {
+            code = transforms.flattenStatementList(parts, rng);
+            stats.flattened = parts.length;
           }
         }
         mark("junk");
@@ -55000,8 +55023,20 @@ var require_obfuscate = __commonJS({
         stats.integrity = digest.hashCode(code);
       }
       const body = bytecodeDone ? vmLoaderCode : vmLevel >= 1 ? vmLoaderCode : poolCode + code;
-      const parts = [header, integrityLine, protCode, body].filter((p) => p && p !== "");
-      code = parts.join("\n");
+      code = polymorphicAssemble({
+        header,
+        integrityLine,
+        protCode,
+        body,
+        poolCode,
+        rng,
+        opts,
+        bytecodeDone,
+        vmLevel,
+        protEnabled: protCode !== "",
+        hasPool: poolCode !== "",
+        headerEnabled: header !== ""
+      });
       if (bytecodeDone) code = code.replace(/^\n+/, "");
       if (!bytecodeDone) {
         code = fixSeparators(code);
@@ -55017,9 +55052,9 @@ var require_obfuscate = __commonJS({
         const headerLines = newLines.join("\n");
         const idx = code.split("\n").findIndex((l) => l.trim().startsWith("-- integrity:"));
         if (idx !== -1) {
-          const parts2 = code.split("\n");
-          parts2[idx] = "-- integrity:" + h2;
-          code = parts2.join("\n");
+          const parts = code.split("\n");
+          parts[idx] = "-- integrity:" + h2;
+          code = parts.join("\n");
         }
       }
       console.error("[DEBUG] Comment check - code length:", code.length, "code preview:", code.slice(0, 200));

@@ -43,6 +43,109 @@ function fixSeparators(code) {
     .replace(/\bend\s+end\b/g, 'end;end');
 }
 
+// Polymorphic assembly — avoids "payload obfuscation" fingerprint by varying
+// section order slightly per build. CONSERVATIVE: minimal variation to ensure balanced output.
+function polymorphicAssemble({ header, integrityLine, protCode, body, poolCode, rng, opts, bytecodeDone, vmLevel, protEnabled, hasPool, headerEnabled }) {
+  if (bytecodeDone) {
+    // Bytecode tier: single statement, no fingerprinting possible
+    return body;
+  }
+
+  // Conservative assembly for transform-tier builds
+  // Only vary integrity position slightly, no fake code that could cause imbalance
+  const sections = [];
+
+  // 1. Header (brand) - usually at top
+  if (headerEnabled) sections.push(header);
+
+  // 2. Integrity line - vary position slightly
+  const integrityPos = rng.randint(0, 2); // 0=before prot, 1=after prot, 2=after pool
+  let integrityAdded = false;
+
+  // 3. Protection prologue
+  if (protEnabled) sections.push(protCode);
+
+  // Integrity before protCode
+  if (integrityLine && integrityPos === 0) {
+    sections.push(integrityLine);
+  }
+
+  // Add pool
+  if (hasPool) sections.push(poolCode);
+
+  // Integrity after protCode or poolCode
+  if (integrityLine && integrityPos === 1) {
+    sections.push(integrityLine);
+  } else if (integrityLine && integrityPos === 2) {
+    sections.push(integrityLine);
+  } else if (integrityLine) {
+    sections.push(integrityLine);
+  }
+
+  // Body
+  sections.push(body);
+
+  return sections.filter(Boolean).join('\n');
+}
+
+// Generate fake protection code that looks real but does nothing - SIMPLE & BALANCED
+function generateFakeProtection(rng) {
+  const factory = require('./names').factoryFor(rng);
+  const fakeName = factory.next('mixed');
+  const fakeValue = rng.randint(0, 4294967295);
+  const trapName = factory.next('mixed');
+  const trapValue = rng.randint(0, 4294967295);
+
+  const templates = [
+    `local ${fakeName}=${fakeValue};local ${trapName}=0;if ${fakeName}~=${fakeValue} then ${trapName}=${trapName}+1;end;`,
+    `local _k${rng.randint(1000,9999)}=${rng.randint(0,4294967295)};local _v${rng.randint(1000,9999)}=${rng.randint(0,4294967295)};if _k~=_v then end;`,
+  ];
+  return templates[rng.randint(0, templates.length - 1)];
+}
+
+// Generate fake string pool that looks real - SIMPLE
+function generateFakePool(rng) {
+  const factory = require('./names').factoryFor(rng);
+  const fakeName = factory.next('mixed');
+  const count = rng.randint(3, 8);
+  const lines = [`local ${fakeName}={`];
+  for (let i = 0; i < count; i++) {
+    const len = rng.randint(5, 15);
+    const chars = [];
+    for (let j = 0; j < len; j++) {
+      chars.push(rng.randint(32, 126));
+    }
+    const fakeStr = '[' + chars.map(c => String.fromCharCode(c)).join(',') + ']';
+    lines.push(`  ${fakeStr},`);
+  }
+  lines.push('}');
+  lines.push(`local _p${rng.randint(1000,9999)}=${rng.randint(0,4294967295)};`);
+  return lines.join('\n');
+}
+
+// Generate fake body code - SIMPLE & GUARANTEED BALANCED
+function generateFakeBody(rng) {
+  const factory = require('./names').factoryFor(rng);
+  const templates = [
+    `do local ${factory.next('mixed')}=${rng.randint(0,4294967295)};end;`,
+    `local ${factory.next('mixed')}=${rng.randint(0,4294967295)};`,
+    `if false then local ${factory.next('mixed')}=${rng.randint(0,4294967295)};end;`,
+    `do end;`,
+  ];
+  return templates[rng.randint(0, templates.length - 1)];
+}
+
+// Generate trailing fake code - SIMPLE & GUARANTEED BALANCED
+function generateTrailingFake(rng) {
+  const factory = require('./names').factoryFor(rng);
+  const templates = [
+    `local ${factory.next('mixed')}=${rng.randint(0,4294967295)};`,
+    `do end;`,
+    `if false then end;`,
+  ];
+  return templates[rng.randint(0, templates.length - 1)];
+}
+
 // How many locals does the top level declare? Luau allows 255 registers per
 // function/chunk, so a script with many top-level locals is already close to the
 // limit and must not be pushed over it by extra wrapper scopes.
@@ -445,12 +548,25 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0, col
     // digest still computed (API/telemetry), but never written as a comment
     stats.integrity = digest.hashCode(code);
   }
-  // Final assembly. The bytecode tier is ONE ordinary statement — no brand
+  // Final assembly — polymorphic to avoid "payload obfuscation" fingerprint
+  // The bytecode tier is ONE ordinary statement — no brand
   // comment, no integrity line, no file-scope locals: the whole build lives
   // inside a single function, so there is nothing at the top to fingerprint.
   const body = bytecodeDone ? vmLoaderCode : (vmLevel >= 1 ? vmLoaderCode : (poolCode + code));
-  const parts = [header, integrityLine, protCode, body].filter((p) => p && p !== '');
-  code = parts.join('\n');
+  code = polymorphicAssemble({
+    header,
+    integrityLine,
+    protCode,
+    body,
+    poolCode,
+    rng,
+    opts,
+    bytecodeDone,
+    vmLevel,
+    protEnabled: protCode !== '',
+    hasPool: poolCode !== '',
+    headerEnabled: header !== '',
+  });
   if (bytecodeDone) code = code.replace(/^\n+/, '');
 
   // 8. Validate: balanced + separator hygiene (flatten/wrappers can emit "end if", ";;")
