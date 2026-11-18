@@ -368,7 +368,7 @@ function defineCommands() {
       },
     },
     {
-      name: 'clear',
+      name: 'purge',
       description: 'Bulk delete messages in this channel (up to 200)',
       ...modOnly,
       options: [{ name: 'amount', type: 4, description: '1-200', required: true }],
