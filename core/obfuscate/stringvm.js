@@ -119,9 +119,9 @@ function encryptBytes(plain, secret, variant, mult, add, rot) {
   const enc = Buffer.allocUnsafe(plain.length);
   for (let i = 0; i < plain.length; i++) {
     const b = plain[i];
-    let ct;
-    if (eff === 0) { ct = (b ^ k) & 255; k = (k * mult + ct + add) & 255; }
-    else if (eff === 1) { ct = (b - k) & 255; k = (k * mult + p + add) & 255; }
+    let p;
+    if (eff === 0) { p = (b ^ k) & 255; k = (k * mult + p + add) & 255; }
+    else if (eff === 1) { p = (b - k) & 255; k = (k * mult + p + add) & 255; }
     else if (eff === 2) { p = ((b - rot) & 255) ^ k & 255; k = (k + p) & 255; }
     else if (eff === 3) { p = (b + k) & 255; k = (k * mult + p + add) & 255; }
     else if (eff === 4) { p = ((b - k) ^ k) & 255; k = (k * mult + p + add) & 255; }
