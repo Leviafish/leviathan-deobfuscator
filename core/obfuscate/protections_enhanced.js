@@ -308,15 +308,15 @@ function buildEnhancedPreBody(rng, opts, secretName, globals) {
   const CMTH = G.math || 'math';
   const CBIT = G.bit32 || 'bit32';
   const COS = G.os || 'os';
-  const CSTR_CHAR = G.string_char || 'string.char';
-  const CSTR_BYTE = G.string_byte || 'string.byte';
-  const CSTR_SUB = G.string_sub || 'string.sub';
-  const CSTR_FIND = G.string_find || 'string.find';
-  const CSTR_LEN = G.string_len || 'string.len';
-  const CTAB_CONCAT = G.table_concat || 'table.concat';
-  const CTAB_INSERT = G.table_insert || 'table.insert';
-  const CTAB_REMOVE = G.table_remove || 'table.remove';
-  const CTAB_UNPACK = G.table_unpack || 'table.unpack';
+  const C_CHAR = G.string_char || 'string.char';
+  const C_BYTE = G.string_byte || 'string.byte';
+  const C_SUB = G.string_sub || 'string.sub';
+  const C_FIND = G.string_find || 'string.find';
+  const C_LEN = G.string_len || 'string.len';
+  const C_CONCAT = G.table_concat || 'table.concat';
+  const C_INSERT = G.table_insert || 'table.insert';
+  const C_REMOVE = G.table_remove || 'table.remove';
+  const C_UNPACK = G.table_unpack || 'table.unpack';
   const CBIT_BXOR = G.bit32_bxor || 'bit32.bxor';
   const CBIT_BAND = G.bit32_band || 'bit32.band';
   const CBIT_BOR = G.bit32_bor || 'bit32.bor';
@@ -371,7 +371,7 @@ function buildEnhancedPreBody(rng, opts, secretName, globals) {
       const li = 'li' + rng.randint(1000, 9999);
       let n = 0;
       parts.push(`if ${DB} and ${TP}(${DB})=="table" and ${TP}(${DB}.getinfo)=="function" then`);
-      for (const held of ['CSTR_CHAR', 'CSTR_BYTE', 'CSTR_SUB', 'CTAB_CONCAT', 'CBIT_BXOR_FN', 'CBIT_BAND_FN', 'CMTH_FLOOR_FN', 'CMTH_TOSTR_FN', 'CP_CALL_FN', 'C_ERROR_FN', 'C_GETMT_FN', 'C_SETMT_FN']) {
+      for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'CBIT_BXOR_FN', 'CBIT_BAND_FN', 'CMTH_FLOOR_FN', 'CMTH_TOSTR_FN', 'CP_CALL_FN', 'C_ERROR_FN', 'C_GETMT_FN', 'C_SETMT_FN']) {
         n += 1;
         parts.push(`local ${li}${n}=${DB}.getinfo(${held},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return false end`);
       }

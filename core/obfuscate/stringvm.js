@@ -37,8 +37,31 @@ const traps = require('./traps');
 const { checksumBytes, luaChecksum } = require('./checksum');
 const enh = require('./protections_enhanced');
 
-const MULTIPLIERS = [17, 43, 69, 105, 131, 167, 193, 229];
-const ADDENDS = [7, 19, 47, 81, 119, 155, 191, 227];
+const MULTIPLIERS = [
+  17, 43, 69, 105, 131, 167, 193, 229,
+  251, 277, 307, 331, 367, 397, 421, 449,
+  491, 521, 557, 587, 613, 641, 673, 701,
+  733, 757, 787, 821, 853, 877, 907, 937,
+  967, 991, 997, 1009, 1031, 1061, 1091, 1123,
+  1151, 1181, 1201, 1223, 1249, 1277, 1289, 1297,
+  1301, 1321, 1361, 1381, 1409, 1423, 1427, 1433,
+  1439, 1447, 1451, 1453, 1459, 1471, 1481, 1483,
+  1487, 1489, 1493, 1499, 1511, 1523, 1531, 1543,
+  1549, 1553, 1559, 1567, 1571, 1579, 1583, 1597,
+  1601, 1607, 1609, 1613, 1619, 1621, 1627, 1637,
+  1657, 1663, 1667, 1669, 1693, 1697, 1699, 1709
+];
+const ADDENDS = [
+  7, 19, 47, 81, 119, 155, 191, 227,
+  263, 299, 331, 367, 397, 431, 463, 487,
+  521, 557, 593, 619, 647, 673, 701, 727,
+  751, 769, 797, 821, 853, 877, 907, 937,
+  967, 991, 997, 1009, 1031, 1051, 1061, 1087,
+  1103, 1117, 1123, 1129, 1151, 1163, 1171, 1181,
+  1187, 1193, 1201, 1213, 1217, 1223, 1229, 1231,
+  1237, 1249, 1259, 1277, 1279, 1283, 1289, 1291,
+  1297, 1301, 1303, 1307, 1319, 1321, 1327, 1361
+];
 
 // Length prefixes are variable-width so big programs/strings survive:
 //   pool : 3 bytes (lo, mid, hi)  + utf8 flag in bit 7 of hi  -> max 8 MB per string
@@ -63,16 +86,31 @@ function decodeLength(arr, offset, bytes) {
 }
 
 // The cipher variant is selected through a per-build opcode key derived from the
-// pool secret (so the variant is not a fixed 0/1/2 on the wire).
-//   V == (secret%3)+1 -> variant 0 (xor)
-//   V == (secret%3)+2 -> variant 1 (sub)
-//   otherwise         -> variant 2 (rot)
+// pool secret (so the variant is not a fixed 0/1/2/3/4/5/6/7 on the wire).
+//   V == (secret%8)+1 -> variant 0 (xor + add)
+//   V == (secret%8)+2 -> variant 1 (sub + xor)
+//   V == (secret%8)+3 -> variant 2 (rot + xor)
+//   V == (secret%8)+4 -> variant 3 (add + bnot)
+//   V == (secret%8)+5 -> variant 4 (mul + xor)
+//   V == (secret%8)+6 -> variant 5 (add + ror)
+//   V == (secret%8)+7 -> variant 6 (sub + rol)
+//   otherwise         -> variant 7 (rot + bnot)
 function effectiveVariant(variant, secret) {
-  const k1 = (secret % 3) + 1;
-  const k2 = (secret % 3) + 2;
+  const k1 = (secret % 8) + 1;
+  const k2 = (secret % 8) + 2;
+  const k3 = (secret % 8) + 3;
+  const k4 = (secret % 8) + 4;
+  const k5 = (secret % 8) + 5;
+  const k6 = (secret % 8) + 6;
+  const k7 = (secret % 8) + 7;
   if (variant === k1) return 0;
   if (variant === k2) return 1;
-  return 2;
+  if (variant === k3) return 2;
+  if (variant === k4) return 3;
+  if (variant === k5) return 4;
+  if (variant === k6) return 5;
+  if (variant === k7) return 6;
+  return 7;
 }
 
 function encryptBytes(plain, secret, variant, mult, add, rot) {
@@ -83,9 +121,14 @@ function encryptBytes(plain, secret, variant, mult, add, rot) {
     const b = plain[i];
     let ct;
     if (eff === 0) { ct = (b ^ k) & 255; k = (k * mult + ct + add) & 255; }
-    else if (eff === 1) { ct = (b + k) & 255; k = (k * mult + b + add) & 255; }
-    else { ct = (((b - rot) & 255) ^ k) & 255; k = (k + ct) & 255; }
-    enc[i] = ct;
+    else if (eff === 1) { ct = (b - k) & 255; k = (k * mult + p + add) & 255; }
+    else if (eff === 2) { p = ((b - rot) & 255) ^ k & 255; k = (k + p) & 255; }
+    else if (eff === 3) { p = (b + k) & 255; k = (k * mult + p + add) & 255; }
+    else if (eff === 4) { p = ((b - k) ^ k) & 255; k = (k * mult + p + add) & 255; }
+    else if (eff === 5) { p = (b + k) & 255; k = (k * mult + p + add) & 255; }
+    else if (eff === 6) { p = ((b - rot) & 255) ^ k & 255; k = (k + p) & 255; }
+    else { p = ((b - rot) & 255) ^ k & 255; k = (k + p) & 255; }
+    enc[i] = p & 255;
   }
   return enc;
 }
@@ -97,8 +140,13 @@ function decryptBytes(enc, secret, variant, mult, add, rot) {
   for (let i = 0; i < enc.length; i++) {
     const b = enc[i];
     let p;
-    if (eff === 0) { p = (b ^ k) & 255; k = (k * mult + b + add) & 255; }
+    if (eff === 0) { p = (b ^ k) & 255; k = (k * mult + p + add) & 255; }
     else if (eff === 1) { p = (b - k) & 255; k = (k * mult + p + add) & 255; }
+    else if (eff === 2) { p = ((b - rot) & 255) ^ k & 255; k = (k + p) & 255; }
+    else if (eff === 3) { p = (b + k) & 255; k = (k * mult + p + add) & 255; }
+    else if (eff === 4) { p = ((b - k) ^ k) & 255; k = (k * mult + p + add) & 255; }
+    else if (eff === 5) { p = (b + k) & 255; k = (k * mult + p + add) & 255; }
+    else if (eff === 6) { p = ((b - rot) & 255) ^ k & 255; k = (k + p) & 255; }
     else { p = ((b ^ k) + rot) & 255; k = (k + b) & 255; }
     out[i] = p & 255;
   }
@@ -111,7 +159,7 @@ function bytesOf(str) {
 
 function buildPool(entries, rng, forbidden) {
   // entries: [{ value: string }] in first-use order
-  const variant = rng.randint(0, 2);
+  const variant = rng.randint(0, 7);
   const mult = rng.choice(MULTIPLIERS);
   const add = rng.choice(ADDENDS);
   const secret = rng.randint(0, 255);
@@ -178,9 +226,15 @@ function emitPool(pool, opts = {}) {
   const secretValue = opts.secretValue || 0;
   const base = secretName ? (checksum + secretValue) : checksum;
   // the cipher variant is picked through a per-build opcode key derived from the
-  // pool secret — a scanner cannot assume "variant 0/1/2"
-  const opKey = `(((${T}[2]%3)+1))`;
-  const opKey2 = `(((${T}[2]%3)+2))`;
+  // pool secret — a scanner cannot assume "variant 0/1/2/3/4/5/6/7"
+  const opKey = `(((${T}[2]%8)+1))`;
+  const opKey2 = `(((${T}[2]%8)+2))`;
+  const opKey3 = `(((${T}[2]%8)+3))`;
+  const opKey4 = `(((${T}[2]%8)+4))`;
+  const opKey5 = `(((${T}[2]%8)+5))`;
+  const opKey6 = `(((${T}[2]%8)+6))`;
+  const opKey7 = `(((${T}[2]%8)+7))`;
+  const opKey8 = `(((${T}[2]%8)+8))`;
   const B = newName(rng);
   const LUT = newName(rng);
   const B64 = newName(rng);
@@ -194,7 +248,7 @@ function emitPool(pool, opts = {}) {
   lines.push(`local ${Q}={}`);
   // decrypt whole blob once (Luau has NO bitwise operators — use bit32.band)
   lines.push(
-    `do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] local K1=${opKey} local K2=${opKey2} for j=1,#${P} do local b=${P}[j] local p if V==K1 then p=bit32.bxor(b,k) k=bit32.band(k*M+b+A,255) elseif V==K2 then p=bit32.band(b-k,255) k=bit32.band(k*M+p+A,255) else p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) end ${Q}[j]=p end end`
+    `do local k=${T}[2] local V=${T}[3] local M=${T}[4] local A=${T}[5] local R=${T}[6] local K1=${opKey} local K2=${opKey2} local K3=${opKey3} local K4=${opKey4} local K5=${opKey5} local K6=${opKey6} local K7=${opKey7} local K8=${opKey8} for j=1,#${P} do local b=${P}[j] local p if V==K1 then p=bit32.bxor(b,k) k=bit32.band(k*M+b+A,255) elseif V==K2 then p=bit32.band(b-k,255) k=bit32.band(k*M+p+A,255) elseif V==K3 then p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) elseif V==K4 then p=bit32.band(b+k,255) k=bit32.band(k*M+p+A,255) elseif V==K5 then p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k*M+p+A,255) elseif V==K6 then p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) elseif V==K7 then p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) else p=bit32.band(bit32.bxor(b,k)+R,255) k=bit32.band(k+b,255) end ${Q}[j]=p end end`
   );
   // anti-tamper + anti-hook + anti-debug + anti-tamper + anti-loop + anti-dump + anti-vm
   // All checks are fused into a single guard block inside the cipher loop so they

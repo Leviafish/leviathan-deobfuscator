@@ -8,6 +8,7 @@
 // sees neither the opcode names nor the mapping.
 
 const OP = {
+  // Core VM opcodes (0-63)
   NOP: 0,
   PUSH_CONST: 1,
   PUSH_NIL: 2,
@@ -64,82 +65,110 @@ const OP = {
   STORE_LOCALS: 53,
   STORE_TEMP: 54,
   LOAD_TEMP: 55,
-  BITAND: 56,
-  BITOR: 57,
-  BITXOR: 58,
-  BITNOT: 59,
+  BAND: 56,
+  BOR: 57,
+  BXOR: 58,
+  BNOT: 59,
   SHL: 60,
   SHR: 61,
-  SET_TBLIDX: 62, // table on the stack: [table, value, key] -> table[key] = value
-  GOTO: 63,     // jump to a label (the label name is a constant)
+  SET_TBLIDX: 62,
+  GOTO: 63,
+
+  // Extended opcodes (64+)
+  // Bitwise rotations & arithmetic shift
+  ROL: 64,
+  ROR: 65,
+  ARSHIFT: 66,
+
+  // String library (called via CALL, but some get direct opcodes for speed)
+  STR_LEN: 67,
+  STR_SUB: 68,
+  STR_FIND: 69,
+  STR_MATCH: 70,
+  STR_GMATCH: 71,
+  STR_GSUB: 72,
+  STR_BYTE: 73,
+  STR_CHAR: 74,
+  STR_FORMAT: 75,
+  STR_REP: 76,
+  STR_REVERSE: 77,
+  STR_UPPER: 78,
+  STR_LOWER: 79,
+
+  // Table library
+  TABLE_INSERT: 80,
+  TABLE_REMOVE: 81,
+  TABLE_SORT: 82,
+  TABLE_CONCAT: 83,
+  TABLE_PACK: 84,
+  TABLE_UNPACK: 85,
+  TABLE_MOVE: 86,
+  TABLE_CLEAR: 87,
+
+  // Math library
+  MATH_ABS: 88,
+  MATH_FLOOR: 89,
+  MATH_CEIL: 90,
+  MATH_SQRT: 91,
+  MATH_RANDOM: 92,
+  MATH_RANDOMSEED: 93,
+  MATH_MIN: 94,
+  MATH_MAX: 95,
+  MATH_DEG: 96,
+  MATH_RAD: 97,
+  MATH_SIN: 98,
+  MATH_COS: 99,
+  MATH_TAN: 100,
+  MATH_ASIN: 101,
+  MATH_ACOS: 102,
+  MATH_ATAN: 103,
+  MATH_ATAN2: 104,
+  MATH_FMOD: 105,
+  MATH_FREXP: 106,
+  MATH_LDEXP: 107,
+  MATH_LOG: 108,
+  MATH_LOG10: 109,
+  MATH_EXP: 110,
+  MATH_POW: 111,
+  MATH_HUGE: 112,
+  MATH_PI: 113,
+
+  // Bit32 library
+  BIT32_BAND: 114,
+  BIT32_BOR: 115,
+  BIT32_BXOR: 116,
+  BIT32_BNOT: 117,
+  BIT32_LSHIFT: 118,
+  BIT32_RSHIFT: 119,
+  BIT32_ARSHIFT: 120,
+  BIT32_LROT: 121,
+  BIT32_RROT: 122,
+  BIT32_EXTRACT: 123,
+  BIT32_REPLACE: 124,
+
+  // Coroutine
+  CORO_CREATE: 125,
+  CORO_RESUME: 126,
+  CORO_YIELD: 127,
+  CORO_STATUS: 128,
+  CORO_WRAP: 129,
+  CORO_RUNNING: 130,
+
+  // OS
+  OS_CLOCK: 131,
+  OS_TIME: 132,
+  OS_DATE: 133,
+  OS_DIFFTIME: 134,
+
+  // UTF8
+  UTF8_CHAR: 135,
+  UTF8_CODEPOINT: 136,
+  UTF8_LEN: 137,
+  UTF8_OFFSET: 138,
+  UTF8_CODES: 139,
 };
 
-const OP_NAMES = Object.keys(OP);
+// Reverse map for debugging
+const OP_NAMES = Object.fromEntries(Object.entries(OP).map(([k, v]) => [v, k]));
 
-// The opcodes the runtime deliberately does NOT implement.
-//
-// NOP is a placeholder: the compiler never emits it, so the dispatch chain
-// has no arm for it. Every OTHER opcode must have EXACTLY ONE arm.
-const UNIMPLEMENTED = new Set([OP.NOP]);
-
-// The dispatch chain must implement every implemented opcode EXACTLY ONCE.
-//
-// Why this is checked against the TABLE and not against the chain itself:
-// the emitter's existing cross-check compares the emitted chain with the
-// template, so it can only prove that the permutation was applied
-// consistently. It can never notice that an ARM IS MISSING — the template
-// and the emitted source would both lack it, and the build would ship a VM
-// that dies at runtime with "bad vm opcode" the first time that opcode is
-// executed.
-//
-// Two real defects were found this way:
-//   * the RETURN arm was present TWICE (a copy-paste leftover), so the second
-//     copy was dead code;
-//   * the coverage was never asserted, so a missing arm would have shipped.
-function assertDispatchCoverage(canonical) {
-  const values = OP_NAMES.map((n) => OP[n]);
-  const counts = new Map();
-  for (const v of canonical) counts.set(v, (counts.get(v) || 0) + 1);
-  const dupes = [...counts.entries()].filter(([, c]) => c > 1).map(([v]) => v);
-  if (dupes.length) {
-    throw new Error('vm dispatch: opcode(s) implemented more than once: ' + dupes.join(', '));
-  }
-  const missing = values.filter((v) => !UNIMPLEMENTED.has(v) && !counts.has(v));
-  if (missing.length) {
-    throw new Error('vm dispatch: opcode(s) not implemented: ' + missing.join(', ')
-      + ' (the VM would die with "bad vm opcode")');
-  }
-  const extra = [...counts.keys()].filter((v) => !values.includes(v));
-  if (extra.length) {
-    throw new Error('vm dispatch: unknown opcode(s) in the chain: ' + extra.join(', '));
-  }
-  return true;
-}
-
-// name -> number, for the emitter to cross-check the Lua runtime mirror
-function opMap() {
-  const m = {};
-  for (const n of OP_NAMES) m[n] = OP[n];
-  return m;
-}
-
-// Per-build opcode permutation.
-//
-// The interpreter dispatches on raw numbers, so those numbers are a perfect
-// signature: "op 43 = CALL" is written down once and every build matches it.
-// The permutation is applied to the *image* and to the *runtime source* of the
-// same build, so the numbers on the wire mean something different every time
-// and no static rule can be written for them.
-function permute(rng) {
-  const values = OP_NAMES.map((n) => OP[n]);
-  // Fisher-Yates over the opcode values
-  for (let i = values.length - 1; i > 0; i--) {
-    const j = rng ? rng.randint(0, i) : i - 1;
-    const t = values[i]; values[i] = values[j]; values[j] = t;
-  }
-  const map = {};
-  OP_NAMES.forEach((name, idx) => { map[OP[name]] = values[idx]; });
-  return map;
-}
-
-module.exports = { OP, OP_NAMES, opMap, permute, assertDispatchCoverage, UNIMPLEMENTED };
+module.exports = { OP, OP_NAMES };

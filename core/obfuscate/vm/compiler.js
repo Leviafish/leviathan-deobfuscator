@@ -313,6 +313,7 @@ const ARITH_OPS = {
   '//': OP.IDIV,
   '%': OP.MOD,
   '^': OP.POW,
+  '..': OP.CONCAT,
 };
 
 const CMP_OPS = {
@@ -322,14 +323,21 @@ const CMP_OPS = {
   '<=': OP.LE,
   '>': OP.GT,
   '>=': OP.GE,
+  '<=>': OP.CMP,  -- three-way comparison
 };
 
 const BIT_OPS = {
-  '&': OP.BITAND,
-  '|': OP.BITOR,
-  '~': OP.BITXOR,
+  '&': OP.BAND,
+  '|': OP.BOR,
+  '~': OP.BXOR,
   '<<': OP.SHL,
   '>>': OP.SHR,
+  '^': OP.BXOR,  -- alias for ~
+};
+
+const STR_OPS = {
+  '..': OP.CONCAT,
+  '#': OP.LEN,
 };
 
 function compileBinary(st, node) {
