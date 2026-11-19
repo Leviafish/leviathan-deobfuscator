@@ -23,7 +23,6 @@ COPY leviathan_real_backup.py .
 COPY package*.json ./
 COPY bot/ ./bot/
 COPY core/ ./core/
-COPY vendor/ ./vendor/
 
 # Install Node.js dependencies
 RUN npm ci --only=production
