@@ -323,7 +323,7 @@ const CMP_OPS = {
   '<=': OP.LE,
   '>': OP.GT,
   '>=': OP.GE,
-  '<=>': OP.CMP,  -- three-way comparison
+  '<=>': OP.CMP,  // three-way comparison
 };
 
 const BIT_OPS = {
@@ -332,7 +332,7 @@ const BIT_OPS = {
   '~': OP.BXOR,
   '<<': OP.SHL,
   '>>': OP.SHR,
-  '^': OP.BXOR,  -- alias for ~
+  '^': OP.BXOR,  // alias for ~
 };
 
 const STR_OPS = {
