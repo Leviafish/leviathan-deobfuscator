@@ -20,4 +20,3 @@ USER leviathan
 
 # Default command - show help
 ENTRYPOINT ["python", "leviathan.py"]
-CMD ["--help"]

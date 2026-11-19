@@ -1521,10 +1521,18 @@ def assert_no_comments(code: str) -> bool:
 # ============================================================================
 
 def main():
-    if len(sys.argv) < 2:
+    # Handle --help flag
+    if '--help' in sys.argv or '-h' in sys.argv or len(sys.argv) < 2:
         print("Usage: python leviathan.py <input.lua> [preset] [seed]")
-        print("Presets: fast, balanced, strong, extreme, maximum")
-        sys.exit(1)
+        print("       python leviathan.py --help")
+        print("")
+        print("Arguments:")
+        print("  input.lua       Path to Lua file to obfuscate")
+        print("  preset          Obfuscation preset (fast, balanced, strong, extreme, maximum)")
+        print("  seed            Optional random seed for reproducible builds")
+        print("")
+        print("Presets: fast, balanced, strong, extreme, maximum (default: maximum)")
+        sys.exit(0)
     
     input_file = sys.argv[1]
     preset = sys.argv[2] if len(sys.argv) > 2 else 'maximum'
