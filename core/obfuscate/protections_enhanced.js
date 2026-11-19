@@ -93,8 +93,8 @@ function hookProbes(opts, rng, secretName) {
     `if C_TYPE(C_STRING.char)~="function" or C_TYPE(C_TABLE.concat)~="function" then ${trap} end`,
   ];
   if (opts.strictHooks) {
-    probes.push(`if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(C_STRING.char) if i and i.source and i.source~="=[C]" then return nil end end`);
-    probes.push(`if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(loadstring) if i and i.source and i.source~="=[C]" then return nil end end`);
+    probes.push(`if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(C_STRING.char); if i and i.source and i.source~="=[C]" then ${trap} end end`);
+    probes.push(`if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(loadstring); if i and i.source and i.source~="=[C]" then ${trap} end end`);
   }
   return probes.join(' ');
 }
@@ -114,11 +114,11 @@ function emitNativeFingerprints(opts, rng, secretName, trap) {
   const debugNatives = ['debug.getinfo', 'debug.gethook', 'debug.getupvalue', 'debug.setupvalue'];
   const parts = [];
   for (const nat of natives) {
-    parts.push(`if C_DEBUG and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(${nat}) if i and i.source and i.source~="=[C]" then ${trap} end end`);
+    parts.push(`if C_DEBUG and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(${nat}); if i and i.source and i.source~="=[C]" then ${trap} end end`);
   }
   // debug.gethook/getupvalue/setupvalue may not exist in plain Luau; check each is a function first
   for (const nat of debugNatives) {
-    parts.push(`if C_DEBUG and C_TYPE(C_DEBUG.getinfo)=="function" then local _h=${nat} if C_TYPE(_h)=="function" then local i=C_DEBUG.getinfo(_h) if i and i.source and i.source~="=[C]" then ${trap} end end end`);
+    parts.push(`if C_DEBUG and C_TYPE(C_DEBUG.getinfo)=="function" then local _h=${nat}; if C_TYPE(_h)=="function" then local i=C_DEBUG.getinfo(_h); if i and i.source and i.source~="=[C]" then ${trap} end end end`);
   }
   return parts.join(' ');
 }
@@ -138,27 +138,27 @@ function emitCrossReferenceChecks(rng, secretName, trap) {
 // Anti-VM / anti-sandbox checks
 function emitAntiVM(rng, secretName, trap) {
   return `
-if C_DEBUG and C_DEBUG.sethook then local ok,h=pcall(function() return C_DEBUG.sethook() end) if ok and h then ${trap} end end
+if C_DEBUG and C_DEBUG.sethook then local ok,h=pcall(function() return C_DEBUG.sethook() end); if ok and h then ${trap} end end
 if _G and (_G["_EMU"] or _G["_SANDBOX"] or _G["__LUAVM__"] or _G["__TEST__"] or _G["__MOCK__"] or _G["__FAKE__"]) then ${trap} end
-if game and game.GetService and game.GetService~=game then local ok=pcall(function() return game:GetService("Players") end) if not ok then ${trap} end end
-if _G and _G.getgenv and C_TYPE(_G.getgenv)=="function" then local ok=pcall(_G.getgenv) if not ok then ${trap} end end
+if game and game.GetService and game.GetService~=game then local ok=pcall(function() return game:GetService("Players") end); if not ok then ${trap} end end
+if _G and _G.getgenv and C_TYPE(_G.getgenv)=="function" then local ok=pcall(_G.getgenv); if not ok then ${trap} end end
 `;
 }
 
 // Self-modifying code detection
 function emitSelfModifyingDetection(rng, secretName, trap) {
   return `
-if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(loadstring) if i and i.source and i.source~="=[C]" then ${trap} end if i and i.short_src and i.short_src:match("[^=]") then ${trap} end end
-if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(string.char) if i and i.source and i.source~="=[C]" then ${trap} end end
-if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(C_TABLE.concat) if i and i.source and i.source~="=[C]" then ${trap} end end
-if C_DEBUG and C_DEBUG.getupvalue then local u=C_DEBUG.getupvalue(loadstring,1) if u and u~="" then ${trap} end end
+if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(loadstring); if i and i.source and i.source~="=[C]" then ${trap} end; if i and i.short_src and i.short_src:match("[^=]") then ${trap} end end
+if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(string.char); if i and i.source and i.source~="=[C]" then ${trap} end end
+if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(C_TABLE.concat); if i and i.source and i.source~="=[C]" then ${trap} end end
+if C_DEBUG and C_DEBUG.getupvalue then local u=C_DEBUG.getupvalue(loadstring,1); if u and u~="" then ${trap} end end
 `;
 }
 
 // Time-based checks
 function emitTimeBasedChecks(rng, secretName, trap) {
   return `
-if C_OS and C_OS.time then local t=C_OS.time() if t<1000000000 or t>2000000000 then ${trap} end end
+if C_OS and C_OS.time then local t=C_OS.time(); if t<1000000000 or t>2000000000 then ${trap} end end
 `;
 }
 
@@ -171,7 +171,7 @@ function emitReplayProtection(rng, secretName, trap) {
 function emitAntiDump(rng, secretName, trap) {
   return `
 if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then ${trap} end
-if script and getmetatable and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then ${trap} end end
+if script and getmetatable and getmetatable(script) then local m=getmetatable(script); if m and m.__tostring then ${trap} end end
 if script and script.__tostring then ${trap} end
 `;
 }
@@ -181,7 +181,7 @@ function emitExecutionMonitor(rng, secretName, trap) {
   const monName = '_mon' + rng.randint(1000, 9999);
   return `
 local ${monName}=0
-local function _tick() ${monName}=${monName}+1 if ${monName}>50000000 then ${trap} end end
+local function _tick() ${monName}=${monName}+1; if ${monName}>50000000 then ${trap} end end
 if C_DEBUG and C_DEBUG.sethook then pcall(function() return C_DEBUG.sethook(_tick,"",100000) end) end
 `;
 }
@@ -206,7 +206,7 @@ function emitOpaquePredicates(rng, count, secretName, trap) {
   for (let i = 0; i < count; i++) {
     const predName = '_op' + rng.randint(1000, 9999);
     const pred = rng.choice(preds);
-    parts.push(`local ${predName}=${pred} if not ${predName} then ${trap} end`);
+    parts.push(`local ${predName}=${pred}; if not ${predName} then ${trap} end`);
   }
   return parts.join(' ');
 }
