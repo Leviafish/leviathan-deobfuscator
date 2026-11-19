@@ -206,7 +206,7 @@ function emitOpaquePredicates(rng, count, secretName, trap) {
   for (let i = 0; i < count; i++) {
     const predName = '_op' + rng.randint(1000, 9999);
     const pred = rng.choice(preds);
-    parts.push(`local ${predName}=${pred} if not ${predName} then return false end`);
+    parts.push(`local ${predName}=${pred} if not ${predName} then ${trap} end`);
   }
   return parts.join(' ');
 }
