@@ -1,10 +1,10 @@
 #!/bin/bash
 set -e
 
-echo "🚀 Starting Leviathan services..."
+echo "[start] Starting Leviathan services..."
 
 # Start Python HTTP server in background
-echo "🐍 Starting Python HTTP server on port ${PORT:-8080}..."
+echo "[start] Starting Python HTTP server on port ${PORT:-8080}..."
 python server.py &
 PYTHON_PID=$!
 
@@ -12,21 +12,21 @@ PYTHON_PID=$!
 sleep 3
 
 # Start Discord bot in background
-echo "🤖 Starting Discord bot..."
+echo "[start] Starting Discord bot..."
 cd /app
 node bot/index.js &
 BOT_PID=$!
 
-echo "✅ Both services started:"
+echo "[start] Both services started:"
 echo "   Python API: PID $PYTHON_PID (port ${PORT:-8080})"
 echo "   Discord Bot: PID $BOT_PID"
 
 # Handle shutdown gracefully
 cleanup() {
-    echo "🛑 Shutting down..."
+    echo "[start] Shutting down..."
     kill $PYTHON_PID $BOT_PID 2>/dev/null
     wait $PYTHON_PID $BOT_PID 2>/dev/null
-    echo "✅ Shutdown complete"
+    echo "[start] Shutdown complete"
     exit 0
 }
 

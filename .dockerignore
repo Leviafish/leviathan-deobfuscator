@@ -39,8 +39,8 @@ test_*.py
 # Ignore node_modules
 node_modules/
 
-# Ignore vendor
-vendor/
+# Keep vendor - bot engines need these files
+# (vendor/ is NOT ignored)
 
 # Ignore output directories
 out/

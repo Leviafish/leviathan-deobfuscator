@@ -27,14 +27,15 @@ COPY core/ ./core/
 # Install Node.js dependencies
 RUN npm ci --only=production
 
-# Create non-root user
-RUN useradd -m -u 1000 leviathan && chown -R leviathan:leviathan /app
-USER leviathan
-
 # Expose ports
 EXPOSE 8080
 
 # Run both services using a simple process manager
 COPY start.sh .
 RUN chmod +x start.sh
+
+# Create non-root user
+RUN useradd -m -u 1000 leviathan && chown -R leviathan:leviathan /app
+USER leviathan
+
 ENTRYPOINT ["./start.sh"]
