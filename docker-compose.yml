@@ -1,0 +1,64 @@
+version: '3.8'
+
+services:
+  leviathan:
+    build: .
+    container_name: leviathan-obfuscator
+    volumes:
+      - ./input:/app/input:ro
+      - ./output:/app/output:rw
+    environment:
+      - PYTHONUNBUFFERED=1
+    restart: unless-stopped
+    # Run with specific obfuscation options
+    # command: ["--preset", "maximum", "--seed", "123", "--input", "/app/input/script.lua", "--output", "/app/output/obfuscated.lua"]
+    # Or run interactively:
+    # command: ["--help"]
+
+  # Alternative: Run as a service that processes files
+  leviathan-worker:
+    build: .
+    container_name: leviathan-worker
+    volumes:
+      - ./input:/app/input:ro
+      - ./output:/app/output:rw
+    environment:
+      - PYTHONUNBUFFERED=1
+    command: ["python", "-c", "
+import time
+import os
+import sys
+sys.path.insert(0, '/app')
+import leviathan
+
+print('Leviathan worker started. Watching /app/input for .lua files...')
+
+processed = set()
+while True:
+    try:
+        for fname in os.listdir('/app/input'):
+            if fname.endswith('.lua') and fname not in processed:
+                fpath = os.path.join('/app/input', fname)
+                with open(fpath, 'r') as f:
+                    source = f.read()
+                
+                print(f'Processing {fname}...')
+                ok, code, stats = leviathan.obfuscate(source, {
+                    'preset': os.getenv('PRESET', 'maximum'),
+                    'seed': int(os.getenv('SEED', '123'))
+                })
+                
+                if ok:
+                    out_path = os.path.join('/app/output', fname.replace('.lua', '_obf.lua'))
+                    with open(out_path, 'w') as f:
+                        f.write(code)
+                    print(f'  -> {out_path} ({len(code)} bytes)')
+                else:
+                    print(f'  ERROR: {code}')
+                
+                processed.add(fname)
+    except Exception as e:
+        print(f'Error: {e}')
+    time.sleep(2)
+"]
+    restart: unless-stopped

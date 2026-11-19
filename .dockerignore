@@ -1,0 +1,53 @@
+# Ignore development files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+.pytest_cache/
+.coverage
+.tox/
+.venv/
+venv/
+env/
+.env
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+
+# Ignore IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Ignore git
+.git/
+.gitignore
+
+# Ignore documentation
+*.md
+!README.md
+
+# Ignore test files
+test_*.py
+
+# Ignore node_modules
+node_modules/
+
+# Ignore vendor
+vendor/
+
+# Ignore output directories
+out/
+output/
+deploy/
+
+# Ignore Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
