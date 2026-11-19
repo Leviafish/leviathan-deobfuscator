@@ -25,6 +25,9 @@ COPY bot/ ./bot/
 COPY core/ ./core/
 COPY vendor/ ./vendor/
 
+# Make luau binary executable (required for bytecode VM verification)
+RUN chmod +x vendor/luraph/bin/luau vendor/luraph/bin/luau.exe vendor/luraph15/bin/luau vendor/luraph15/bin/luau.exe 2>/dev/null || true
+
 # Install Node.js dependencies
 RUN npm ci --only=production
 
