@@ -84,20 +84,20 @@ local function b64decode(s)
   local t = s:gsub("=+$", "")
   local len = #t
   while i + 3 <= len do
-    local a = lut[C_BYTE(t,i)] local b = lut[C_BYTE(t,i+1)] local c = lut[C_BYTE(t,i+2)] local d = lut[C_BYTE(t,i+3)]
+    local a = lut[C_BYTE(t,i)]; local b = lut[C_BYTE(t,i+1)]; local c = lut[C_BYTE(t,i+2)]; local d = lut[C_BYTE(t,i+3)]
     local v = a*262144 + b*4096 + c*64 + d
-    o[n+1] = C_FLOOR(v/65536)%256 o[n+2] = C_FLOOR(v/256)%256 o[n+3] = v%256
-    n = n + 3 i = i + 4
+    o[n+1] = C_FLOOR(v/65536)%256; o[n+2] = C_FLOOR(v/256)%256; o[n+3] = v%256
+    n = n + 3; i = i + 4
   end
   local rem = len - i + 1
   if rem == 3 then
-    local a = lut[C_BYTE(t,i)] local b = lut[C_BYTE(t,i+1)] local c = lut[C_BYTE(t,i+2)]
+    local a = lut[C_BYTE(t,i)]; local b = lut[C_BYTE(t,i+1)]; local c = lut[C_BYTE(t,i+2)]
     local v = a*4096 + b*64 + c
-    o[n+1] = C_FLOOR(v/1024)%256 o[n+2] = C_FLOOR(v/4)%256 n = n + 2
+    o[n+1] = C_FLOOR(v/1024)%256; o[n+2] = C_FLOOR(v/4)%256; n = n + 2
   elseif rem == 2 then
-    local a = lut[C_BYTE(t,i)] local b = lut[C_BYTE(t,i+1)]
+    local a = lut[C_BYTE(t,i)]; local b = lut[C_BYTE(t,i+1)]
     local v = a*64 + b
-    o[n+1] = C_FLOOR(v/16)%256 n = n + 1
+    o[n+1] = C_FLOOR(v/16)%256; n = n + 1
   end
   return o
 end
@@ -125,9 +125,9 @@ local function decryptimg(raw, anchor)
   for j = 1, #raw do
     local b = raw[j]
     local p
-    if eff == 0 then p = C_BXOR(b, k) k = C_BAND(k*mult + b + add, 255)
-    elseif eff == 1 then p = C_BAND(b - k, 255) k = C_BAND(k*mult + p + add, 255)
-    else p = C_BAND(C_BXOR(b, k) + rot, 255) k = C_BAND(k + b, 255) end
+    if eff == 0 then p = C_BXOR(b, k); k = C_BAND(k*mult + b + add, 255)
+    elseif eff == 1 then p = C_BAND(b - k, 255); k = C_BAND(k*mult + p + add, 255)
+    else p = C_BAND(C_BXOR(b, k) + rot, 255); k = C_BAND(k + b, 255) end
     out[j] = p
   end
   return out
@@ -137,7 +137,7 @@ local ENV
 local GENV
 local FORCEENV = __FORCEENV__
 do
-  local function tryenv(f) local ok, e = C_PCALL(f) if ok and C_TYPE(e) == "table" then return e end return nil end
+  local function tryenv(f) local ok, e = C_PCALL(f); if ok and C_TYPE(e) == "table" then return e end; return nil end
   local candidates = {}
   if not FORCEENV then
     if C_TYPE(C_GETGENV) == "function" then candidates[#candidates+1] = tryenv(function() return C_GETGENV() end) end
