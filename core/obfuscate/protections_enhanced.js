@@ -357,6 +357,11 @@ function buildEnhancedPreBody(rng, opts, secretName, globals) {
   const CBIT_BNOT_G = G.bit32_bnot || 'bit32.bnot';
   const CBIT_LSHIFT_G = G.bit32_lshift || 'bit32.lshift';
   const CBIT_RSHIFT_G = G.bit32_rshift || 'bit32.rshift';
+  const CMTH_TOSTR_FN = G.tostring || 'tostring';
+  const CP_CALL_FN = G.pcall || 'pcall';
+  const C_ERROR_FN = G.error || 'error';
+  const C_GETMT_FN = G.getmetatable || 'getmetatable';
+  const C_SETMT_FN = G.setmetatable || 'setmetatable';
   const OS_CLOCK = G.os_clock || 'os.clock';
   const OS_TIME = G.os_time || 'os.time';
 
@@ -366,7 +371,7 @@ function buildEnhancedPreBody(rng, opts, secretName, globals) {
       const li = 'li' + rng.randint(1000, 9999);
       let n = 0;
       parts.push(`if ${DB} and ${TP}(${DB})=="table" and ${TP}(${DB}.getinfo)=="function" then`);
-      for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'CBIT_BXOR_FN', 'CBIT_BAND_FN', 'CMTH_FLOOR_FN', 'CMTH_TOSTR_FN', 'CP_CALL_FN', 'C_ERROR_FN', 'C_GETMT_FN', 'C_SETMT_FN']) {
+      for (const held of ['CSTR_CHAR', 'CSTR_BYTE', 'CSTR_SUB', 'CTAB_CONCAT', 'CBIT_BXOR_FN', 'CBIT_BAND_FN', 'CMTH_FLOOR_FN', 'CMTH_TOSTR_FN', 'CP_CALL_FN', 'C_ERROR_FN', 'C_GETMT_FN', 'C_SETMT_FN']) {
         n += 1;
         parts.push(`local ${li}${n}=${DB}.getinfo(${held},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return false end`);
       }
