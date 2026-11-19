@@ -1,26 +1,42 @@
-# Leviathan Obfuscator - Python Docker Image
+# Leviathan - Python API + Discord Bot in one container (Render free tier)
 FROM python:3.11-slim
 
 WORKDIR /app
 
-# Install system dependencies
+# Install system dependencies + Node.js
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
+    curl \
+    gnupg \
+    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy Python obfuscator and server
+# Copy Python obfuscator
 COPY leviathan.py .
 COPY server.py .
 COPY leviathan_bytecode_vm_test.py .
 COPY leviathan_current_backup.py .
 COPY leviathan_real_backup.py .
 
+# Copy Node.js bot
+COPY package*.json ./
+COPY bot/ ./bot/
+COPY core/ ./core/
+COPY vendor/ ./vendor/
+COPY .env ./
+
+# Install Node.js dependencies
+RUN npm ci --only=production
+
 # Create non-root user
 RUN useradd -m -u 1000 leviathan && chown -R leviathan:leviathan /app
 USER leviathan
 
-# Expose port
+# Expose ports
 EXPOSE 8080
 
-# Default command - run HTTP server
-ENTRYPOINT ["python", "server.py"]
+# Run both services using a simple process manager
+COPY start.sh .
+RUN chmod +x start.sh
+ENTRYPOINT ["./start.sh"]
