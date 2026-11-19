@@ -373,34 +373,34 @@ function buildEnhancedPreBody(rng, opts, secretName, globals) {
       parts.push(`if ${DB} and ${TP}(${DB})=="table" and ${TP}(${DB}.getinfo)=="function" then`);
       for (const held of ['C_CHAR', 'C_BYTE', 'C_SUB', 'C_CONCAT', 'CBIT_BXOR_FN', 'CBIT_BAND_FN', 'CMTH_FLOOR_FN', 'CMTH_TOSTR_FN', 'CP_CALL_FN', 'C_ERROR_FN', 'C_GETMT_FN', 'C_SETMT_FN']) {
         n += 1;
-        parts.push(`local ${li}${n}=${DB}.getinfo(${held},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return false end`);
+        parts.push(`local ${li}${n}=${DB}.getinfo(${held},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then ${trap} end`);
       }
       // DB_GETINFO_FN/DB_GETHOOK_FN/DB_GETUPVALUE_FN may not exist in plain Luau; check each is a function first
       for (const held of ['DB_GETINFO_FN', 'DB_GETHOOK_FN', 'DB_GETUPVALUE_FN']) {
         n += 1;
-        parts.push(`local _h${n}=${held} if C_TYPE(_h${n})=="function" then local ${li}${n}=${DB}.getinfo(_h${n},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then return false end end`);
+        parts.push(`local _h${n}=${held} if C_TYPE(_h${n})=="function" then local ${li}${n}=${DB}.getinfo(_h${n},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then ${trap} end end`);
       }
       parts.push('end');
     }
-    parts.push(`if ${DB} and ${TP}(${DB})=="table" and ${TP}(${DB}.gethook)=="function" then if ${DB}.gethook()~=nil then return false end end`);
+    parts.push(`if ${DB} and ${TP}(${DB})=="table" and ${TP}(${DB}.gethook)=="function" then if ${DB}.gethook()~=nil then ${trap} end end`);
   }
 
   if (opts.antiDebug) {
-    parts.push(`if ${DB} and ${DB}.sethook then local ok,h=${PC}(function() return ${DB}.sethook() end) if ok and h then return false end end`);
-    parts.push(`if _G and (_G["_EMU"] or _G["_SANDBOX"] or _G["__LUAVM__"] or _G["__TEST__"] or _G["__MOCK__"] or _G["__FAKE__"]) then return false end`);
-    parts.push(`if game and game.GetService and game.GetService~=game then local ok=${PC}(function() return game:GetService("Players") end) if not ok then return false end end`);
+    parts.push(`if ${DB} and ${DB}.sethook then local ok,h=${PC}(function() return ${DB}.sethook() end) if ok and h then ${trap} end end`);
+    parts.push(`if _G and (_G["_EMU"] or _G["_SANDBOX"] or _G["__LUAVM__"] or _G["__TEST__"] or _G["__MOCK__"] or _G["__FAKE__"]) then ${trap} end`);
+    parts.push(`if game and game.GetService and game.GetService~=game then local ok=${PC}(function() return game:GetService("Players") end) if not ok then ${trap} end end`);
   }
 
   if (opts.antiTamper) {
-    parts.push('if _RAN then return false end _RAN=true');
-    parts.push('if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then return false end');
-    parts.push('if script and getmetatable and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then return false end end');
-    parts.push(`if ${DB} and ${DB}.getinfo then local i=${DB}.getinfo(${L}) if i and i.source and i.source~="=[C]" then return false end if i and i.short_src and i.short_src:match("[^=]") then return false end end`);
+    parts.push(`if _RAN then ${trap} end _RAN=true`);
+    parts.push(`if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then ${trap} end`);
+    parts.push(`if script and getmetatable and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then ${trap} end end`);
+    parts.push(`if ${DB} and ${DB}.getinfo then local i=${DB}.getinfo(${L}) if i and i.source and i.source~="=[C]" then ${trap} end if i and i.short_src and i.short_src:match("[^=]") then ${trap} end end`);
   }
 
   const monName = '_mon' + rng.randint(1000, 9999);
   parts.push(`local ${monName}=0`);
-  parts.push(`local function _tick() ${monName}=${monName}+1 if ${monName}>50000000 then return false end end`);
+  parts.push(`local function _tick() ${monName}=${monName}+1 if ${monName}>50000000 then ${trap} end end`);
   parts.push('if C_DEBUG and C_DEBUG.sethook then pcall(function() return C_DEBUG.sethook(_tick,"",100000) end) end');
 
   for (let i = 0; i < 2; i++) {
@@ -420,7 +420,7 @@ function buildEnhancedPreBody(rng, opts, secretName, globals) {
       `math.random()>=0`,
     ];
     const pred = rng.choice(preds);
-    parts.push(`local ${predName}=${pred} if not ${predName} then return false end`);
+    parts.push(`local ${predName}=${pred} if not ${predName} then ${trap} end`);
   }
 
   return parts.join('\n');
@@ -428,6 +428,7 @@ function buildEnhancedPreBody(rng, opts, secretName, globals) {
 
 function buildEnhancedPostBody(rng, opts, secretName, globals) {
   if (!opts.antiHook && !opts.antiDebug && !opts.antiTamper) return '';
+  const trap = traps.buildTrap(opts, rng, secretName);
   const parts = [];
   const G = globals || {};
 
@@ -437,14 +438,14 @@ function buildEnhancedPostBody(rng, opts, secretName, globals) {
   const DB = G.debug || 'debug';
 
   if (opts.antiTamper) {
-    parts.push(`local _exp=${OS_TIME}()+86400 if ${OS_TIME}()>_exp then return false end`);
-    parts.push('if _RAN then return false end _RAN=true');
-    parts.push('if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then return false end');
-    parts.push('if script and getmetatable and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then return false end end');
+    parts.push(`local _exp=${OS_TIME}()+86400 if ${OS_TIME}()>_exp then ${trap} end`);
+    parts.push(`if _RAN then ${trap} end _RAN=true`);
+    parts.push(`if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then ${trap} end`);
+    parts.push(`if script and getmetatable and getmetatable(script) then local m=getmetatable(script) if m and m.__tostring then ${trap} end end`);
   }
 
   if (opts.antiDebug) {
-    parts.push(`if ${DB} and ${DB}.sethook then local ok,h=pcall(function() return ${DB}.sethook() end) if ok and h then return false end end`);
+    parts.push(`if ${DB} and ${DB}.sethook then local ok,h=pcall(function() return ${DB}.sethook() end) if ok and h then ${trap} end end`);
   }
 
   for (let i = 0; i < 2; i++) {
@@ -462,7 +463,7 @@ function buildEnhancedPostBody(rng, opts, secretName, globals) {
       `math.random()>=0`,
     ];
     const pred = rng.choice(preds);
-    parts.push(`local ${predName}=${pred} if not ${predName} then return false end`);
+    parts.push(`local ${predName}=${pred} if not ${predName} then ${trap} end`);
   }
 
   return parts.join('\n');
