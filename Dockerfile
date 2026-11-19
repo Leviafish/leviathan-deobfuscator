@@ -24,7 +24,6 @@ COPY package*.json ./
 COPY bot/ ./bot/
 COPY core/ ./core/
 COPY vendor/ ./vendor/
-COPY .env ./
 
 # Install Node.js dependencies
 RUN npm ci --only=production
