@@ -89,6 +89,10 @@ function identityBody(list) {
 // here: '__TRAP__' is a VM-template placeholder that only the bytecode emitter
 // substitutes, and a raw leak parses as a bare identifier -> Luau 1014
 // "Incomplete statement" at runtime. Plain globals only (both tiers).
+//
+// ENVIRONMENT RULE: a missing native (loadstring is nil on some executors)
+// means SKIP the fingerprint — debug.getinfo(nil) raises
+// "invalid argument #1 to 'getinfo' (function or number)".
 function hookProbes(opts, rng, secretName) {
   const trap = traps.buildTrap(opts, rng, secretName);
   const probes = [
@@ -98,12 +102,15 @@ function hookProbes(opts, rng, secretName) {
   ];
   if (opts.strictHooks) {
     probes.push(`if debug and debug.getinfo then local i=debug.getinfo(string.char); if i and i.source and i.source~="=[C]" then ${trap} end end`);
-    probes.push(`if debug and debug.getinfo then local i=debug.getinfo(loadstring); if i and i.source and i.source~="=[C]" then ${trap} end end`);
+    probes.push(`if debug and debug.getinfo and type(loadstring)=="function" then local i=debug.getinfo(loadstring); if i and i.source and i.source~="=[C]" then ${trap} end end`);
   }
   return probes.join(' ');
 }
 
 // Native fingerprinting for strictHooks — plain globals only (both tiers).
+// EVERY target is type-checked first: loadstring / debug.getmetatable /
+// debug.getupvalue etc. are nil on some executors, and debug.getinfo(nil)
+// raises instead of returning nil. Missing native -> skip, never crash.
 function emitNativeFingerprints(opts, rng, secretName, trap) {
   if (!opts.strictHooks) return '';
   const natives = [
@@ -118,7 +125,7 @@ function emitNativeFingerprints(opts, rng, secretName, trap) {
   const debugNatives = ['debug.getinfo', 'debug.gethook', 'debug.getupvalue', 'debug.setupvalue'];
   const parts = [];
   for (const nat of natives) {
-    parts.push(`if debug and type(debug.getinfo)=="function" then local i=debug.getinfo(${nat}); if i and i.source and i.source~="=[C]" then ${trap} end end`);
+    parts.push(`if debug and type(debug.getinfo)=="function" then local _h=${nat}; if type(_h)=="function" then local i=debug.getinfo(_h); if i and i.source and i.source~="=[C]" then ${trap} end end end`);
   }
   // debug.gethook/getupvalue/setupvalue may not exist in plain Luau; check each is a function first
   for (const nat of debugNatives) {
@@ -152,13 +159,14 @@ if _G and _G.getgenv and type(_G.getgenv)=="function" then local ok=pcall(_G.get
 `;
 }
 
-// Self-modifying code detection
+// Self-modifying code detection — every target type-checked (loadstring may
+// be nil on executors; getinfo/getupvalue raise on non-function arguments).
 function emitSelfModifyingDetection(rng, secretName, trap) {
   return `
-if debug and debug.getinfo then local i=debug.getinfo(loadstring); if i and i.source and i.source~="=[C]" then ${trap} end; if i and i.short_src and i.short_src:match("[^=]") then ${trap} end end
-if debug and debug.getinfo then local i=debug.getinfo(string.char); if i and i.source and i.source~="=[C]" then ${trap} end end
-if debug and debug.getinfo then local i=debug.getinfo(table.concat); if i and i.source and i.source~="=[C]" then ${trap} end end
-if debug and debug.getupvalue then local u=debug.getupvalue(loadstring,1); if u and u~="" then ${trap} end end
+if debug and debug.getinfo and type(loadstring)=="function" then local i=debug.getinfo(loadstring); if i and i.source and i.source~="=[C]" then ${trap} end; if i and i.short_src and i.short_src:match("[^=]") then ${trap} end end
+if debug and debug.getinfo and type(string.char)=="function" then local i=debug.getinfo(string.char); if i and i.source and i.source~="=[C]" then ${trap} end end
+if debug and debug.getinfo and type(table.concat)=="function" then local i=debug.getinfo(table.concat); if i and i.source and i.source~="=[C]" then ${trap} end end
+if debug and debug.getupvalue and type(loadstring)=="function" then local u=debug.getupvalue(loadstring,1); if u and u~="" then ${trap} end end
 `;
 }
 

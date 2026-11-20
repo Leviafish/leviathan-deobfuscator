@@ -490,7 +490,7 @@ def hook_probes(opts: Dict, rng: RNG, secret_name: str) -> str:
     ]
     if opts.get('strict_hooks'):
         probes.append(f'if C_DEBUG and C_DEBUG.getinfo and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(C_STRING.char) if i and i.source and i.source~="=[C]" then {trap} end end')
-        probes.append(f'if C_DEBUG and C_DEBUG.getinfo and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(loadstring) if i and i.source and i.source~="=[C]" then {trap} end end')
+        probes.append(f'if C_DEBUG and C_DEBUG.getinfo and C_TYPE(C_DEBUG.getinfo)=="function" and C_TYPE(loadstring)=="function" then local i=C_DEBUG.getinfo(loadstring) if i and i.source and i.source~="=[C]" then {trap} end end')
     return ' '.join(probes)
 
 
@@ -516,7 +516,7 @@ def emit_anti_vm(rng: RNG, secret_name: str, trap: str) -> str:
 
 
 def emit_self_modifying_detection(rng: RNG, secret_name: str, trap: str) -> str:
-    return f'if C_DEBUG and C_DEBUG.getinfo and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(loadstring) if i and i.source and i.source~="=[C]" then {trap} end if i and i.short_src and i.short_src:match("[^=]") then {trap} end end;if C_DEBUG and C_DEBUG.getinfo and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(string.char) if i and i.source and i.source~="=[C]" then {trap} end end;if C_DEBUG and C_DEBUG.getinfo and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(C_TABLE.concat) if i and i.source and i.source~="=[C]" then {trap} end end;if C_DEBUG and C_DEBUG.getupvalue and C_TYPE(C_DEBUG.getupvalue)=="function" then local u=C_DEBUG.getupvalue(loadstring,1) if u and u~="" then {trap} end end'
+    return f'if C_DEBUG and C_DEBUG.getinfo and C_TYPE(C_DEBUG.getinfo)=="function" and C_TYPE(loadstring)=="function" then local i=C_DEBUG.getinfo(loadstring) if i and i.source and i.source~="=[C]" then {trap} end if i and i.short_src and i.short_src:match("[^=]") then {trap} end end;if C_DEBUG and C_DEBUG.getinfo and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(string.char) if i and i.source and i.source~="=[C]" then {trap} end end;if C_DEBUG and C_DEBUG.getinfo and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(C_TABLE.concat) if i and i.source and i.source~="=[C]" then {trap} end end;if C_DEBUG and C_DEBUG.getupvalue and C_TYPE(C_DEBUG.getupvalue)=="function" and C_TYPE(loadstring)=="function" then local u=C_DEBUG.getupvalue(loadstring,1) if u and u~="" then {trap} end end'
 
 
 def emit_time_based_checks(rng: RNG, secret_name: str, trap: str) -> str:
