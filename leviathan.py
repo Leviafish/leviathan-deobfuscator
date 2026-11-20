@@ -851,8 +851,10 @@ def emit_program_loader(blob: Dict, rng: RNG, opts: Dict) -> Dict:
     # Capture globals
     lines.append('local C_STRING=string; local C_TABLE=table; local C_MATH=math; local C_BIT32=bit32; local C_DEBUG=debug; local C_OS=os; local C_TYPE=type; local C_CLOCK=os.clock; local _string=string; local _table=table')
     lines.append('local C_UTF8=utf8')
-    # UTF-8 decode helper
-    lines.append(f'''local function {U}(t,n) local o={{}} local i=1 while i<=n do local c=t[i] local cp if c<128 then cp=c; i=i+1 elseif c<224 then cp=(c-192)*64+(t[i+1]-128); i=i+2 elseif c<240 then cp=(c-224)*4096+(t[i+1]-128)*64+(t[i+2]-128); i=i+3 else cp=(c-240)*262144+(t[i+1]-128)*4096+(t[i+2]-128)*64+(t[i+3]-128); i=i+4 end; o[#o+1]=utf8.char(cp) end; return table.concat(o) end;''')
+    # UTF-8 decode helper. D builds t as single-char STRINGS (string.char),
+    # so this path byte-converts before arithmetic — `c<128` on a string
+    # raises "attempt to compare string < number".
+    lines.append(f'''local function {U}(t,n) local o={{}} local i=1 while i<=n do local c=string.byte(t[i]) local cp if c<128 then cp=c; i=i+1 elseif c<224 then cp=(c-192)*64+(string.byte(t[i+1])-128); i=i+2 elseif c<240 then cp=(c-224)*4096+(string.byte(t[i+1])-128)*64+(string.byte(t[i+2])-128); i=i+3 else cp=(c-240)*262144+(string.byte(t[i+1])-128)*4096+(string.byte(t[i+2])-128)*64+(string.byte(t[i+3])-128); i=i+4 end; o[#o+1]=utf8.char(cp) end; return table.concat(o) end;''')
     
     # Anti-debug: hook monitor
     mon_init = rng.randint(1000, 9999)
@@ -1196,16 +1198,42 @@ def emit_pool(pool: Dict, rng: RNG, opts: Dict) -> Dict:
     return {'code': '', 'checksum': 0}
 
 
+# ---------------------------------------------------------------------------
+# String masking — a shared guard for every regex-based pass.
+#
+# Regex passes over raw source happily rewrite text INSIDE string literals
+# (numbers, `+ 1`, `;`, identifiers in prose). The mask swaps each string
+# literal for a placeholder that no \w / \d / \s pattern can join with
+# (delimiters are \x00, non-word chars), the pass runs on masked code, and
+# unmask restores the originals verbatim.
+# ---------------------------------------------------------------------------
+
+STRING_TOKEN_RE = re.compile(r'"(?:[^"\\\n]|\\.)*"' + '|' + r"'(?:[^'\\\n]|\\.)*'")
+
+def mask_strings(code: str):
+    store = []
+    def repl(m):
+        store.append(m.group(0))
+        return '\x00S' + str(len(store) - 1) + '\x00'
+    return STRING_TOKEN_RE.sub(repl, code), store
+
+def unmask_strings(code: str, store) -> str:
+    return re.sub('\x00S(\\d+)\x00', lambda m: store[int(m.group(1))], code)
+
+
 def inject_junk(code: str, rng: RNG, junk_level: int) -> str:
     """Inject junk code between statements - ONLY uses existing semicolons, never inserts new ones.
-    If code has no semicolons, don't inject junk (can't reliably split statements)."""
+    If code has no semicolons, don't inject junk (can't reliably split statements).
+    String literals are masked first: a `;` inside a string is not a statement
+    boundary."""
     if junk_level <= 0:
         return code
-    
+
+    code, store = mask_strings(code)
     # If code has no semicolons, we can't reliably split statements - don't inject
     if ';' not in code:
-        return code
-    
+        return unmask_strings(code, store)
+
     # Split by EXISTING semicolons only
     parts = re.split(r'(;\s*)', code)
     result = []
@@ -1235,7 +1263,7 @@ def inject_junk(code: str, rng: RNG, junk_level: int) -> str:
                         result.append(f'local {junk_var}={rng.randint(0, 4294967295)} repeat {junk_var}={junk_var}-1 until {junk_var}<0;')
         else:
             result.append(part)
-    return ''.join(result)
+    return unmask_strings(''.join(result), store)
 
 
 def fix_separators(code: str) -> str:
@@ -1278,7 +1306,10 @@ def flatten_control_flow(code: str, rng: RNG, name_factory: NameFactory) -> str:
 
 
 def encrypt_constants(code: str, rng: RNG, name_factory: NameFactory) -> str:
-    """Replace numeric literals with computed expressions."""
+    """Replace numeric literals with computed expressions.
+    Strings masked first (numbers inside literals stay literal), and the
+    match boundaries exclude floats: `3.14159` must never become
+    `(1+2).141(...)`. Lookarounds also skip hex tails and identifier digits."""
     def replace_num(match):
         num_str = match.group(0)
         try:
@@ -1293,43 +1324,55 @@ def encrypt_constants(code: str, rng: RNG, name_factory: NameFactory) -> str:
                 a = rng.randint(1, val-1)
                 b = val - a
                 return f'({a}+{b})'
-            elif -100 <= val <= -2:
-                a = rng.randint(1, abs(val)-1)
-                b = val + a
-                return f'({b}+{a})'
             elif val > 100:
                 a = rng.randint(1, 100)
                 b = val - a
                 return f'({a}+{b})'
-            else:  # val < -100
-                a = rng.randint(1, 100)
-                b = val + a
-                return f'({b}+{a})'
-        except:
             return num_str
-    
-    # Replace decimal integers (not floats, not hex)
-    code = re.sub(r'\b\d+\b', replace_num, code)
-    return code
+        except Exception:
+            return num_str
+
+    code, store = mask_strings(code)
+    # (?<![\w.]) / (?![\w.]) : not part of a float, a hex literal tail or an identifier
+    code = re.sub(r'(?<![\w.])\d+(?![\w.])', replace_num, code)
+    return unmask_strings(code, store)
 
 
 def split_strings(code: str, rng: RNG, name_factory: NameFactory) -> str:
-    """Split string literals into concatenated parts."""
+    """Split string literals into concatenated parts.
+
+    Two invariants that earlier versions violated:
+      1. NEVER split inside an escape sequence — `\\t`, `\\"`, `\\\\` are atomic
+         units; cutting after the backslash emits an unterminated string.
+      2. ONE combined regex for both quote styles — separate passes let an
+         apostrophe inside a double-quoted string ("don't") start a bogus
+         single-quote match that swallowed code between quotes.
+    """
+    string_re = re.compile(r'"(?:[^"\\]|\\.)*"' + '|' + r"'(?:[^'\\]|\\.)*'")
+
     def split_match(match):
-        s = match.group(1)
+        raw = match.group(0)
+        quote = raw[0]
+        s = raw[1:-1]
         if len(s) < 4:
-            return match.group(0)
-        parts = []
+            return raw
+        # tokenize into atomic units: escape pair (\x) or single char
+        units = []
         i = 0
         while i < len(s):
-            chunk_len = rng.randint(1, min(3, len(s) - i))
-            parts.append('"' + s[i:i+chunk_len] + '"')
-            i += chunk_len
+            if s[i] == '\\' and i + 1 < len(s):
+                units.append(s[i:i+2]); i += 2
+            else:
+                units.append(s[i]); i += 1
+        parts = []
+        i = 0
+        while i < len(units):
+            n = rng.randint(1, min(3, len(units) - i))
+            parts.append(quote + ''.join(units[i:i+n]) + quote)
+            i += n
         return '..'.join(parts)
-    
-    code = re.sub(r'"([^"\\]*(?:\\.[^"\\]*)*)"', split_match, code)
-    code = re.sub(r"'([^'\\]*(?:\\.[^'\\]*)*)'", lambda m: split_match(m).replace('"', "'"), code)
-    return code
+
+    return string_re.sub(split_match, code)
 
 
 def generate_opaque_predicate(rng: RNG) -> str:
@@ -1370,14 +1413,16 @@ def generate_runtime_opaque(rng: RNG, name_factory: NameFactory) -> str:
 
 
 def inject_opaque_predicates(code: str, rng: RNG, name_factory: NameFactory, count: int) -> str:
-    """Inject opaque predicates at random statement boundaries."""
+    """Inject opaque predicates at random statement boundaries.
+    Strings masked first: a `;` inside a literal is not a statement boundary."""
     if count <= 0 or ';' not in code:
         return code
-    
+
+    code, store = mask_strings(code)
     parts = re.split(r'(;\s*)', code)
     result = []
     predicates_added = 0
-    
+
     for i, part in enumerate(parts):
         if part.strip() and not part.strip().startswith(';'):
             result.append(part)
@@ -1392,15 +1437,23 @@ def inject_opaque_predicates(code: str, rng: RNG, name_factory: NameFactory, cou
                 predicates_added += 1
         else:
             result.append(part)
-    return ''.join(result)
+    return unmask_strings(''.join(result), store)
 
 
 def substitute_instructions(code: str, rng: RNG) -> str:
-    """Replace common instruction patterns with equivalent but different forms."""
+    """Replace common instruction patterns with equivalent but different forms.
+
+    Only rewrites that are EXACTLY equivalent for every Lua value survive here:
+      - a - 1  ->  a + (-1)   (same arithmetic)
+      - a + 1  ->  a - (-1)   (same arithmetic)
+    The earlier bag included `not x -> (x==false)` (WRONG: `not nil` is true,
+    `nil==false` is not), `x==true -> x` (WRONG: `1==true` is false, but the
+    rewrite made any truthy value pass) and `x==false -> not x` (WRONG for
+    nil) — all three changed user semantics and got deleted.
+    Rewrites never touch string literals: the file is masked first.
+    """
+    code, store = mask_strings(code)
     substitutions = [
-        (r'\bnot\s+(\w+)', r'(\1==false)'),
-        (r'\b(\w+)\s*==\s*true\b', r'\1'),
-        (r'\b(\w+)\s*==\s*false\b', r'not \1'),
         (r'\b(\w+)\s*\+\s*1\b', r'(\1-(-1))'),
         (r'\b(\w+)\s*-\s*1\b', r'(\1+(-1))'),
         (r'\b(\w+)\s*\*\s*2\b', r'(\1+\1)'),
@@ -1409,7 +1462,7 @@ def substitute_instructions(code: str, rng: RNG) -> str:
     for pattern, repl in substitutions:
         if rng.random() < 0.3:
             code = re.sub(pattern, repl, code)
-    return code
+    return unmask_strings(code, store)
 
 
 def fix_indentation(code: str) -> str:

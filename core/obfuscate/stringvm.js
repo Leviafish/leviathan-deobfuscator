@@ -252,8 +252,11 @@ function emitPool(pool, opts = {}) {
   const checksumCode = 'local sum = 0\nfor j = 1, #' + qVar + ' do\nlocal b = ' + qVar + '[j]\nsum = bit32.band(sum + b * 65599, 4294967295)\nsum = bit32.bxor(sum, bit32.rshift(sum, 13))\nsum = bit32.band(sum * 31 + 1, 4294967295)\nend';
   lines.push('do ' + checksumCode + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + ' end');
   if (needUtf) {
+    // t comes from the D decoder as single-char STRINGS (string.char), so the
+    // UTF-8 path must byte-convert before arithmetic — `c<128` on a string
+    // raises "attempt to compare string < number".
     lines.push(
-      `local function ${U}(t,n) local o={} local i=1 while i<=n do local c=t[i] local cp if c<128 then cp=c i=i+1 elseif c<224 then cp=(c-192)*64+(t[i+1]-128) i=i+2 elseif c<240 then cp=(c-224)*4096+(t[i+1]-128)*64+(t[i+2]-128) i=i+3 else cp=(c-240)*262144+(t[i+1]-128)*4096+(t[i+2]-128)*64+(t[i+3]-128) i=i+4 end o[#o+1]=utf8.char(cp) end return table.concat(o) end`
+      `local function ${U}(t,n) local o={} local i=1 while i<=n do local c=string.byte(t[i]) local cp if c<128 then cp=c i=i+1 elseif c<224 then cp=(c-192)*64+(string.byte(t[i+1])-128) i=i+2 elseif c<240 then cp=(c-224)*4096+(string.byte(t[i+1])-128)*64+(string.byte(t[i+2])-128) i=i+3 else cp=(c-240)*262144+(string.byte(t[i+1])-128)*4096+(string.byte(t[i+2])-128)*64+(string.byte(t[i+3])-128) i=i+4 end o[#o+1]=utf8.char(cp) end return table.concat(o) end`
     );
   }
   lines.push(
@@ -420,8 +423,9 @@ function emitProgramLoader(blob, rng, opts = {}) {
   const checksumCode = 'local sum = 0\nfor j = 1, #' + qVar + ' do\nlocal b = ' + qVar + '[j]\nsum = bit32.band(sum + b * 65599, 4294967295)\nsum = bit32.bxor(sum, bit32.rshift(sum, 13))\nsum = bit32.band(sum * 31 + 1, 4294967295)\nend';
   lines.push('do ' + checksumCode + ` if sum~=${expectExpr} then ${trap} end ` + enhancedGuard + ' end');
   if (needUtf) {
+    // Same string-byte fix as the pool decoder: D builds char strings.
     lines.push(
-      `local function ${U}(t,n) local o={} local i=1 while i<=n do local c=t[i] local cp if c<128 then cp=c i=i+1 elseif c<224 then cp=(c-192)*64+(t[i+1]-128) i=i+2 elseif c<240 then cp=(c-224)*4096+(t[i+1]-128)*64+(t[i+2]-128) i=i+3 else cp=(c-240)*262144+(t[i+1]-128)*4096+(t[i+2]-128)*64+(t[i+3]-128) i=i+4 end o[#o+1]=utf8.char(cp) end return table.concat(o) end`
+      `local function ${U}(t,n) local o={} local i=1 while i<=n do local c=string.byte(t[i]) local cp if c<128 then cp=c i=i+1 elseif c<224 then cp=(c-192)*64+(string.byte(t[i+1])-128) i=i+2 elseif c<240 then cp=(c-224)*4096+(string.byte(t[i+1])-128)*64+(string.byte(t[i+2])-128) i=i+3 else cp=(c-240)*262144+(string.byte(t[i+1])-128)*4096+(string.byte(t[i+2])-128)*64+(string.byte(t[i+3])-128) i=i+4 end o[#o+1]=utf8.char(cp) end return table.concat(o) end`
     );
   }
   lines.push(
