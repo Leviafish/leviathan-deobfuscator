@@ -816,6 +816,9 @@ def emit_program_loader(blob: Dict, rng: RNG, opts: Dict) -> Dict:
     secret_value = opts.get('secret_value', 0)
     base = (checksum + secret_value) if secret_name else checksum
     
+    # Variant selection keys: MUST match leviathan.effective_variant (secret%3).
+    # The decrypt loop below dispatches on the same mapping the Python
+    # encrypt_bytes used at build time — drift here means garbage decryption.
     op_key = f'((({T}[2]%3)+1))'
     op_key2 = f'((({T}[2]%3)+2))'
     
@@ -846,7 +849,7 @@ def emit_program_loader(blob: Dict, rng: RNG, opts: Dict) -> Dict:
     lines.append(f'local {Q}={{}}')
     
     # Capture globals
-    lines.append('local C_STRING=string; local C_TABLE=table; local C_MATH=math; local C_BIT32=bit32; local C_DEBUG=debug; local C_OS=os; local C_TYPE=type; local C_CLOCK=tick; local _string=string; local _table=table')
+    lines.append('local C_STRING=string; local C_TABLE=table; local C_MATH=math; local C_BIT32=bit32; local C_DEBUG=debug; local C_OS=os; local C_TYPE=type; local C_CLOCK=os.clock; local _string=string; local _table=table')
     lines.append('local C_UTF8=utf8')
     # UTF-8 decode helper
     lines.append(f'''local function {U}(t,n) local o={{}} local i=1 while i<=n do local c=t[i] local cp if c<128 then cp=c; i=i+1 elseif c<224 then cp=(c-192)*64+(t[i+1]-128); i=i+2 elseif c<240 then cp=(c-224)*4096+(t[i+1]-128)*64+(t[i+2]-128); i=i+3 else cp=(c-240)*262144+(t[i+1]-128)*4096+(t[i+2]-128)*64+(t[i+3]-128); i=i+4 end; o[#o+1]=utf8.char(cp) end; return table.concat(o) end;''')
@@ -855,8 +858,12 @@ def emit_program_loader(blob: Dict, rng: RNG, opts: Dict) -> Dict:
     mon_init = rng.randint(1000, 9999)
     lines.append(f'local {MON}={mon_init}; if C_DEBUG and C_DEBUG.sethook and C_TYPE(C_DEBUG.sethook)=="function" then pcall(function() C_DEBUG.sethook(function() {MON}={MON}+1 if {MON}>50000000 then error("L") end end, "", 100000) end) end;')
     
-    # Decrypt loop
-    lines.append(f'''do local k={T}[2]; local V={T}[3]; local M={T}[4]; local A={T}[5]; local R={T}[6]; local K1={op_key}; local K2={op_key2}; for j=1,#{P} do local b={P}[j]; local p; if V==K1 then p=bit32.bxor(b,k); k=bit32.band(k*M+b+A,255) elseif V==K2 then p=bit32.band(b-k,255); k=bit32.band(k*M+p+A,255) else p=bit32.band(bit32.bxor(b,k)+R,255); k=bit32.band(k+b,255) end; {Q}[j]=p end; end;''')
+    # Decrypt loop — 3 variants, EXACT inverses of leviathan.encrypt_bytes:
+    #   eff 0: ct = b^k                ; k' = k*M + ct + A   (key uses ciphertext)
+    #   eff 1: ct = (b + k) & 255      ; k' = k*M + pt + A   (key uses plaintext)
+    #   eff 2: ct = ((b - rot) ^ k)    ; k' = k + ct         (key uses ciphertext)
+    # In the Lua loop b IS the ciphertext byte; p becomes the plaintext.
+    lines.append(f'''do local k={T}[2]; local V={T}[3]; local M={T}[4]; local A={T}[5]; local R={T}[6]; local K1={op_key}; local K2={op_key2}; for j=1,#{P} do local b={P}[j]; local p; if V==K1 then p=bit32.bxor(b,k); k=bit32.band(k*M+b+A,255); elseif V==K2 then p=bit32.band(b-k,255); k=bit32.band(k*M+p+A,255); else p=bit32.band(bit32.bxor(b,k)+R,255); k=bit32.band(k+b,255); end; {Q}[j]=p end; end;''')
     
     # Enhanced guard
     trap = build_trap({'strict_hooks': True}, RNG(0), 'secret')

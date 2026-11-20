@@ -84,22 +84,26 @@ function identityBody(list) {
   return list.map(([live, held]) => `if ${live} ~= ${held} then return false end`).join('\n');
 }
 
-// Anti-hook probes for bytecode VM
+// Anti-hook probes — used in the TRANSFORM-tier guard (stringvm pool + protCode),
+// where the output is emitted raw into Lua. The trap MUST be a real statement
+// here: '__TRAP__' is a VM-template placeholder that only the bytecode emitter
+// substitutes, and a raw leak parses as a bare identifier -> Luau 1014
+// "Incomplete statement" at runtime. Plain globals only (both tiers).
 function hookProbes(opts, rng, secretName) {
-  const trap = '__TRAP__';
+  const trap = traps.buildTrap(opts, rng, secretName);
   const probes = [
-    `if C_STRING.char(65)~="A" then ${trap} end`,
-    `if C_TABLE.concat({"a","b"})~="ab" then ${trap} end`,
-    `if C_TYPE(C_STRING.char)~="function" or C_TYPE(C_TABLE.concat)~="function" then ${trap} end`,
+    `if string.char(65)~="A" then ${trap} end`,
+    `if table.concat({"a","b"})~="ab" then ${trap} end`,
+    `if type(string.char)~="function" or type(table.concat)~="function" then ${trap} end`,
   ];
   if (opts.strictHooks) {
-    probes.push(`if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(C_STRING.char); if i and i.source and i.source~="=[C]" then ${trap} end end`);
-    probes.push(`if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(loadstring); if i and i.source and i.source~="=[C]" then ${trap} end end`);
+    probes.push(`if debug and debug.getinfo then local i=debug.getinfo(string.char); if i and i.source and i.source~="=[C]" then ${trap} end end`);
+    probes.push(`if debug and debug.getinfo then local i=debug.getinfo(loadstring); if i and i.source and i.source~="=[C]" then ${trap} end end`);
   }
   return probes.join(' ');
 }
 
-// Native fingerprinting for strictHooks
+// Native fingerprinting for strictHooks — plain globals only (both tiers).
 function emitNativeFingerprints(opts, rng, secretName, trap) {
   if (!opts.strictHooks) return '';
   const natives = [
@@ -114,11 +118,11 @@ function emitNativeFingerprints(opts, rng, secretName, trap) {
   const debugNatives = ['debug.getinfo', 'debug.gethook', 'debug.getupvalue', 'debug.setupvalue'];
   const parts = [];
   for (const nat of natives) {
-    parts.push(`if C_DEBUG and C_TYPE(C_DEBUG.getinfo)=="function" then local i=C_DEBUG.getinfo(${nat}); if i and i.source and i.source~="=[C]" then ${trap} end end`);
+    parts.push(`if debug and type(debug.getinfo)=="function" then local i=debug.getinfo(${nat}); if i and i.source and i.source~="=[C]" then ${trap} end end`);
   }
   // debug.gethook/getupvalue/setupvalue may not exist in plain Luau; check each is a function first
   for (const nat of debugNatives) {
-    parts.push(`if C_DEBUG and C_TYPE(C_DEBUG.getinfo)=="function" then local _h=${nat}; if C_TYPE(_h)=="function" then local i=C_DEBUG.getinfo(_h); if i and i.source and i.source~="=[C]" then ${trap} end end end`);
+    parts.push(`if debug and type(debug.getinfo)=="function" then local _h=${nat}; if type(_h)=="function" then local i=debug.getinfo(_h); if i and i.source and i.source~="=[C]" then ${trap} end end end`);
   }
   return parts.join(' ');
 }
@@ -135,36 +139,44 @@ function emitCrossReferenceChecks(rng, secretName, trap) {
   return '';
 }
 
-// Anti-VM / anti-sandbox checks
+// Anti-VM / anti-sandbox checks.
+// NOTE: these emitters run in BOTH tiers (string pool guard + program loader
+// guard). Only plain globals are safe here — the C_* captures are VM-tier
+// locals that do not exist in the transform tier.
 function emitAntiVM(rng, secretName, trap) {
   return `
-if C_DEBUG and C_DEBUG.sethook then local ok,h=pcall(function() return C_DEBUG.sethook() end); if ok and h then ${trap} end end
+if debug and debug.sethook then local ok,h=pcall(function() return debug.sethook() end); if ok and h then ${trap} end end
 if _G and (_G["_EMU"] or _G["_SANDBOX"] or _G["__LUAVM__"] or _G["__TEST__"] or _G["__MOCK__"] or _G["__FAKE__"]) then ${trap} end
 if game and game.GetService and game.GetService~=game then local ok=pcall(function() return game:GetService("Players") end); if not ok then ${trap} end end
-if _G and _G.getgenv and C_TYPE(_G.getgenv)=="function" then local ok=pcall(_G.getgenv); if not ok then ${trap} end end
+if _G and _G.getgenv and type(_G.getgenv)=="function" then local ok=pcall(_G.getgenv); if not ok then ${trap} end end
 `;
 }
 
 // Self-modifying code detection
 function emitSelfModifyingDetection(rng, secretName, trap) {
   return `
-if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(loadstring); if i and i.source and i.source~="=[C]" then ${trap} end; if i and i.short_src and i.short_src:match("[^=]") then ${trap} end end
-if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(string.char); if i and i.source and i.source~="=[C]" then ${trap} end end
-if C_DEBUG and C_DEBUG.getinfo then local i=C_DEBUG.getinfo(C_TABLE.concat); if i and i.source and i.source~="=[C]" then ${trap} end end
-if C_DEBUG and C_DEBUG.getupvalue then local u=C_DEBUG.getupvalue(loadstring,1); if u and u~="" then ${trap} end end
+if debug and debug.getinfo then local i=debug.getinfo(loadstring); if i and i.source and i.source~="=[C]" then ${trap} end; if i and i.short_src and i.short_src:match("[^=]") then ${trap} end end
+if debug and debug.getinfo then local i=debug.getinfo(string.char); if i and i.source and i.source~="=[C]" then ${trap} end end
+if debug and debug.getinfo then local i=debug.getinfo(table.concat); if i and i.source and i.source~="=[C]" then ${trap} end end
+if debug and debug.getupvalue then local u=debug.getupvalue(loadstring,1); if u and u~="" then ${trap} end end
 `;
 }
 
 // Time-based checks
 function emitTimeBasedChecks(rng, secretName, trap) {
   return `
-if C_OS and C_OS.time then local t=C_OS.time(); if t<1000000000 or t>2000000000 then ${trap} end end
+if os and os.time then local t=os.time(); if t<1000000000 or t>2000000000 then ${trap} end end
 `;
 }
 
-// Replay protection
+// Replay protection.
+// A build can embed MULTIPLE enhanced guards (string pool + program loader),
+// all running in ONE execution. A shared `_RAN` flag makes the second guard
+// see the first's flag and falsely trip. Each guard instance gets its own
+// flag — still detects a second RUN of the whole script (flags persist in _G).
 function emitReplayProtection(rng, secretName, trap) {
-  return `if _RAN then ${trap} end _RAN=true`;
+  const flag = '_RAN' + rng.randint(100000000, 999999999).toString(36).replace(/[^a-zA-Z0-9]/g, '');
+  return `if ${flag} then ${trap} end ${flag}=true`;
 }
 
 // Anti-dump
@@ -182,7 +194,7 @@ function emitExecutionMonitor(rng, secretName, trap) {
   return `
 local ${monName}=0
 local function _tick() ${monName}=${monName}+1; if ${monName}>50000000 then ${trap} end end
-if C_DEBUG and C_DEBUG.sethook then pcall(function() return C_DEBUG.sethook(_tick,"",100000) end) end
+if debug and debug.sethook and type(debug.sethook)=="function" then pcall(function() return debug.sethook(_tick,"",100000) end) end
 `;
 }
 
@@ -193,13 +205,13 @@ function emitOpaquePredicates(rng, count, secretName, trap) {
     `(13*13-169)==0`,
     `(42*42-1764)==0`,
     `(256*256-65536)==0`,
-    `C_BIT32.bxor(65535,65535)==0`,
-    `C_BIT32.band(4294967295,4294967295)==4294967295`,
+    `bit32.bxor(65535,65535)==0`,
+    `bit32.band(4294967295,4294967295)==4294967295`,
     `(2^16-65536)==0`,
-    `C_FLOOR(3.14159*1000)==3141`,
+    `math.floor(3.14159*1000)==3141`,
     `#"Leviathan"==9`,
-    `C_TIME()>=0`,
-    `C_CLOCK()>=0`,
+    `os.time()>=0`,
+    `os.clock()>=0`,
     `math.random()>=0`,
   ];
   const parts = [];
@@ -220,26 +232,22 @@ function buildEnhancedGuard(opts, rng, secretName) {
   const parts = [];
   const decryptedArrayName = opts.decryptedArrayName || '_Q';
 
-  // 1. Core integrity (existing)
-  parts.push(luaChecksum(decryptedArrayName, 'C_BIT32.band', 'C_BIT32.bxor', 'C_BIT32.rshift'));
+  // 1. Core integrity. Uses PLAIN globals: this guard runs in the transform
+  // tier (string pool) where the VM-tier C_* captures do not exist, and in
+  // the program loader tier where they do — globals work in both.
+  parts.push(luaChecksum(decryptedArrayName, 'bit32.band', 'bit32.bxor', 'bit32.rshift'));
   if (opts.secretName) {
-    // The expected value is base ^ secretName (XOR), where base = checksum ^ effectiveSecret
-    // The runtime computes: (sum ^ __CIPHER[1]) ^ secretName
-    // __CIPHER[1] = effectiveSecret, so (sum ^ effectiveSecret) ^ secretValue
-    // This should equal base = checksum ^ effectiveSecret
-    // So: (sum ^ effectiveSecret) ^ secretValue ~= checksum ^ effectiveSecret
-    // => sum ^ secretValue ~= checksum
-    // The correct expected value is: checksum ^ secretValue
-    const expectedWithAnchor = `(${opts.base} ^ ${opts.secretName})`;
-    parts.push(`if C_BIT32.bxor(C_BIT32.bxor(sum, __CIPHER[1]), ${opts.secretName})~=${expectedWithAnchor} then ${trap} end`);
+    // Same additive blend the callers use for their own checksum:
+    // expected sum == (base - secretName) at runtime.
+    parts.push(`if sum~=(${opts.base}-${opts.secretName}) then ${trap} end`);
   } else {
     parts.push(`if sum~=${opts.base} then ${trap} end`);
   }
 
   if (opts.antiHook) {
-    // 2. Native integrity (existing)
-    parts.push(`local c1=C_STRING.char local c2=loadstring local c3=C_BIT32 and C_BIT32.bxor`);
-    parts.push(`if C_STRING.char~=c1 or loadstring~=c2 or C_BIT32.bxor~=c3 then ${trap} end`);
+    // 2. Native integrity — plain globals, both tiers.
+    parts.push(`local c1=string.char local c2=loadstring local c3=bit32.bxor`);
+    parts.push(`if string.char~=c1 or loadstring~=c2 or bit32.bxor~=c3 then ${trap} end`);
     parts.push(hookProbes(opts, rng, secretName));
 
     // 3. Enhanced anti-hook
@@ -250,7 +258,7 @@ function buildEnhancedGuard(opts, rng, secretName) {
 
   if (opts.antiDebug) {
     // 4. Anti-debug (existing)
-    parts.push(`if C_DEBUG and C_DEBUG.sethook then local ok,h=pcall(function() return C_DEBUG.sethook() end) if ok and h then ${trap} end end`);
+    parts.push(`if debug and debug.sethook and type(debug.sethook)=="function" then local ok,h=pcall(function() return debug.sethook() end) if ok and h then ${trap} end end`);
 
     // 5. Enhanced anti-debug
     parts.push(emitAntiVM(rng, secretName, trap));
@@ -378,7 +386,7 @@ function buildEnhancedPreBody(rng, opts, secretName, globals) {
       // DB_GETINFO_FN/DB_GETHOOK_FN/DB_GETUPVALUE_FN may not exist in plain Luau; check each is a function first
       for (const held of ['DB_GETINFO_FN', 'DB_GETHOOK_FN', 'DB_GETUPVALUE_FN']) {
         n += 1;
-        parts.push(`local _h${n}=${held} if C_TYPE(_h${n})=="function" then local ${li}${n}=${DB}.getinfo(_h${n},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then ${trap} end end`);
+        parts.push(`local _h${n}=${held} if ${TP}(_h${n})=="function" then local ${li}${n}=${DB}.getinfo(_h${n},"S") if ${li}${n} and ${li}${n}.source and ${li}${n}.source~="=[C]" then ${trap} end end`);
       }
       parts.push('end');
     }
@@ -401,7 +409,7 @@ function buildEnhancedPreBody(rng, opts, secretName, globals) {
   const monName = '_mon' + rng.randint(1000, 9999);
   parts.push(`local ${monName}=0`);
   parts.push(`local function _tick() ${monName}=${monName}+1 if ${monName}>50000000 then ${trap} end end`);
-  parts.push('if C_DEBUG and C_DEBUG.sethook then pcall(function() return C_DEBUG.sethook(_tick,"",100000) end) end');
+  parts.push(`if ${DB} and ${DB}.sethook then pcall(function() return ${DB}.sethook(_tick,"",100000) end) end`);
 
   for (let i = 0; i < 2; i++) {
     const predName = '_op' + rng.randint(1000, 9999);

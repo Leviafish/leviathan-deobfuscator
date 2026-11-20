@@ -51,7 +51,6 @@ function toUnsigned32(x) {
 // The Lua mirror. `src` is the variable holding the byte array, `band`,
 // `bxor` and `rshift` are the accessor names in that file.
 function luaChecksum(src, band, bxor, rshift) {
-  console.error('[luaChecksum DEBUG] src=', src, 'band=', band, 'bxor=', bxor, 'rshift=', rshift);
   return [
     'local sum = 0',
     `for j = 1, #${src} do`,

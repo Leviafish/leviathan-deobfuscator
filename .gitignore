@@ -33,3 +33,10 @@ vendor/moonsec/bin/*
 !vendor/moonsec/bin/lua5.1.dll
 !vendor/moonsec/decom.lua
 !vendor/moonsec/dotnet/
+
+fuzz_out/
+fuzz_out_js/
+trap_tagged.lua
+fuzz_t1.lua
+test_output.lua
+fix_*.py

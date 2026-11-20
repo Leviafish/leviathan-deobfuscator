@@ -46,8 +46,13 @@ function fixSeparators(code) {
 // Polymorphic assembly — avoids "payload obfuscation" fingerprint by varying
 // section order slightly per build. CONSERVATIVE: minimal variation to ensure balanced output.
 function polymorphicAssemble({ header, integrityLine, protCode, body, poolCode, rng, opts, bytecodeDone, vmLevel, protEnabled, hasPool, headerEnabled }) {
-  if (bytecodeDone) {
-    // Bytecode tier: single statement, no fingerprinting possible
+  if (bytecodeDone || vmLevel >= 1) {
+    // Bytecode tier AND program-VM tier: the body (vmLoaderCode) already
+    // CONTAINS protCode + poolCode + user code — it was encrypted in as one
+    // blob (index.js builds programText = protCode + poolCode + code). Adding
+    // them again here duplicated every guard (two checksum blocks, two replay
+    // flags sharing one name -> the second falsely tripped) and doubled size.
+    // The loader is self-contained; nothing to assemble around it.
     return body;
   }
 
@@ -552,7 +557,11 @@ function obfuscatePipeline(source, opts, rawOpts, ctx, rng, stats, seed, t0, col
   // The bytecode tier is ONE ordinary statement — no brand
   // comment, no integrity line, no file-scope locals: the whole build lives
   // inside a single function, so there is nothing at the top to fingerprint.
-  const body = bytecodeDone ? vmLoaderCode : (vmLevel >= 1 ? vmLoaderCode : (poolCode + code));
+  // Transform tier (vmLevel 0): body is just the transformed code — the
+  // assembler places protCode/poolCode exactly once. vmLevel>=1 and the
+  // bytecode tier: the loader is self-contained (blob already contains
+  // protCode + pool + code), so body is the loader alone.
+  const body = (bytecodeDone || vmLevel >= 1) ? vmLoaderCode : code;
   code = polymorphicAssemble({
     header,
     integrityLine,
