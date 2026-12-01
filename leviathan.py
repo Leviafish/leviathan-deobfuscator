@@ -170,6 +170,12 @@ class NameFactory:
     
     def forbid_all(self, names: Iterable[str]):
         self.used.update(names)
+
+    def new_var(self, hint: str = None) -> str:
+        return self.next('hex', friendly_hint=hint)
+
+    def new_func(self, hint: str = None) -> str:
+        return self.next('hex', friendly_hint=hint)
     
     def next(self, style: str = 'mixed', friendly_hint: str = None) -> str:
         for attempt in range(1000):
@@ -807,8 +813,10 @@ def emit_program_loader(blob: Dict, rng: RNG, opts: Dict) -> Dict:
     T = f'_T{rng.randint(100000000, 999999999):x}'
     Q = f'_Q{rng.randint(100000000, 999999999):x}'
     D = f'_D{rng.randint(100000000, 999999999):x}'
-    U = f'_U{rng.randint(100000000, 999999999):x}'
     MON = f'_M{rng.randint(100000000, 999999999):x}'
+    MON_HOOK = f'_H{rng.randint(100000000, 999999999):x}'
+    MON_ACTIVE = f'_A{rng.randint(100000000, 999999999):x}'
+    FINISH = f'_F{rng.randint(100000000, 999999999):x}'
     
     meta = blob['meta']
     checksum = blob.get('plain_checksum', checksum_bytes(blob['enc']))
@@ -827,6 +835,14 @@ def emit_program_loader(blob: Dict, rng: RNG, opts: Dict) -> Dict:
     secret_name = opts.get('secret_name')
     if secret_name:
         lines.append(f'local {secret_name} = {opts.get("secret_value", 0)};')
+    lines.append('if type(loadstring)~="function" then error("Leviathan String VM requires loadstring",0) end;')
+    lines.append('if type(pcall)~="function" then error("Leviathan String VM requires pcall",0) end;')
+    lines.append('if type(getfenv)~="function" then error("Leviathan String VM requires getfenv",0) end;')
+    lines.append('if type(setfenv)~="function" then error("Leviathan String VM requires setfenv",0) end;')
+    lines.append('if type(string)~="table" or type(string.byte)~="function" or type(string.char)~="function" or type(string.gsub)~="function" or type(string.len)~="function" then error("Leviathan String VM requires string",0) end;')
+    lines.append('if type(table)~="table" or type(table.concat)~="function" then error("Leviathan String VM requires table",0) end;')
+    lines.append('if type(math)~="table" or type(math.floor)~="function" then error("Leviathan String VM requires math",0) end;')
+    lines.append('if type(bit32)~="table" or type(bit32.band)~="function" or type(bit32.bxor)~="function" or type(bit32.rshift)~="function" then error("Leviathan String VM requires bit32",0) end;')
     lines.append(f'local {B}="{blob["b64"]}"')
     # Create LUT from alphabet
     alphabet = blob.get('alphabet', STD_ALPHABET)
@@ -839,7 +855,7 @@ def emit_program_loader(blob: Dict, rng: RNG, opts: Dict) -> Dict:
         preds = [
             '(17*23-391)==0', '(13*13-169)==0', '(42*42-1764)==0', '(256*256-65536)==0',
             '(123*456-56088)==0', '(999*999-998001)==0', '(31*31-961)==0', '(127*127-16129)==0',
-            '((1<<8)-256)==0', '(math.floor(3.14)*100-314)==0', '(string.len("test")*2-8)==0',
+            '(bit32.lshift(1,8)-256)==0', '(math.floor(3.14)*100-314)==0', '(string.len("test")*2-8)==0',
         ]
         pred = rng.choice(preds)
         lines.append(f'local {op_name}={pred} if not {op_name} then while true do end end;')
@@ -849,16 +865,10 @@ def emit_program_loader(blob: Dict, rng: RNG, opts: Dict) -> Dict:
     lines.append(f'local {Q}={{}}')
     
     # Capture globals
-    lines.append('local C_STRING=string; local C_TABLE=table; local C_MATH=math; local C_BIT32=bit32; local C_DEBUG=debug; local C_OS=os; local C_TYPE=type; local C_CLOCK=os.clock; local _string=string; local _table=table')
-    lines.append('local C_UTF8=utf8')
-    # UTF-8 decode helper. D builds t as single-char STRINGS (string.char),
-    # so this path byte-converts before arithmetic — `c<128` on a string
-    # raises "attempt to compare string < number".
-    lines.append(f'''local function {U}(t,n) local o={{}} local i=1 while i<=n do local c=string.byte(t[i]) local cp if c<128 then cp=c; i=i+1 elseif c<224 then cp=(c-192)*64+(string.byte(t[i+1])-128); i=i+2 elseif c<240 then cp=(c-224)*4096+(string.byte(t[i+1])-128)*64+(string.byte(t[i+2])-128); i=i+3 else cp=(c-240)*262144+(string.byte(t[i+1])-128)*4096+(string.byte(t[i+2])-128)*64+(string.byte(t[i+3])-128); i=i+4 end; o[#o+1]=utf8.char(cp) end; return table.concat(o) end;''')
+    lines.append('local C_STRING=string; local C_TABLE=table; local C_MATH=math; local C_BIT32=bit32; local C_DEBUG=debug; local C_TYPE=type; local _string=string; local _table=table')
     
-    # Anti-debug: hook monitor
+    # The monitor is installed only after anti-debug pre-flight has inspected hooks.
     mon_init = rng.randint(1000, 9999)
-    lines.append(f'local {MON}={mon_init}; if C_DEBUG and C_DEBUG.sethook and C_TYPE(C_DEBUG.sethook)=="function" then pcall(function() C_DEBUG.sethook(function() {MON}={MON}+1 if {MON}>50000000 then error("L") end end, "", 100000) end) end;')
     
     # Decrypt loop — 3 variants, EXACT inverses of leviathan.encrypt_bytes:
     #   eff 0: ct = b^k                ; k' = k*M + ct + A   (key uses ciphertext)
@@ -889,14 +899,22 @@ sum = bit32.bxor(sum, bit32.rshift(sum, 13))
 sum = bit32.band(sum * 31 + 1, 4294967295)
 end;'''
     
+    lines.append('local _RAN=false;')
     lines.append(checksum_code + f' if {check_expr} then {trap} end;' + enhanced_guard)
     
     # Runtime integrity check
     lines.append(f'local _CHK={checksum}; if _CHK~={base} then error("L") end;')
+
+    lines.append(f'local {MON}={mon_init}; local {MON_HOOK}=nil; local {MON_ACTIVE}=false; if C_DEBUG and C_DEBUG.sethook and C_TYPE(C_DEBUG.sethook)=="function" then {MON_HOOK}=function() {MON}={MON}+1 if {MON}>50000000 then error("L") end end; local ok=pcall(function() C_DEBUG.sethook({MON_HOOK},"",100000) end); {MON_ACTIVE}=ok; end;')
+    lines.append(f'''local function {FINISH}(ok,...)
+if {MON_ACTIVE} and C_DEBUG and C_TYPE(C_DEBUG.sethook)=="function" then pcall(function() local current={MON_HOOK}; if C_DEBUG.gethook and C_TYPE(C_DEBUG.gethook)=="function" then current=C_DEBUG.gethook() end; if current=={MON_HOOK} then C_DEBUG.sethook() end end) end
+if not ok then error(...,0) end
+return ...
+end;''')
     
-    lines.append(f'''local function {D}(i) local o={T}[1]*4+1; local l1={Q}[1]; local l2={Q}[2]; local l3={Q}[3]; local l4={Q}[4]; local len=l1+l2*256+l3*65536+(l4%128)*16777216; local t={{}}; for j=1,len do t[j]=_string.char({Q}[o+j-1]) end; local s = (l4>=128 and {U}(t,len) or _table.concat(t)); return s end;''')
+    lines.append(f'''local function {D}(i) local o={T}[1]*4+1; local l1={Q}[1]; local l2={Q}[2]; local l3={Q}[3]; local l4={Q}[4]; local len=l1+l2*256+l3*65536+l4*16777216; local t={{}}; for j=1,len do t[j]=_string.char({Q}[o+j-1]) end; return _table.concat(t) end;''')
     
-    lines.append(f'do local src={D}(1); local f,err=loadstring(src); if not f then error(err or "L") end; f() end;')
+    lines.append(f'do local src={D}(1); local f,err=loadstring(src); if not f then error(err or "L") end; setfenv(f,getfenv(1)); return {FINISH}(pcall(f,...)) end;')
     
     return {'code': '\n'.join(lines) + '\n'}
 
@@ -1136,7 +1154,7 @@ def obfuscate_pipeline(source: str, opts: Dict, rng: RNG, stats: ObfuscationStat
     
     stats.duration_ms = 0  # TODO
     stats.output_bytes = len(code)
-    return True, code, ObfuscationStats()
+    return True, code, stats
 
 
 # ============================================================================
@@ -1386,7 +1404,7 @@ def generate_opaque_predicate(rng: RNG) -> str:
         '(999*999-998001)==0',
         '(31*31-961)==0',
         '(127*127-16129)==0',
-        '((1<<8)-256)==0',
+        '(bit32.lshift(1,8)-256)==0',
         '(math.floor(3.14)*100-314)==0',
         '(string.len("test")*2-8)==0',
         '(table.maxn({1,2,3})-3)==0',

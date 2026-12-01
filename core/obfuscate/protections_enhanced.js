@@ -90,9 +90,14 @@ function identityBody(list) {
 // substitutes, and a raw leak parses as a bare identifier -> Luau 1014
 // "Incomplete statement" at runtime. Plain globals only (both tiers).
 //
-// ENVIRONMENT RULE: a missing native (loadstring is nil on some executors)
-// means SKIP the fingerprint — debug.getinfo(nil) raises
-// "invalid argument #1 to 'getinfo' (function or number)".
+// PORTABILITY RULES (learned from executor deployments):
+//   * a missing native (loadstring is nil on some executors) means SKIP,
+//     never crash, never trap — debug.getinfo(nil) raises
+//   * SOURCE-PROVENANCE checks (getinfo(x).source ~= "=[C]") are NOT portable:
+//     several executors pre-wrap their own natives in Lua shims, so a legit
+//     environment fails them and every build false-traps. Only BEHAVIOR
+//     probes (does the native still work?) and IDENTITY captures
+//     (captured ref == live table entry) ship as traps.
 function hookProbes(opts, rng, secretName) {
   const trap = traps.buildTrap(opts, rng, secretName);
   const probes = [
@@ -100,10 +105,6 @@ function hookProbes(opts, rng, secretName) {
     `if table.concat({"a","b"})~="ab" then ${trap} end`,
     `if type(string.char)~="function" or type(table.concat)~="function" then ${trap} end`,
   ];
-  if (opts.strictHooks) {
-    probes.push(`if debug and debug.getinfo then local i=debug.getinfo(string.char); if i and i.source and i.source~="=[C]" then ${trap} end end`);
-    probes.push(`if debug and debug.getinfo and type(loadstring)=="function" then local i=debug.getinfo(loadstring); if i and i.source and i.source~="=[C]" then ${trap} end end`);
-  }
   return probes.join(' ');
 }
 

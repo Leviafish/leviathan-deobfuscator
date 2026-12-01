@@ -1,0 +1,24 @@
+fix: environment-defensive guards - never call getinfo/getupvalue on a nil native
+
+Executor environments differ from the local luau CLI: loadstring,
+debug.getmetatable and debug.getupvalue can be nil. debug.getinfo(nil)
+raises "invalid argument #1 to 'getinfo' (function or number)" - a guard
+meant to protect the build was itself the crash.
+
+Rule applied everywhere: a missing native means SKIP the fingerprint,
+never crash, never trap.
+
+JS (protections_enhanced.js):
+- hookProbes: loadstring type-checked before getinfo
+- emitNativeFingerprints: EVERY target type-checked before getinfo
+  (the main natives list previously called getinfo unguarded on
+  loadstring / debug.getmetatable)
+- emitSelfModifyingDetection: loadstring type-checked before getinfo
+  and getupvalue; string.char / table.concat checked too
+
+Python (leviathan.py):
+- hook_probes + emit_self_modifying_detection: loadstring type-checked
+  before getinfo / getupvalue
+
+Verified: py fuzz 200/200, py stress 40/40, js fuzz 100/100,
+js stress 40/40, cipher roundtrip 18944/18944.

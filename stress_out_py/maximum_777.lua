@@ -1,0 +1,38 @@
+local _B81ac656 = 2951989987;
+local _SECRET = 0;
+if type(loadstring)~="function" then error("Leviathan String VM requires loadstring",0) end;
+if type(pcall)~="function" then error("Leviathan String VM requires pcall",0) end;
+if type(getfenv)~="function" then error("Leviathan String VM requires getfenv",0) end;
+if type(setfenv)~="function" then error("Leviathan String VM requires setfenv",0) end;
+if type(string)~="table" or type(string.byte)~="function" or type(string.char)~="function" or type(string.gsub)~="function" or type(string.len)~="function" then error("Leviathan String VM requires string",0) end;
+if type(table)~="table" or type(table.concat)~="function" then error("Leviathan String VM requires table",0) end;
+if type(math)~="table" or type(math.floor)~="function" then error("Leviathan String VM requires math",0) end;
+if type(bit32)~="table" or type(bit32.band)~="function" or type(bit32.bxor)~="function" or type(bit32.rshift)~="function" then error("Leviathan String VM requires bit32",0) end;
+local _B30ffaa43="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"
+local _L1c7048d0={}; do local s="QEYGoTklyIXJB3pFDtzZnNSMhvO+6qw1uarfWUcAg2xse7HCbdVimP9/LR0548jK"; for i=0,63 do _L1c7048d0[string.byte(s,i+1)]=i end; end;
+local function _D18e0e398(s) local o={} local n=0 local i=1 local L=_L1c7048d0 local t=s:gsub("=+$","") local len=#t while i+3<=len do local a=L[string.byte(t,i)]; local b=L[string.byte(t,i+1)]; local c=L[string.byte(t,i+2)]; local d=L[string.byte(t,i+3)]; local v=a*262144+b*4096+c*64+d; o[n+1]=math.floor(v/65536)%256; o[n+2]=math.floor(v/256)%256; o[n+3]=v%256; n=n+3; i=i+4 end local rem=len-i+1 if rem==3 then local a=L[string.byte(t,i)]; local b=L[string.byte(t,i+1)]; local c=L[string.byte(t,i+2)]; local v=a*4096+b*64+c; o[n+1]=math.floor(v/1024)%256; o[n+2]=math.floor(v/4)%256; n=n+2 elseif rem==2 then local a=L[string.byte(t,i)]; local b=L[string.byte(t,i+1)]; local v=a*64+b; o[n+1]=math.floor(v/16)%256; n=n+1 end return o end;
+local _OP5053=(13*13-169)==0 if not _OP5053 then while true do end end;
+local _OP7290=(17*23-391)==0 if not _OP7290 then while true do end end;
+local _OP2437=(bit32.lshift(1,8)-256)==0 if not _OP2437 then while true do end end;
+local _P12ddb88c=_D18e0e398(_B30ffaa43)
+local _T7d873b1={1,67,2,17,119,177}
+local _Q2d0e548a={}
+local C_STRING=string; local C_TABLE=table; local C_MATH=math; local C_BIT32=bit32; local C_DEBUG=debug; local C_TYPE=type; local _string=string; local _table=table
+do local k=_T7d873b1[2]; local V=_T7d873b1[3]; local M=_T7d873b1[4]; local A=_T7d873b1[5]; local R=_T7d873b1[6]; local K1=(((_T7d873b1[2]%3)+1)); local K2=(((_T7d873b1[2]%3)+2)); for j=1,#_P12ddb88c do local b=_P12ddb88c[j]; local p; if V==K1 then p=bit32.bxor(b,k); k=bit32.band(k*M+b+A,255); elseif V==K2 then p=bit32.band(b-k,255); k=bit32.band(k*M+p+A,255); else p=bit32.band(bit32.bxor(b,k)+R,255); k=bit32.band(k+b,255); end; _Q2d0e548a[j]=p end; end;
+local _RAN=false;
+local sum = 0
+for j = 1, #_Q2d0e548a do
+local b = _Q2d0e548a[j]
+sum = bit32.band(sum + b * 65599, 4294967295)
+sum = bit32.bxor(sum, bit32.rshift(sum, 13))
+sum = bit32.band(sum * 31 + 1, 4294967295)
+end; if sum ~= 713697060 then error("secret") end;local c1=C_STRING.char; local c2=loadstring; local c3=C_BIT32 and C_BIT32.bxor; if C_STRING.char~=c1 or loadstring~=c2 or C_BIT32.bxor~=c3 then error("L") end; if C_DEBUG and C_DEBUG.sethook and C_TYPE(C_DEBUG.sethook)=="function" then local ok,h=pcall(function() return C_DEBUG.sethook() end) if ok and h then error("L") end end; if _RAN then error("L") end; _RAN=true; if _G["saveinstance"] or _G["SaveInstance"] or _G["serialize"] or _G["Serialize"] or _G["decompile"] or _G["Decompile"] or _G["getscriptbytecode"] then error("L") end; local _mon8999=0;if C_DEBUG and C_DEBUG.sethook and C_TYPE(C_DEBUG.sethook)=="function" then pcall(function() C_DEBUG.sethook(function() _mon8999=_mon8999+1 if _mon8999>50000000 then error("L") end end, "", 100000) end) end; local _op5858=((17*23-391)==0) if not _op5858 then error("L") end; local _op5543=((17*23-391)==0) if not _op5543 then error("L") end; local _op1857=((17*23-391)==0) if not _op1857 then error("L") end;
+local _CHK=713697060; if _CHK~=713697060 then error("L") end;
+local _M9b6538c=1498; local _H1d7a619e=nil; local _A3b20b889=false; if C_DEBUG and C_DEBUG.sethook and C_TYPE(C_DEBUG.sethook)=="function" then _H1d7a619e=function() _M9b6538c=_M9b6538c+1 if _M9b6538c>50000000 then error("L") end end; local ok=pcall(function() C_DEBUG.sethook(_H1d7a619e,"",100000) end); _A3b20b889=ok; end;
+local function _F1efb3530(ok,...)
+if _A3b20b889 and C_DEBUG and C_TYPE(C_DEBUG.sethook)=="function" then pcall(function() local current=_H1d7a619e; if C_DEBUG.gethook and C_TYPE(C_DEBUG.gethook)=="function" then current=C_DEBUG.gethook() end; if current==_H1d7a619e then C_DEBUG.sethook() end end) end
+if not ok then error(...,0) end
+return ...
+end;
+local function _D2f8ad318(i) local o=_T7d873b1[1]*4+1; local l1=_Q2d0e548a[1]; local l2=_Q2d0e548a[2]; local l3=_Q2d0e548a[3]; local l4=_Q2d0e548a[4]; local len=l1+l2*256+l3*65536+l4*16777216; local t={}; for j=1,len do t[j]=_string.char(_Q2d0e548a[o+j-1]) end; return _table.concat(t) end;
+do local src=_D2f8ad318(1); local f,err=loadstring(src); if not f then error(err or "L") end; setfenv(f,getfenv(1)); return _F1efb3530(pcall(f,...)) end
